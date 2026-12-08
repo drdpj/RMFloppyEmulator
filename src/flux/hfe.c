@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -174,7 +174,8 @@ hfe_status_t hfe_read_track(const hfe_image_t *img, unsigned cyl, unsigned side,
         uint32_t n = len - done < HFE_HALF_BLOCK ? len - done : HFE_HALF_BLOCK;
         if (!img->read(img->ctx, offset + side * HFE_HALF_BLOCK, buf + done, n)) return HFE_ERR_IO;
     }
-    for (uint32_t k = 0; k < len; k++) buf[k] = reverse8(buf[k]);
+    for (uint32_t k = 0; k < len; k++)
+        buf[k] = reverse8(buf[k]);
 
     if (img->version == 3) return v3_decode(buf, len, out);
     out->ncells = len * 8u;
@@ -191,7 +192,8 @@ hfe_status_t hfe_write_track(const hfe_image_t *img, hfe_write_fn write, void *c
     uint8_t buf[HFE_HALF_BLOCK];
     for (uint32_t done = 0; done < len; done += HFE_HALF_BLOCK, offset += HFE_BLOCK) {
         uint32_t n = len - done < HFE_HALF_BLOCK ? len - done : HFE_HALF_BLOCK;
-        for (uint32_t k = 0; k < n; k++) buf[k] = reverse8(cells[done + k]);
+        for (uint32_t k = 0; k < n; k++)
+            buf[k] = reverse8(cells[done + k]);
         if (!write(ctx, offset + side * HFE_HALF_BLOCK, buf, n)) return HFE_ERR_IO;
     }
     return HFE_OK;

@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -106,7 +106,7 @@ static void test_home_shows_each_drive_with_its_kind_and_no_cursor_until_the_kno
     drive(0, "games/Dragon World.IMD", DISK_IMAGE_IMD, 40, false);
     drive(1, "work.hfe", DISK_IMAGE_HFE, 80, true);
     ui_set_unit(&u, &unit);
-    row_is(0, UI_ATTR_TITLE, " RMFlopulator");
+    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
     row_is(2, UI_ATTR_NORMAL, "A: games/Dragon World.IMD");
     row_is(3, UI_ATTR_NORMAL, "");
     row_is(4, UI_ATTR_FAINT, "   IMD, 40 cylinders");
@@ -266,7 +266,7 @@ static void test_choosing_an_image_asks_for_it_and_goes_home_to_wait(void) {
     list_done(names, 1);
     event(ROTARY_PRESS);
     take(UI_REQ_INSERT, 1, "a.imd");
-    row_is(0, UI_ATTR_TITLE, " RMFlopulator");
+    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
     row_is(13, UI_ATTR_NORMAL, " B: inserting...");
     row_is(14, UI_ATTR_FAINT, " Working...");
     tick(UI_MESSAGE_MS * 2); /* the message stays while the request is out */
@@ -322,7 +322,7 @@ static void test_choosing_the_image_already_in_the_drive_just_goes_home(void) {
     row_is(3, UI_ATTR_CURSOR, "* a.imd");
     event(ROTARY_PRESS);
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
-    row_is(0, UI_ATTR_TITLE, " RMFlopulator");
+    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
 }
 
 static void test_into_a_folder_and_back_up_lands_on_that_folder(void) {
@@ -394,7 +394,7 @@ static void test_a_long_press_goes_home(void) {
     event(ROTARY_PRESS);
     take(UI_REQ_LIST, 0, "");
     event(ROTARY_LONG_PRESS);
-    row_is(0, UI_ATTR_TITLE, " RMFlopulator");
+    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
 }
 
 static void test_leaving_the_knob_alone_goes_home(void) {
@@ -405,7 +405,7 @@ static void test_leaving_the_knob_alone_goes_home(void) {
     tick(UI_IDLE_MS - 1);
     row_is(0, UI_ATTR_TITLE, " Drive A: choose an image");
     tick(1);
-    row_is(0, UI_ATTR_TITLE, " RMFlopulator");
+    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
 }
 
 static void test_a_list_that_comes_after_leaving_is_ignored(void) {
@@ -415,7 +415,7 @@ static void test_a_list_that_comes_after_leaving_is_ignored(void) {
     event(ROTARY_LONG_PRESS);
     const char *names[] = {"a.imd"};
     list_done(names, 1);
-    row_is(0, UI_ATTR_TITLE, " RMFlopulator");
+    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
     event(ROTARY_PRESS); /* and choosing again asks again */
     take(UI_REQ_LIST, 0, "");
     row_is(2, UI_ATTR_FAINT, "  Reading the card...");
@@ -426,7 +426,7 @@ static void test_choosing_again_before_the_last_request_is_taken_is_refused(void
     event(ROTARY_PRESS); /* a LIST, not yet taken */
     event(ROTARY_LONG_PRESS);
     event(ROTARY_PRESS);
-    row_is(0, UI_ATTR_TITLE, " RMFlopulator");
+    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
     row_is(13, UI_ATTR_WARN, " Busy: try again in a moment");
 }
 
@@ -858,7 +858,7 @@ static void test_changing_the_layout_redraws_every_row(void) {
     ui_drawn(&u);
     oled(UI_LAYOUT_TFT);
     TEST_ASSERT_EQUAL_HEX32((1u << UI_ROWS) - 1u, u.screen.dirty);
-    row_is(0, UI_ATTR_TITLE, " RMFlopulator");
+    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
 }
 
 /* --- settings (core/ui.h; docs/sd-card.md, "Settings") ------------------------------------------------------ */
@@ -1002,7 +1002,7 @@ static void test_a_long_press_cancels_a_change_and_another_goes_home(void) {
     row_is(2, UI_ATTR_CURSOR, "  USB storage  no");
     row_is(0, UI_ATTR_TITLE, " Settings");
     event(ROTARY_LONG_PRESS);
-    row_is(0, UI_ATTR_TITLE, " RMFlopulator");
+    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
     row_is(2, UI_ATTR_CURSOR, "A: (empty)"); /* home, with the cursor shown */
 }
 
@@ -1041,7 +1041,7 @@ static void test_leaving_the_settings_alone_goes_home(void) {
     tick(UI_IDLE_MS - 1);
     row_is(0, UI_ATTR_TITLE, " Settings");
     tick(1);
-    row_is(0, UI_ATTR_TITLE, " RMFlopulator");
+    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
     row_is(2, UI_ATTR_NORMAL, "A: (empty)");
     event(ROTARY_LONG_PRESS);
     row_is(2, UI_ATTR_CURSOR, "  USB storage  no"); /* not still being changed */

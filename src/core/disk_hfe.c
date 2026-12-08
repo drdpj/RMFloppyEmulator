@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -73,7 +73,12 @@ disk_status_t disk_hfe_load(disk_hfe_t *img, unsigned cyl, unsigned side, disk_t
         if (x->flags & IBM_SEC_DATA_DROPPED) return DISK_ERR_FULL;
         if (out->count >= DISK_MAX_SECTORS) return DISK_ERR_FULL;
         disk_sector_t *s = &out->secs[out->count++];
-        *s = (disk_sector_t){.c = x->c, .h = x->h, .r = x->r, .n = x->n, .size = x->size, .data_off = x->data_off,
+        *s = (disk_sector_t){.c = x->c,
+                             .h = x->h,
+                             .r = x->r,
+                             .n = x->n,
+                             .size = x->size,
+                             .data_off = x->data_off,
                              .pos = (uint32_t)((uint64_t)x->id_pos * DISK_CELLS_PER_REV / tr.ncells)};
         if (x->flags & (IBM_SEC_NO_DATA | IBM_SEC_BAD_SIZE)) s->flags |= DISK_SEC_NO_DATA;
         if (x->flags & IBM_SEC_DATA_CRC_ERROR) s->flags |= DISK_SEC_CRC_ERROR;
@@ -97,11 +102,15 @@ disk_status_t disk_hfe_save(disk_hfe_t *img, disk_write_fn write, void *ctx, con
     ibm_enc_sector_t *secs = img->enc;
     for (unsigned i = 0; i < t->count; i++) {
         const disk_sector_t *s = &t->secs[i];
-        secs[i] = (ibm_enc_sector_t){.c = s->c, .h = s->h, .r = s->r, .n = s->n,
+        secs[i] = (ibm_enc_sector_t){.c = s->c,
+                                     .h = s->h,
+                                     .r = s->r,
+                                     .n = s->n,
                                      .mark = (s->flags & DISK_SEC_DELETED) ? IBM_MARK_DELETED : IBM_MARK_DATA,
                                      .no_data = (s->flags & DISK_SEC_NO_DATA) != 0,
                                      .bad_crc = (s->flags & DISK_SEC_CRC_ERROR) != 0,
-                                     .data = t->data + s->data_off, .size = s->size,
+                                     .data = t->data + s->data_off,
+                                     .size = s->size,
                                      .pos = (uint32_t)((uint64_t)s->pos * ncells / DISK_CELLS_PER_REV)};
     }
     if (ibm_track_encode(secs, t->count, t->fm ? IBM_ENC_FM : IBM_ENC_MFM, step, img->cells, ncells) != IBM_OK) {

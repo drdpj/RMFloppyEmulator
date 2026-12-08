@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -37,7 +37,8 @@ static bool mem_read(void *ctx, uint32_t offset, void *dst, uint32_t len) {
 
 static uint8_t rev(uint8_t b) { /* independent of the library's: bit by bit */
     uint8_t r = 0;
-    for (int k = 0; k < 8; k++) r = (uint8_t)(r | (((b >> k) & 1u) << (7 - k)));
+    for (int k = 0; k < 8; k++)
+        r = (uint8_t)(r | (((b >> k) & 1u) << (7 - k)));
     return r;
 }
 
@@ -227,7 +228,8 @@ static void test_mfm_track_round_trips_through_an_hfe_file(void) {
     enc_sector_t s[9];
     memset(s, 0, sizeof s);
     for (unsigned i = 0; i < 9; i++) {
-        for (unsigned k = 0; k < 512; k++) d[i][k] = (uint8_t)(i ^ k);
+        for (unsigned k = 0; k < 512; k++)
+            d[i][k] = (uint8_t)(i ^ k);
         s[i].c = 3;
         s[i].h = 1;
         s[i].r = (uint8_t)(i + 1);

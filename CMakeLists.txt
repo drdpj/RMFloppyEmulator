@@ -1,4 +1,4 @@
-# RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+# RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
 # Copyright (C) 2026 Daniel Jameson
 #
 # This program is free software: you can redistribute it and/or modify
@@ -20,7 +20,7 @@ set(PICO_BOARD pico2 CACHE STRING "Board type")
 
 include(pico_sdk_import.cmake)
 
-project(rmflopulator C CXX ASM)
+project(rmfloppyemulator C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
@@ -51,24 +51,24 @@ set(RMFE_PICO_SOURCES
     src/pico/usb_disk.c
 )
 
-add_executable(rmflopulator ${RMFE_PICO_SOURCES})
+add_executable(rmfloppyemulator ${RMFE_PICO_SOURCES})
 
 # src/pico/usb: TinyUSB's configuration (tusb_config.h), which its sources include by that name.
-target_include_directories(rmflopulator PRIVATE src src/pico/usb)
+target_include_directories(rmfloppyemulator PRIVATE src src/pico/usb)
 # The SDK's sources are compiled inside this target, so the strict warnings go on our files only.
 set_source_files_properties(${RMFE_PICO_SOURCES} PROPERTIES COMPILE_OPTIONS "${RMFE_WARNINGS};-Werror")
-target_link_libraries(rmflopulator rmfe_core rmfe_fatfs_sd pico_stdlib pico_multicore hardware_spi hardware_dma
+target_link_libraries(rmfloppyemulator rmfe_core rmfe_fatfs_sd pico_stdlib pico_multicore hardware_spi hardware_dma
                       hardware_pwm hardware_i2c tinyusb_device pico_unique_id)
 
 # Core 0's stack: the whole 4 KB of SCRATCH_Y (nothing else uses it), with the Cortex-M33's hardware stack
 # limit at its bottom, so an overflow faults at once (src/pico/fault.c) rather than overwriting core 1's
 # stack or the heap. The SDK's default is a nominal 2 KB with no limit. docs/plan.md, milestone 6.
 # Core 1's (the display and menu, src/pico/main.c): the same, in SCRATCH_X. The SDK puts its limit at its bottom too.
-target_compile_definitions(rmflopulator PRIVATE PICO_STACK_SIZE=0x1000 PICO_CORE1_STACK_SIZE=0x1000
+target_compile_definitions(rmfloppyemulator PRIVATE PICO_STACK_SIZE=0x1000 PICO_CORE1_STACK_SIZE=0x1000
                                                PICO_USE_STACK_GUARDS=1)
 
 # Debug console: UART0 on GP0/GP1, which the probe bridges to its USB serial port
-pico_enable_stdio_uart(rmflopulator 1)
-pico_enable_stdio_usb(rmflopulator 0)
+pico_enable_stdio_uart(rmfloppyemulator 1)
+pico_enable_stdio_usb(rmfloppyemulator 0)
 
-pico_add_extra_outputs(rmflopulator)
+pico_add_extra_outputs(rmfloppyemulator)

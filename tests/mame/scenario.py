@@ -1,4 +1,4 @@
-# RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+# RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
 # Copyright (C) 2026 Daniel Jameson
 #
 # This program is free software: you can redistribute it and/or modify

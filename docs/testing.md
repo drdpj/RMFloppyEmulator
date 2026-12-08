@@ -257,7 +257,7 @@ adapter flags each received byte that has bad parity (termios `PARMRK`). The scr
 - RTS asserted in the middle of a write abandons it, and a `00` sent at 9600 straight away is answered
 
 
-**With the SD card** (`tests/hil/run_hil_sd.py build/rmflopulator.elf`): the device's own firmware, with its
+**With the SD card** (`tests/hil/run_hil_sd.py build/rmfloppyemulator.elf`): the device's own firmware, with its
 card, through the same adapter. The card has to be set up as follows (`docs/sd-card.md`):
 
 - `IDC.ROM`: a copy of `testdata/roms/IDC3-1I.ROM`.

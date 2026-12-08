@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+# RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
 # Copyright (C) 2026 Daniel Jameson
 #
 # This program is free software: you can redistribute it and/or modify
@@ -18,7 +18,7 @@
 
 usage: run_hil_sd.py FIRMWARE.elf [--port LINK_PORT] [--console CONSOLE_PORT] [--seed N] [--log FILE]
 
-Flashes the device's own firmware (build/rmflopulator.elf) and plays the 480Z through the USB serial adapter, as
+Flashes the device's own firmware (build/rmfloppyemulator.elf) and plays the 480Z through the USB serial adapter, as
 run_hil.py does. The card must be set up as docs/testing.md section 4 says: drive A the CP/M system disc, drive B a
 scratch copy of it, RMFE-TEST-B.IMD, which this test changes and puts back. Expected data comes from the local
 copies in testdata/ (read by tests/check_hfe_vs_imd.py's independent IMD reader) and from the ROM's own layout

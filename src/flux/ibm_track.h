@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -61,9 +61,9 @@ typedef enum {
 #define IBM_MARK_ID           0xFE
 #define IBM_MARK_DATA         0xFB
 #define IBM_MARK_DELETED      0xF8
-#define IBM_SECTOR_MAX_N      6          /* largest size code decoded: 128 << 6 = 8192 bytes */
+#define IBM_SECTOR_MAX_N      6 /* largest size code decoded: 128 << 6 = 8192 bytes */
 #define IBM_NO_POS            0xFFFFFFFFu
-#define IBM_DATA_WINDOW_CELLS 1000u      /* a data mark belongs to the ID it follows within this many cells */
+#define IBM_DATA_WINDOW_CELLS 1000u /* a data mark belongs to the ID it follows within this many cells */
 
 /* ibm_sector_t.flags */
 #define IBM_SEC_ID_CRC_ERROR   0x01u /* the ID field's CRC is wrong; c/h/r/n are as read */
@@ -81,8 +81,8 @@ typedef struct {
     uint16_t id_crc;   /* CRC as recorded in the ID field */
     uint16_t data_crc; /* CRC as recorded in the data field (0 if no data) */
     uint8_t c, h, r, n;
-    uint8_t mark;      /* the data mark byte (FB, FA, F8, F9); 0 if no data */
-    uint8_t flags;     /* IBM_SEC_* */
+    uint8_t mark;  /* the data mark byte (FB, FA, F8, F9); 0 if no data */
+    uint8_t flags; /* IBM_SEC_* */
 } ibm_sector_t;
 
 typedef struct {

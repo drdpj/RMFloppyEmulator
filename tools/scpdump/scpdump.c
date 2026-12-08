@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -115,8 +115,7 @@ int main(int argc, char **argv) {
             ibm_status_t ist = ibm_track_decode_span_auto(&t, cells, pr.ncells_rev, span);
             printf("T %u %u %u enc=%s step=%u cells=%u span=%u us=%u cell_ns=%u count=%u lost=%u%s\n", c, s, r,
                    t.encoding == IBM_ENC_FM ? "FM" : "MFM", t.cell_step, pr.ncells_rev, span, rev_us, cell, t.count,
-                   t.lost,
-                   ist == IBM_ERR_NOTHING ? " nothing" : "");
+                   t.lost, ist == IBM_ERR_NOTHING ? " nothing" : "");
             for (unsigned i = 0; i < t.count; i++) {
                 const ibm_sector_t *x = &secs[i];
                 printf("S %u %u %u %u id=%u data=", c, s, r, i, x->id_pos);
@@ -125,11 +124,11 @@ int main(int argc, char **argv) {
                 } else {
                     printf("%u", x->data_pos);
                 }
-                printf(" c=%02X h=%02X r=%02X n=%02X mark=%02X flags=%02X", x->c, x->h, x->r, x->n, x->mark,
-                       x->flags);
+                printf(" c=%02X h=%02X r=%02X n=%02X mark=%02X flags=%02X", x->c, x->h, x->r, x->n, x->mark, x->flags);
                 if (with_data && !(x->flags & (IBM_SEC_NO_DATA | IBM_SEC_DATA_DROPPED | IBM_SEC_BAD_SIZE))) {
                     printf(" ");
-                    for (unsigned k = 0; k < x->size; k++) printf("%02X", data[x->data_off + k]);
+                    for (unsigned k = 0; k < x->size; k++)
+                        printf("%02X", data[x->data_off + k]);
                 }
                 printf("\n");
             }

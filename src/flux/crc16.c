@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -26,6 +26,7 @@ uint16_t flux_crc16_byte(uint16_t crc, uint8_t b) {
 }
 
 uint16_t flux_crc16(uint16_t crc, const uint8_t *p, size_t n) {
-    while (n--) crc = flux_crc16_byte(crc, *p++);
+    while (n--)
+        crc = flux_crc16_byte(crc, *p++);
     return crc;
 }

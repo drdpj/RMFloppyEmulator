@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify

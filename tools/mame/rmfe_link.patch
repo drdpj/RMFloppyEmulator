@@ -27,7 +27,7 @@ index 00000000..6c88ea9c
 +// license:GPL-2.0+
 +// copyright-holders:Daniel Jameson
 +/*
-+    RMFlopulator link: the 480Z's disc-unit port relayed over a socket
++    RMFloppyEmulator link: the 480Z's disc-unit port relayed over a socket
 +
 +    Copyright (C) 2026 Daniel Jameson
 +
@@ -42,8 +42,8 @@ index 00000000..6c88ea9c
 +    You should have received a copy of the GNU General Public License along with this program; if not, see
 +    <https://www.gnu.org/licenses/>.
 +
-+    Puts a real disc unit (RMFlopulator's Pico, through a USB serial adapter) on the 480Z's SIO/4 port in place
-+    of rm_mq2. The bytes and all four handshake lines go over a TCP socket to a bridge program (RMFlopulator's
++    Puts a real disc unit (RMFloppyEmulator's Pico, through a USB serial adapter) on the 480Z's SIO/4 port in place
++    of rm_mq2. The bytes and all four handshake lines go over a TCP socket to a bridge program (RMFloppyEmulator's
 +    tools/mame/link_bridge.py), which drives the adapter.
 +
 +        mame rm480z -rs232 rmfe_link ...
@@ -76,7 +76,7 @@ index 00000000..6c88ea9c
 +    test what the 480Z tolerates.
 +
 +    If RMFE_LINK_LOG names a file, every event is logged there with MAME's emulated time, named from the unit's
-+    side as in RMFlopulator's mq2trace.lua: RX a byte from the 480Z (complete), TX a byte to it (starting), then
++    side as in RMFloppyEmulator's mq2trace.lua: RX a byte from the 480Z (complete), TX a byte to it (starting), then
 +    RTS, DTR (the 480Z's lines), CTS, DCD (the unit's, as the 480Z sees them; 1 = asserted) and BAUD (1 = 125000).
 +*/
 +
@@ -366,7 +366,7 @@ index 00000000..6c88ea9c
 +	start_next();
 +}
 +
-+DEFINE_DEVICE_TYPE(RMFE_LINK, rmfe_link_device, "rmfe_link", "RMFlopulator link (socket to a real disc unit)")
++DEFINE_DEVICE_TYPE(RMFE_LINK, rmfe_link_device, "rmfe_link", "RMFloppyEmulator link (socket to a real disc unit)")
 diff --git a/src/mame/rm/rmfe_link.h b/src/mame/rm/rmfe_link.h
 new file mode 100644
 index 00000000..eaf4f4a2
@@ -376,7 +376,7 @@ index 00000000..eaf4f4a2
 +// license:GPL-2.0+
 +// copyright-holders:Daniel Jameson
 +/*
-+    RMFlopulator link: the 480Z's disc-unit port relayed over a socket
++    RMFloppyEmulator link: the 480Z's disc-unit port relayed over a socket
 +
 +    Copyright (C) 2026 Daniel Jameson
 +

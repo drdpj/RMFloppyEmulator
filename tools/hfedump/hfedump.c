@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -56,8 +56,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "hfedump: %s\n", hfe_status_name(st));
         return 1;
     }
-    printf("H version=%u cyls=%u sides=%u enc=%02X rate=%u track0=%02X,%02X\n", img.version, img.cylinders,
-           img.sides, img.encoding, img.bitrate_kbps, img.track0_encoding[0], img.track0_encoding[1]);
+    printf("H version=%u cyls=%u sides=%u enc=%02X rate=%u track0=%02X,%02X\n", img.version, img.cylinders, img.sides,
+           img.encoding, img.bitrate_kbps, img.track0_encoding[0], img.track0_encoding[1]);
 
     static uint8_t cells[64 * 1024];
     static ibm_sector_t secs[64];
@@ -89,7 +89,8 @@ int main(int argc, char **argv) {
                 printf(" c=%02X h=%02X r=%02X n=%02X mark=%02X flags=%02X", x->c, x->h, x->r, x->n, x->mark, x->flags);
                 if (with_data && !(x->flags & (IBM_SEC_NO_DATA | IBM_SEC_DATA_DROPPED | IBM_SEC_BAD_SIZE))) {
                     printf(" ");
-                    for (unsigned k = 0; k < x->size; k++) printf("%02X", data[x->data_off + k]);
+                    for (unsigned k = 0; k < x->size; k++)
+                        printf("%02X", data[x->data_off + k]);
                 }
                 printf("\n");
             }

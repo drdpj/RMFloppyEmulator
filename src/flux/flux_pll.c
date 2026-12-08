@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -58,7 +58,8 @@ void flux_pll_decode(const flux_pll_params_t *p, flux_next_fn next, void *ctx, u
             out->truncated = true;
             break;
         }
-        for (unsigned k = 0; k < zeros; k++, n++) cells[n >> 3] &= (uint8_t)~(0x80u >> (n & 7u));
+        for (unsigned k = 0; k < zeros; k++, n++)
+            cells[n >> 3] &= (uint8_t)~(0x80u >> (n & 7u));
         cells[n >> 3] |= (uint8_t)(0x80u >> (n & 7u));
 
         /* Phase: keep part of the mismatch, spread the rest over the cells just emitted. */

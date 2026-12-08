@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -29,5 +29,7 @@ int main() {
     ibm_track_t t;
     ibm_track_init(&t, nullptr, 0, nullptr, 0);
     return (flux_crc16(FLUX_CRC16_INIT, b, 1) != 0 && hfe_status_name(HFE_OK) != nullptr &&
-            scp_status_name(SCP_OK) != nullptr) ? 0 : 1;
+            scp_status_name(SCP_OK) != nullptr)
+               ? 0
+               : 1;
 }

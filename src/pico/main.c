@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -88,7 +88,7 @@ int main(void) {
     gpio_init(PICO_DEFAULT_LED_PIN);
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
     link_uart_init(); /* first: the 480Z sees the unit isn't listening (CTS down) while the card is read */
-    printf("RMFlopulator\n");
+    printf("RMFloppyEmulator\n");
 
     const uint8_t *boot = NULL;
     size_t boot_len = 0, rom_len = 0;
@@ -110,12 +110,13 @@ int main(void) {
     idc.activity_hook = mailbox_note_activity;
     link_uart_set_idle(menu_host_poll);
     panel_start(&cfg);
-    printf("RMFlopulator: serving the 480Z link on UART1, going fast at %lu baud, the ROS's boot block at %lu baud\n",
-           (unsigned long)cfg.fast_baud, (unsigned long)cfg.boot_baud);
+    printf(
+        "RMFloppyEmulator: serving the 480Z link on UART1, going fast at %lu baud, the ROS's boot block at %lu baud\n",
+        (unsigned long)cfg.fast_baud, (unsigned long)cfg.boot_baud);
     gpio_put(PICO_DEFAULT_LED_PIN, 1);
 
     idc_run(&idc); /* returns only if the link closes, which the UART link never does */
-    printf("RMFlopulator: the link closed\n");
+    printf("RMFloppyEmulator: the link closed\n");
     for (;;)
         tight_loop_contents();
 }

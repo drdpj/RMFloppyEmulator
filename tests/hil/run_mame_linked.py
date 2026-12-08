@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+# RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
 # Copyright (C) 2026 Daniel Jameson
 #
 # This program is free software: you can redistribute it and/or modify
@@ -23,7 +23,7 @@ usage: run_mame_linked.py SCENARIO.scn ... [--port LINK_PORT] [--console CONSOLE
 
 Each scenario (tests/mame/scenarios/) runs in MAME's rm480z at real speed, windowless, with the rmfe_link device
 (tools/mame/rmfe_link.patch) in place of MAME's own disc unit, and tools/mame/link_bridge.py relaying the link to the
-FT232R on the Pico's link pins. The Pico runs the device firmware (build/rmflopulator.elf) with its card set up as
+FT232R on the Pico's link pins. The Pico runs the device firmware (build/rmfloppyemulator.elf) with its card set up as
 for run_hil_sd.py: the system disc in drive A and RMFE-TEST-B.IMD, a copy of it, in drive B. So only scenarios
 with those discs can run; the others are refused.
 
@@ -178,7 +178,7 @@ def go_home(console, heard):
         text = console.read(console.in_waiting).decode(errors="replace")
         heard.append(text)
         title = next((l for l in text.splitlines() if l.startswith("SCREEN  0 ")), "")
-        if "RMFlopulator" in title:
+        if "RMFloppyEmulator" in title:
             return
         console.write(b"l")
         time.sleep(MENU_KEY_GAP)

@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -35,7 +35,8 @@ static uint8_t pattern[16][1024];
 void setUp(void) {
     ibm_track_init(&t, secs, MAX_SECS, data, sizeof data);
     for (unsigned r = 0; r < 16; r++) {
-        for (unsigned k = 0; k < sizeof pattern[r]; k++) pattern[r][k] = (uint8_t)(r * 7u + k);
+        for (unsigned k = 0; k < sizeof pattern[r]; k++)
+            pattern[r][k] = (uint8_t)(r * 7u + k);
     }
 }
 void tearDown(void) {}

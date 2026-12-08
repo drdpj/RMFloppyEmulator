@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -44,7 +44,8 @@ static void put_cell(enc_t *e, unsigned v) {
 }
 
 void enc_cells(enc_t *e, uint32_t bits, unsigned n) {
-    while (n--) put_cell(e, (bits >> n) & 1u);
+    while (n--)
+        put_cell(e, (bits >> n) & 1u);
 }
 
 void enc_mfm_byte(enc_t *e, uint8_t b) {
@@ -69,11 +70,13 @@ void enc_fm_byte(enc_t *e, uint8_t data, uint8_t clock) {
 }
 
 static void mfm_run(enc_t *e, uint8_t b, unsigned n) {
-    while (n--) enc_mfm_byte(e, b);
+    while (n--)
+        enc_mfm_byte(e, b);
 }
 
 static void fm_run(enc_t *e, uint8_t b, unsigned n) {
-    while (n--) enc_fm_byte(e, b, 0xFF);
+    while (n--)
+        enc_fm_byte(e, b, 0xFF);
 }
 
 /* The field bytes after the mark, with its CRC (corrupted on request). */
@@ -95,14 +98,17 @@ static void sector(enc_t *e, const enc_sector_t *s, unsigned gap3, bool mfm) {
     field(idf, 0xFE, id, 4, mfm, s->bad_id_crc);
     if (mfm) {
         mfm_run(e, 0x00, 12);
-        for (int k = 0; k < 3; k++) enc_mfm_a1_sync(e);
+        for (int k = 0; k < 3; k++)
+            enc_mfm_a1_sync(e);
         enc_mfm_byte(e, 0xFE);
-        for (int k = 0; k < 6; k++) enc_mfm_byte(e, idf[k]);
+        for (int k = 0; k < 6; k++)
+            enc_mfm_byte(e, idf[k]);
         mfm_run(e, 0x4E, 22);
     } else {
         fm_run(e, 0x00, 6);
         enc_fm_byte(e, 0xFE, 0xC7);
-        for (int k = 0; k < 6; k++) enc_fm_byte(e, idf[k], 0xFF);
+        for (int k = 0; k < 6; k++)
+            enc_fm_byte(e, idf[k], 0xFF);
         fm_run(e, 0xFF, 11);
     }
     if (!s->no_data) {
@@ -117,13 +123,16 @@ static void sector(enc_t *e, const enc_sector_t *s, unsigned gap3, bool mfm) {
         free(data);
         if (mfm) {
             mfm_run(e, 0x00, 12);
-            for (int k = 0; k < 3; k++) enc_mfm_a1_sync(e);
+            for (int k = 0; k < 3; k++)
+                enc_mfm_a1_sync(e);
             enc_mfm_byte(e, mark);
-            for (unsigned k = 0; k < size + 2; k++) enc_mfm_byte(e, body[k]);
+            for (unsigned k = 0; k < size + 2; k++)
+                enc_mfm_byte(e, body[k]);
         } else {
             fm_run(e, 0x00, 6);
             enc_fm_byte(e, mark, 0xC7);
-            for (unsigned k = 0; k < size + 2; k++) enc_fm_byte(e, body[k], 0xFF);
+            for (unsigned k = 0; k < size + 2; k++)
+                enc_fm_byte(e, body[k], 0xFF);
         }
     }
     free(body);
@@ -143,8 +152,10 @@ void enc_mfm_track(enc_t *e, const enc_sector_t *secs, unsigned count, unsigned 
     }
     enc_mfm_byte(e, 0xFC);
     mfm_run(e, 0x4E, 50);
-    for (unsigned i = 0; i < count; i++) sector(e, &secs[i], gap3, true);
-    while (!e->overflow && e->pos + 16 * e->step <= e->cap_cells) enc_mfm_byte(e, 0x4E);
+    for (unsigned i = 0; i < count; i++)
+        sector(e, &secs[i], gap3, true);
+    while (!e->overflow && e->pos + 16 * e->step <= e->cap_cells)
+        enc_mfm_byte(e, 0x4E);
 }
 
 void enc_fm_track(enc_t *e, const enc_sector_t *secs, unsigned count, unsigned gap3) {
@@ -152,8 +163,10 @@ void enc_fm_track(enc_t *e, const enc_sector_t *secs, unsigned count, unsigned g
     fm_run(e, 0x00, 6);
     enc_fm_byte(e, 0xFC, 0xD7);
     fm_run(e, 0xFF, 26);
-    for (unsigned i = 0; i < count; i++) sector(e, &secs[i], gap3, false);
-    while (!e->overflow && e->pos + 16 * e->step <= e->cap_cells) enc_fm_byte(e, 0xFF, 0xFF);
+    for (unsigned i = 0; i < count; i++)
+        sector(e, &secs[i], gap3, false);
+    while (!e->overflow && e->pos + 16 * e->step <= e->cap_cells)
+        enc_fm_byte(e, 0xFF, 0xFF);
 }
 
 void enc_rotate(uint8_t *buf, uint32_t ncells, uint32_t k) {

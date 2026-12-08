@@ -1,6 +1,6 @@
 # flux: floppy track decoding and image containers
 
-A small C11 library that turns floppy disk images into sectors. It is written for RMFlopulator and intended for
+A small C11 library that turns floppy disk images into sectors. It is written for RMFloppyEmulator and intended for
 reuse in Disk Wrangler (the planned `device/flux` module in DiskWranglerCore: "HFE, SCP, WOZ as container types that
 present a `Physical`").
 
@@ -46,7 +46,7 @@ and `hfe_read_track`, and maps each `ibm_sector_t` onto `dw::device::Sector`:
 
 ## Tests
 
-In RMFlopulator (`tests/`, run by CTest):
+In RMFloppyEmulator (`tests/`, run by CTest):
 
 - `test_crc16` checks against the published check values.
 - `test_ibm_track` decodes synthetic FM and MFM tracks built by a separate test encoder
@@ -57,8 +57,8 @@ In RMFlopulator (`tests/`, run by CTest):
 - `test_scp` uses SCP files built in memory, covering the header, track headers, empty trailing revolutions, overflow
   words, run-on across revolutions, truncation, the checksum, and the whole SCP → PLL → sectors path.
 - `test_ibm_encode` encodes tracks and decodes them with `ibm_track` (positions, FM at double rate, deleted, CRC errors,
-  no data, duplicate IDs, overlap refused). RMFlopulator's `test_disk_write` writes real HFEs; HxC and Greaseweazle read
-  them back in full.
+  no data, duplicate IDs, overlap refused). RMFloppyEmulator's `test_disk_write` writes real HFEs; HxC and
+  Greaseweazle read them back in full.
 - `test_hfe` uses HFE files built in memory, covering v1 interleaving and partial blocks, the track 0 encoding
   override, v3 opcodes, and errors.
 - `hfe_vs_imd_*` decode real discs with `tools/hfedump` and compare them with ImageDisk images of the same discs,

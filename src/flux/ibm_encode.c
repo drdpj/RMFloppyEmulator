@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -26,7 +26,7 @@ typedef struct {
     uint32_t ncells; /* output cells */
     uint32_t pos;    /* encoded cells written */
     unsigned step;
-    unsigned prev;   /* MFM: last data bit */
+    unsigned prev; /* MFM: last data bit */
     bool over;
 } writer_t;
 
@@ -52,7 +52,8 @@ static void mfm_byte(writer_t *w, uint8_t b) {
 }
 
 static void mfm_a1(writer_t *w) {
-    for (int k = 15; k >= 0; k--) put_cell(w, (0x4489u >> k) & 1u);
+    for (int k = 15; k >= 0; k--)
+        put_cell(w, (0x4489u >> k) & 1u);
     w->prev = 1;
 }
 
@@ -76,12 +77,15 @@ static void field(writer_t *w, ibm_encoding_t enc, uint8_t mark, const uint8_t *
     static const uint8_t a1[3] = {0xA1, 0xA1, 0xA1};
     uint16_t crc;
     if (enc == IBM_ENC_MFM) {
-        for (int i = 0; i < 12; i++) mfm_byte(w, 0x00);
-        for (int i = 0; i < 3; i++) mfm_a1(w);
+        for (int i = 0; i < 12; i++)
+            mfm_byte(w, 0x00);
+        for (int i = 0; i < 3; i++)
+            mfm_a1(w);
         mfm_byte(w, mark);
         crc = flux_crc16_byte(flux_crc16(FLUX_CRC16_INIT, a1, 3), mark);
     } else {
-        for (int i = 0; i < 6; i++) fm_byte(w, 0x00, 0xFF);
+        for (int i = 0; i < 6; i++)
+            fm_byte(w, 0x00, 0xFF);
         fm_byte(w, mark, 0xC7);
         crc = flux_crc16_byte(FLUX_CRC16_INIT, mark);
     }
@@ -110,7 +114,7 @@ ibm_status_t ibm_track_encode(const ibm_enc_sector_t *secs, unsigned count, ibm_
     if (!cells || (count && !secs) || cell_step < 1 || cell_step > 2) return IBM_ERR_ARG;
     memset(cells, 0, (ncells + 7u) / 8u);
     writer_t w = {cells, ncells, 0, cell_step, 0, false};
-    const uint32_t byte_cells = 16;                                   /* encoded cells per byte */
+    const uint32_t byte_cells = 16;                                    /* encoded cells per byte */
     const uint32_t pre = (enc == IBM_ENC_MFM ? 15u : 6u) * byte_cells; /* preamble before a mark */
     const uint32_t gap2 = enc == IBM_ENC_MFM ? 22u : 11u;
     const uint32_t total = ncells / cell_step;
@@ -121,15 +125,18 @@ ibm_status_t ibm_track_encode(const ibm_enc_sector_t *secs, unsigned count, ibm_
         uint32_t start = mark_at >= pre ? mark_at - pre : 0;
         start = (start + byte_cells / 2) / byte_cells * byte_cells; /* to a byte boundary */
         if (start < w.pos) return IBM_ERR_ARG;                      /* overlaps the previous sector */
-        while (w.pos + byte_cells <= start) gap_byte(&w, enc);
+        while (w.pos + byte_cells <= start)
+            gap_byte(&w, enc);
         const uint8_t id[4] = {s->c, s->h, s->r, s->n};
         field(&w, enc, IBM_MARK_ID, id, 4, false);
         if (!s->no_data) {
-            for (uint32_t k = 0; k < gap2; k++) gap_byte(&w, enc);
+            for (uint32_t k = 0; k < gap2; k++)
+                gap_byte(&w, enc);
             field(&w, enc, s->mark ? s->mark : IBM_MARK_DATA, s->data, s->size, s->bad_crc);
         }
         if (w.over || w.pos > total) return IBM_ERR_ARG;
     }
-    while (w.pos + byte_cells <= total) gap_byte(&w, enc);
+    while (w.pos + byte_cells <= total)
+        gap_byte(&w, enc);
     return IBM_OK;
 }

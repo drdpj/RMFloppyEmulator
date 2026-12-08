@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -34,9 +34,9 @@
 typedef struct {
     uint8_t *buf;
     uint32_t cap_cells;
-    uint32_t pos;     /* cells written */
-    unsigned step;    /* cells written per encoded cell (2 = FM at the MFM rate: each cell then a 0) */
-    unsigned prev;    /* MFM: the last data bit written */
+    uint32_t pos;  /* cells written */
+    unsigned step; /* cells written per encoded cell (2 = FM at the MFM rate: each cell then a 0) */
+    unsigned prev; /* MFM: the last data bit written */
     bool overflow;
 } enc_t;
 
@@ -44,16 +44,16 @@ typedef struct {
     uint8_t c, h, r, n;
     const uint8_t *data; /* 128 << n bytes; NULL = fill with fill_byte */
     uint8_t fill_byte;
-    uint8_t mark;        /* data mark; 0 = FB */
-    bool no_data;        /* write the ID field only */
-    bool bad_id_crc;     /* corrupt the recorded ID CRC */
-    bool bad_data_crc;   /* corrupt the recorded data CRC */
+    uint8_t mark;      /* data mark; 0 = FB */
+    bool no_data;      /* write the ID field only */
+    bool bad_id_crc;   /* corrupt the recorded ID CRC */
+    bool bad_data_crc; /* corrupt the recorded data CRC */
 } enc_sector_t;
 
 void enc_init(enc_t *e, uint8_t *buf, uint32_t cap_bytes, unsigned step);
 void enc_cells(enc_t *e, uint32_t bits, unsigned n); /* the low n bits of bits, MSB first, as encoded cells */
 void enc_mfm_byte(enc_t *e, uint8_t b);
-void enc_mfm_a1_sync(enc_t *e);                       /* A1 with the missing clock: cells 4489 */
+void enc_mfm_a1_sync(enc_t *e); /* A1 with the missing clock: cells 4489 */
 void enc_fm_byte(enc_t *e, uint8_t data, uint8_t clock);
 
 /* A whole track; fills the rest of the buffer with gap bytes. */

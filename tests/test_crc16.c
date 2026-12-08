@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -45,7 +45,8 @@ static void test_field_with_its_crc_appended_gives_zero(void) {
 static void test_byte_and_block_forms_agree(void) {
     const uint8_t s[] = {0x00, 0xFF, 0x4E, 0xA1, 0x80};
     uint16_t a = FLUX_CRC16_INIT;
-    for (unsigned i = 0; i < sizeof s; i++) a = flux_crc16_byte(a, s[i]);
+    for (unsigned i = 0; i < sizeof s; i++)
+        a = flux_crc16_byte(a, s[i]);
     TEST_ASSERT_EQUAL_HEX16(flux_crc16(FLUX_CRC16_INIT, s, sizeof s), a);
 }
 

@@ -1,6 +1,6 @@
 # Third-party code
 
-RMFlopulator is GPL-3.0-or-later (`LICENSE`). It includes, or is built with, the following. Every one of these
+RMFloppyEmulator is GPL-3.0-or-later (`LICENSE`). It includes, or is built with, the following. Every one of these
 licences allows that; Apache-2.0 code may be combined into a GPL-3.0 work.
 
 | Component | Version | Licence | Where | Used for |

@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -58,14 +58,14 @@ typedef enum {
     SCP_ERR_TRACK,       /* the track header is inconsistent */
 } scp_status_t;
 
-#define SCP_MAX_TRACKS 168u
-#define SCP_MAX_REVS   16u
-#define SCP_FLAG_INDEX 0x01u
-#define SCP_FLAG_96TPI 0x02u
-#define SCP_FLAG_360RPM 0x04u
+#define SCP_MAX_TRACKS      168u
+#define SCP_MAX_REVS        16u
+#define SCP_FLAG_INDEX      0x01u
+#define SCP_FLAG_96TPI      0x02u
+#define SCP_FLAG_360RPM     0x04u
 #define SCP_FLAG_NORMALISED 0x08u
-#define SCP_FLAG_FOOTER 0x20u
-#define SCP_FLAG_EXTENDED 0x40u
+#define SCP_FLAG_FOOTER     0x20u
+#define SCP_FLAG_EXTENDED   0x40u
 
 typedef bool (*scp_read_fn)(void *ctx, uint32_t offset, void *buf, uint32_t len);
 
@@ -84,8 +84,8 @@ typedef struct {
 } scp_rev_t;
 
 typedef struct {
-    uint8_t track;    /* cylinder * 2 + side */
-    uint8_t nrevs;    /* revolutions with data (trailing empty ones dropped) */
+    uint8_t track; /* cylinder * 2 + side */
+    uint8_t nrevs; /* revolutions with data (trailing empty ones dropped) */
     uint32_t tdh_offset;
     scp_rev_t revs[SCP_MAX_REVS];
 } scp_track_t;
@@ -96,7 +96,7 @@ typedef struct {
     uint32_t pos, end; /* file offsets */
     uint8_t buf[256];
     uint32_t buf_pos, buf_len;
-    bool failed;       /* a read failed */
+    bool failed; /* a read failed */
 } scp_flux_stream_t;
 
 scp_status_t scp_open(scp_image_t *img, scp_read_fn read, void *ctx);

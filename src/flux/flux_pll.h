@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -55,10 +55,10 @@ typedef struct {
 } flux_pll_params_t;
 
 typedef struct {
-    uint32_t ncells_rev;   /* cells up to the end of the revolution (the next index) */
-    uint32_t ncells;       /* cells written, including any beyond the index */
-    uint32_t nflux;        /* flux intervals consumed */
-    bool truncated;        /* the buffer filled before the flux ran out */
+    uint32_t ncells_rev; /* cells up to the end of the revolution (the next index) */
+    uint32_t ncells;     /* cells written, including any beyond the index */
+    uint32_t nflux;      /* flux intervals consumed */
+    bool truncated;      /* the buffer filled before the flux ran out */
 } flux_pll_result_t;
 
 /*

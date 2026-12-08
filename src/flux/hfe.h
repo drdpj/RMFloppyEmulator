@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -93,11 +93,11 @@ typedef struct {
 } hfe_image_t;
 
 typedef struct {
-    uint32_t ncells;        /* bitcells in the buffer, MSB first */
-    uint8_t encoding;       /* HFE_ENC_* the header gives for this track */
-    uint16_t bitrate_kbps;  /* nominal: header rate, or (v3) from the first Bitrate opcode */
-    uint32_t index_cell;    /* v3: cell of the first Index opcode; 0 otherwise */
-    uint32_t weak_cells;    /* v3: cells marked random (returned as 0) */
+    uint32_t ncells;       /* bitcells in the buffer, MSB first */
+    uint8_t encoding;      /* HFE_ENC_* the header gives for this track */
+    uint16_t bitrate_kbps; /* nominal: header rate, or (v3) from the first Bitrate opcode */
+    uint32_t index_cell;   /* v3: cell of the first Index opcode; 0 otherwise */
+    uint32_t weak_cells;   /* v3: cells marked random (returned as 0) */
 } hfe_track_t;
 
 /* Writes len bytes at offset. Returns true only if all were written. */

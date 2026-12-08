@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -40,13 +40,13 @@ extern "C" {
 #endif
 
 typedef struct {
-    uint8_t c, h, r, n;    /* the ID field */
-    uint8_t mark;          /* data mark: FB normal, F8 deleted; 0 = FB */
-    bool no_data;          /* write the ID field only */
-    bool bad_crc;          /* write the data field with a wrong CRC (to keep a sector's recorded error) */
-    const uint8_t *data;   /* size bytes */
+    uint8_t c, h, r, n;  /* the ID field */
+    uint8_t mark;        /* data mark: FB normal, F8 deleted; 0 = FB */
+    bool no_data;        /* write the ID field only */
+    bool bad_crc;        /* write the data field with a wrong CRC (to keep a sector's recorded error) */
+    const uint8_t *data; /* size bytes */
     uint16_t size;
-    uint32_t pos;          /* output cell where the ID field's mark byte should start (cells as written) */
+    uint32_t pos; /* output cell where the ID field's mark byte should start (cells as written) */
 } ibm_enc_sector_t;
 
 /*

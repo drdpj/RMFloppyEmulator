@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -81,7 +81,8 @@ scp_status_t scp_read_track(const scp_image_t *img, unsigned cyl, unsigned side,
         out->revs[r].data_offset = tdh + le32(p + 8);
     }
     /* Drop empty trailing revolutions (some tools write them). */
-    while (nrevs && (out->revs[nrevs - 1].nflux == 0 || out->revs[nrevs - 1].index_ticks == 0)) nrevs--;
+    while (nrevs && (out->revs[nrevs - 1].nflux == 0 || out->revs[nrevs - 1].index_ticks == 0))
+        nrevs--;
     if (nrevs == 0) return SCP_ERR_NO_TRACK;
     for (unsigned r = 1; r < nrevs; r++) {
         if (out->revs[r].data_offset < out->revs[r - 1].data_offset) return SCP_ERR_TRACK;
@@ -142,7 +143,8 @@ scp_status_t scp_verify_checksum(const scp_image_t *img, uint32_t file_len, bool
     for (uint32_t pos = SCP_HEADER_BYTES; pos < file_len;) {
         uint32_t n = file_len - pos < sizeof buf ? file_len - pos : (uint32_t)sizeof buf;
         if (!img->read(img->ctx, pos, buf, n)) return SCP_ERR_IO;
-        for (uint32_t k = 0; k < n; k++) sum += buf[k];
+        for (uint32_t k = 0; k < n; k++)
+            sum += buf[k];
         pos += n;
     }
     *ok = sum == img->checksum;

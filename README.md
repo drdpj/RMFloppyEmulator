@@ -1,4 +1,4 @@
-# RMFlopulator
+# RMFloppyEmulator
 
 A Raspberry Pi Pico 2 (RP2350) replacement for the MD1 disk unit of the Research Machines 480Z. The MD1 talks to
 the 480Z over a serial link, so this emulates the unit at the protocol level, serving disc images (IMD, HFE and
@@ -40,7 +40,7 @@ board is the Pico 2 (`PICO_BOARD=pico2`, the default here).
 
 ```
 cmake -S . -B build -G Ninja
-ninja -C build                    # build/rmflopulator.uf2
+ninja -C build                    # build/rmfloppyemulator.uf2
 ```
 
 ## Testing

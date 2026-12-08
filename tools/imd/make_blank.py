@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+# RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
 # Copyright (C) 2026 Daniel Jameson
 #
 # This program is free software: you can redistribute it and/or modify
@@ -46,7 +46,7 @@ def main():
     ap.add_argument("--sides", type=int, choices=(1, 2), default=2)
     ap.add_argument("--uncompressed", action="store_true")
     a = ap.parse_args()
-    data = b"IMD 1.18: 01/01/2026 00:00:00\r\nRMFlopulator blank disc (tools/imd/make_blank.py)\r\n\x1a"
+    data = b"IMD 1.18: 01/01/2026 00:00:00\r\nRMFloppyEmulator blank disc (tools/imd/make_blank.py)\r\n\x1a"
     for cyl in range(a.cylinders):
         for side in range(a.sides):
             data += track(cyl, side, a.uncompressed)

@@ -1,4 +1,4 @@
-# RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+# RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
 # Copyright (C) 2026 Daniel Jameson
 #
 # This program is free software: you can redistribute it and/or modify
@@ -18,7 +18,7 @@
 #   cmake -S tests -B build-tests -G Ninja && ninja -C build-tests
 #   timeout 300 ctest --test-dir build-tests --output-on-failure
 cmake_minimum_required(VERSION 3.20)
-project(rmflopulator_tests C CXX)
+project(rmfloppyemulator_tests C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

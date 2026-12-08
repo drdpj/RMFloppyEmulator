@@ -1,5 +1,5 @@
 /*
- * flux - floppy track decoding and image containers (RMFlopulator, Disk Wrangler)
+ * flux - floppy track decoding and image containers (RMFloppyEmulator, Disk Wrangler)
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -26,7 +26,7 @@ typedef struct {
     const uint8_t *cells;
     uint32_t n;     /* encoded cells in one revolution */
     uint32_t avail; /* encoded cells actually present (>= n when the input runs on past the index) */
-    unsigned step; /* input cells per encoded cell */
+    unsigned step;  /* input cells per encoded cell */
     ibm_encoding_t enc;
 } stream_t;
 
@@ -47,21 +47,24 @@ static unsigned cell(const stream_t *s, int64_t i) {
     }
     uint32_t b = (uint32_t)m * s->step;
     unsigned v = raw_cell(s->cells, b);
-    for (unsigned k = 1; k < s->step; k++) v |= raw_cell(s->cells, b + k);
+    for (unsigned k = 1; k < s->step; k++)
+        v |= raw_cell(s->cells, b + k);
     return v;
 }
 
 /* The byte whose 16 cells start at pos: clock cell first, so the data bits are the odd cells. */
 static uint8_t get_byte(const stream_t *s, int64_t pos) {
     unsigned v = 0;
-    for (int k = 0; k < 8; k++) v = (v << 1) | cell(s, pos + 1 + 2 * k);
+    for (int k = 0; k < 8; k++)
+        v = (v << 1) | cell(s, pos + 1 + 2 * k);
     return (uint8_t)v;
 }
 
 /* 16 cells of an FM byte with the given clock pattern, clock cell first. */
 static uint16_t fm_cells(uint8_t data, uint8_t clock) {
     unsigned v = 0;
-    for (int k = 7; k >= 0; k--) v = (v << 2) | (((clock >> k) & 1u) << 1) | ((data >> k) & 1u);
+    for (int k = 7; k >= 0; k--)
+        v = (v << 2) | (((clock >> k) & 1u) << 1) | ((data >> k) & 1u);
     return (uint16_t)v;
 }
 
@@ -95,7 +98,8 @@ static void scan_marks(ibm_track_t *t, const stream_t *s, mark_fn fn) {
     } else {
         const uint16_t id = fm_cells(IBM_MARK_ID, FM_MARK_CLOCK);
         uint16_t dm[4];
-        for (unsigned k = 0; k < 4; k++) dm[k] = fm_cells((uint8_t)(0xF8 + k), FM_MARK_CLOCK);
+        for (unsigned k = 0; k < 4; k++)
+            dm[k] = fm_cells((uint8_t)(0xF8 + k), FM_MARK_CLOCK);
         uint16_t sr = 0;
         for (int64_t e = 0; e < (int64_t)s->n + 15; e++) {
             sr = (uint16_t)((sr << 1) | cell(s, e));

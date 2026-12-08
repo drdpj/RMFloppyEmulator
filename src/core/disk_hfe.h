@@ -1,5 +1,5 @@
 /*
- * RMFlopulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+ * RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
  * Copyright (C) 2026 Daniel Jameson
  *
  * This program is free software: you can redistribute it and/or modify
@@ -39,7 +39,7 @@ typedef struct {
     uint8_t *cells;
     uint32_t cells_cap;
     ibm_sector_t secs[DISK_MAX_SECTORS + 8]; /* room for ID-CRC-error sectors that are then dropped */
-    ibm_enc_sector_t enc[DISK_MAX_SECTORS];   /* for disk_hfe_save (here, not on a small Pico stack) */
+    ibm_enc_sector_t enc[DISK_MAX_SECTORS];  /* for disk_hfe_save (here, not on a small Pico stack) */
 } disk_hfe_t;
 
 disk_status_t disk_hfe_open(disk_hfe_t *img, disk_read_fn read, void *ctx, uint8_t *cells, uint32_t cells_cap);
