@@ -32,6 +32,10 @@
  *     rest state (both contacts open) having moved at least three of the four quadrature states one way.
  * On the screen, in landscape: a title, the controller found, eight labelled colour bars, and a status line that
  * shows the brightness, knob position and presses, redrawn as they change. The knob sets the brightness.
+ *
+ * Then keys on the console try the panel's settings and redraw, for a panel the driver doesn't know yet
+ * (src/pico/tft.c, panels[]): o the next of the four landscape orientations (MADCTL MV with MX and MY), b RGB/BGR,
+ * i inversion on/off, r redraw. Each prints DISP-PANEL with the MADCTL and inversion to copy into the driver.
  */
 #include <stdio.h>
 #include <string.h>
@@ -66,6 +70,7 @@
 #define CMD_RDDPM            0x0A
 #define CMD_SLPOUT           0x11
 #define CMD_NORON            0x13
+#define CMD_INVOFF           0x20
 #define CMD_INVON            0x21
 #define CMD_DISPON           0x29
 #define CMD_CASET            0x2A
@@ -77,8 +82,12 @@
 #define CMD_ILI_RDID4        0xD3 /* ILI9341 only */
 #define CMD_ILI_SPI_INDEX    0xD9 /* ILI9341, undocumented: selects which byte of the next read answers over SPI */
 #define COLMOD_16BIT         0x55 /* RGB565 */
-#define MADCTL_ILI_LANDSCAPE 0x28 /* MV | BGR: the ILI9341 panel's colour filter is BGR */
-#define MADCTL_ST_LANDSCAPE  0x60 /* MX | MV */
+#define MADCTL_MY            0x80 /* MADCTL bits, the same on both */
+#define MADCTL_MX            0x40
+#define MADCTL_MV            0x20 /* landscape */
+#define MADCTL_BGR           0x08
+#define MADCTL_ILI_LANDSCAPE (MADCTL_MV | MADCTL_BGR) /* the ILI9341 panel's colour filter is BGR */
+#define MADCTL_ST_LANDSCAPE  (MADCTL_MX | MADCTL_MV)
 #define RDDPM_ON_BITS        0x14 /* sleep out (bit 4) and display on (bit 2) */
 
 #define READ_HZ     4000000u /* ILI9341: serial read cycle at least 150 ns */
@@ -89,6 +98,10 @@ typedef enum { CTRL_UNKNOWN, CTRL_ILI9341, CTRL_ST7789 } ctrl_t;
 
 static int dma_chan;
 static uint16_t row_buf[SCREEN_W];
+
+/* The panel's settings, as the keys leave them: set at start-up as src/pico/tft.c's panels[] has them. */
+static uint8_t panel_madctl;
+static bool panel_invert;
 
 /* ------------------------------------------------------------------ SPI and commands */
 
@@ -233,8 +246,10 @@ static ctrl_t tft_identify_and_init(uint32_t write_hz) {
     tft_cmd(CMD_SLPOUT, NULL, 0);
     sleep_ms(120);
     tft_cmd1(CMD_COLMOD, COLMOD_16BIT);
-    tft_cmd1(CMD_MADCTL, ctrl == CTRL_ST7789 ? MADCTL_ST_LANDSCAPE : MADCTL_ILI_LANDSCAPE);
-    if (ctrl == CTRL_ST7789) tft_cmd(CMD_INVON, NULL, 0); /* ST7789 panels are IPS, which want inversion */
+    panel_madctl = ctrl == CTRL_ST7789 ? MADCTL_ST_LANDSCAPE : MADCTL_ILI_LANDSCAPE;
+    panel_invert = ctrl == CTRL_ST7789; /* ST7789 panels are IPS, which want inversion */
+    tft_cmd1(CMD_MADCTL, panel_madctl);
+    tft_cmd(panel_invert ? CMD_INVON : CMD_INVOFF, NULL, 0);
     tft_cmd(CMD_NORON, NULL, 0);
     tft_cmd(CMD_DISPON, NULL, 0);
     sleep_ms(20);
@@ -420,6 +435,43 @@ static bool enc_poll(repeating_timer_t *t) {
     return true;
 }
 
+/* ------------------------------------------------------------------ the panel's settings */
+
+static void panel_apply(void) {
+    tft_cmd1(CMD_MADCTL, panel_madctl);
+    tft_cmd(panel_invert ? CMD_INVON : CMD_INVOFF, NULL, 0);
+    printf("DISP-PANEL madctl=%02x (%s%s%s%s) invert=%s\n", panel_madctl, panel_madctl & MADCTL_MY ? "MY " : "",
+           panel_madctl & MADCTL_MX ? "MX " : "", panel_madctl & MADCTL_MV ? "MV " : "",
+           panel_madctl & MADCTL_BGR ? "BGR" : "RGB", panel_invert ? "on" : "off");
+}
+
+/* A console key: true if it changed the panel's settings (or asked for a redraw). */
+static bool panel_key(int c) {
+    /* The four landscape orientations, in turn: MV always, with each combination of MX and MY. */
+    static const uint8_t orientations[] = {MADCTL_MV, MADCTL_MV | MADCTL_MX, MADCTL_MV | MADCTL_MX | MADCTL_MY,
+                                           MADCTL_MV | MADCTL_MY};
+    switch (c) {
+        case 'o': {
+            uint8_t now = panel_madctl & (MADCTL_MV | MADCTL_MX | MADCTL_MY);
+            size_t n = sizeof orientations, i = 0;
+            while (i < n && orientations[i] != now)
+                i++;
+            panel_madctl = (uint8_t)((panel_madctl & MADCTL_BGR) | orientations[(i + 1) % n]);
+            return true;
+        }
+        case 'b':
+            panel_madctl ^= MADCTL_BGR;
+            return true;
+        case 'i':
+            panel_invert = !panel_invert;
+            return true;
+        case 'r':
+            return true;
+        default:
+            return false;
+    }
+}
+
 /* ------------------------------------------------------------------ backlight */
 
 static void bl_set(unsigned percent) {
@@ -451,11 +503,12 @@ static void draw_screen(ctrl_t ctrl, uint32_t write_hz) {
     tft_fill(0, 0, SCREEN_W, SCREEN_H, C_BLACK);
     tft_text(8, 4, "RMFE display probe", C_WHITE, C_BLACK, 2);
     char line[48];
-    snprintf(line, sizeof line, "%s, SPI %lu.%02lu MHz",
+    snprintf(line, sizeof line, "%s %lu.%02luMHz MADCTL %02X inv %s",
              ctrl == CTRL_ILI9341  ? "ILI9341"
              : ctrl == CTRL_ST7789 ? "ST7789"
-                                   : "controller unknown",
-             (unsigned long)(write_hz / 1000000u), (unsigned long)(write_hz % 1000000u / 10000u));
+                                   : "unknown",
+             (unsigned long)(write_hz / 1000000u), (unsigned long)(write_hz % 1000000u / 10000u), panel_madctl,
+             panel_invert ? "on" : "off");
     tft_text(8, 36, line, C_WHITE, C_BLACK, 1);
     for (unsigned i = 0; i < 8; i++) {
         uint16_t x = (uint16_t)(i * 40);
@@ -564,9 +617,16 @@ int main(void) {
 
     static repeating_timer_t timer;
     add_repeating_timer_ms(-1, enc_poll, NULL, &timer);
+    panel_apply();
     printf("DISP-READY\n");
 
     for (;;) {
+        if (panel_key(getchar_timeout_us(0))) {
+            panel_apply();
+            draw_screen(ctrl, use_hz);
+            draw_status(bl, pos, presses);
+            continue;
+        }
         if (ev_tail == ev_head) {
             tight_loop_contents();
             continue;

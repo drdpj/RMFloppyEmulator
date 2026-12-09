@@ -39,27 +39,47 @@
 
 #define TFT_SPI spi1
 
-#define CMD_SWRESET     0x01u
-#define CMD_RDDID       0x04u
-#define CMD_SLPOUT      0x11u
-#define CMD_NORON       0x13u
-#define CMD_INVON       0x21u
-#define CMD_DISPON      0x29u
-#define CMD_CASET       0x2Au
-#define CMD_PASET       0x2Bu
-#define CMD_RAMWR       0x2Cu
-#define CMD_RAMRD       0x2Eu
-#define CMD_MADCTL      0x36u
-#define CMD_COLMOD      0x3Au
-#define CMD_ILI_RDID4   0xD3u
-#define CMD_ILI_INDEX   0xD9u
-#define COLMOD_16BIT    0x55u
-#define MADCTL_ILI_LAND 0x28u /* MV | BGR: landscape, and the panel's colour filter is BGR */
-#define MADCTL_ST_LAND  0x60u /* MX | MV */
-#define ST7789_RDDID    0x858552u
+#define CMD_SWRESET   0x01u
+#define CMD_RDDID     0x04u
+#define CMD_SLPOUT    0x11u
+#define CMD_NORON     0x13u
+#define CMD_INVON     0x21u
+#define CMD_DISPON    0x29u
+#define CMD_CASET     0x2Au
+#define CMD_PASET     0x2Bu
+#define CMD_RAMWR     0x2Cu
+#define CMD_RAMRD     0x2Eu
+#define CMD_MADCTL    0x36u
+#define CMD_COLMOD    0x3Au
+#define CMD_ILI_RDID4 0xD3u
+#define CMD_ILI_INDEX 0xD9u
+#define COLMOD_16BIT  0x55u
+#define MADCTL_MY     0x80u /* MADCTL bits, the same on both: rows bottom to top */
+#define MADCTL_MX     0x40u /* columns right to left */
+#define MADCTL_MV     0x20u /* rows and columns swapped: landscape */
+#define MADCTL_BGR    0x08u /* the panel's colour filter is BGR */
+#define ST7789_RDDID  0x858552u
 
-#define READ_HZ      4000000u /* ILI9341: a serial read cycle of at least 150 ns */
-#define RAMRD_SHIFT  8u       /* the dummy bits before the first pixel (found by the probe) */
+#define READ_HZ 4000000u /* ILI9341: a serial read cycle of at least 150 ns */
+
+/* What differs between controllers, and between panels with the same controller. tests/hil/run_display_probe.py
+ * finds each: its DISP-PANEL line (keys o, b, i) gives madctl and invert, and its DISP-SPI lines the read-back's
+ * shift. */
+typedef struct {
+    uint8_t madctl;      /* landscape, the right way round, the colours in order */
+    bool invert;         /* INVON: IPS panels want it */
+    uint8_t ramrd_shift; /* the dummy bits (1-16) before RAMRD's first pixel, which comes as 18-bit RGB; 0: don't
+                            read back, which leaves the clock at the slowest */
+} panel_t;
+
+static const panel_t panels[] = {
+    [TFT_UNKNOWN] = {MADCTL_MV | MADCTL_BGR, false, 0}, /* as an ILI9341, with nothing to read back */
+    [TFT_ILI9341] = {MADCTL_MV | MADCTL_BGR, false, 8}, /* seen right on the panel, and the shift found by the probe */
+    /* Not yet seen on a panel: madctl and invert are the common IPS module's, and the shift the ILI9341's. If the
+       read-back is wrong the clock stays at the slowest (choose_clock), so the shift can't break the screen. */
+    [TFT_ST7789] = {MADCTL_MX | MADCTL_MV, true, 8},
+};
+
 #define BL_PWM_WRAP  999u
 #define BL_PWM_HZ    5000u
 #define FONT_TOP_PAD 2u
@@ -74,6 +94,7 @@ static const uint32_t clocks_hz[] = {37500000u, 25000000u, 18750000u, 12500000u}
 static int dma_chan = -1;
 static uint32_t write_hz;
 static tft_controller_t identified;         /* what answered at the last tft_init */
+static uint8_t ramrd_shift;                 /* panels[identified].ramrd_shift */
 static uint16_t line[2][TFT_W * TFT_ROW_H]; /* one sent by DMA while the other is drawn */
 static unsigned next_line;
 static bool sending; /* a DMA transfer, and the window it writes, may still be going */
@@ -167,10 +188,17 @@ static void fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t colour
 /* ---- choosing the clock -------------------------------------------------------------------------------------- */
 
 static uint16_t soak_px[TFT_W];
-static uint8_t soak_raw[1 + TFT_W * 3u + 1];
+static uint8_t soak_raw[2 + TFT_W * 3u + 1]; /* up to 16 bits of dummy, the pixels, and a spare byte */
+
+/* The 8 bits of buf starting at bit `bit` (MSB first): RAMRD's dummy needn't be a whole byte. */
+static uint8_t byte_at(const uint8_t *buf, size_t bit) {
+    size_t i = bit / 8u;
+    unsigned off = bit % 8u;
+    return off ? (uint8_t)((buf[i] << off) | (buf[i + 1u] >> (8u - off))) : buf[i];
+}
 
 /* A strip of pseudo-random pixels written at the clock being tried and read back slowly: true if every pixel's
- * colour came back. RAMRD gives each colour in the top bits of a byte, RGB, after RAMRD_SHIFT bits of dummy. */
+ * colour came back. RAMRD gives each colour in the top bits of a byte, RGB, after ramrd_shift bits of dummy. */
 static bool strip_ok(unsigned y, uint32_t seed) {
     uint32_t x = seed;
     for (unsigned i = 0; i < TFT_W; i++) {
@@ -190,18 +218,23 @@ static bool strip_ok(unsigned y, uint32_t seed) {
     chip_select(false);
     spi_set_baudrate(TFT_SPI, write_hz);
     for (unsigned i = 0; i < TFT_W; i++) {
-        const uint8_t *p = soak_raw + RAMRD_SHIFT / 8u + 3u * i;
+        size_t at = ramrd_shift + 24u * i;
         uint16_t want = soak_px[i];
-        if ((p[0] >> 3) != (want >> 11) || (p[1] >> 2) != ((want >> 5) & 0x3Fu) || (p[2] >> 3) != (want & 0x1Fu))
+        if ((byte_at(soak_raw, at) >> 3) != (want >> 11) ||
+            (byte_at(soak_raw, at + 8u) >> 2) != ((want >> 5) & 0x3Fu) ||
+            (byte_at(soak_raw, at + 16u) >> 3) != (want & 0x1Fu)) {
             return false;
+        }
     }
     return true;
 }
 
-static void choose_clock(bool can_read) {
+static void choose_clock(void) {
     size_t n = sizeof clocks_hz / sizeof clocks_hz[0];
-    if (!can_read) { /* nothing to check with: the slowest */
-        write_hz = spi_set_baudrate(TFT_SPI, clocks_hz[n - 1]);
+    write_hz = spi_set_baudrate(TFT_SPI, clocks_hz[n - 1]);
+    if (!ramrd_shift) return; /* nothing to check with: the slowest */
+    if (!strip_ok(0, 1u)) {   /* the read-back isn't understood, or the slowest clock fails: nothing faster will do */
+        printf("TFT: pixels don't read back at %lu kHz: staying there\n", (unsigned long)(write_hz / 1000u));
         return;
     }
     for (size_t k = 0; k < n; k++) {
@@ -226,12 +259,13 @@ static void out_pin(unsigned pin, bool level) {
 static tft_controller_t identify(void) {
     uint8_t rddid[4], id4[3];
     read_reg(CMD_RDDID, rddid, sizeof rddid);
+    uint32_t w = (uint32_t)rddid[0] << 24 | (uint32_t)rddid[1] << 16 | (uint32_t)rddid[2] << 8 | rddid[3];
+    /* RDDID: one dummy bit, then 24. An ST7789 isn't sent the ILI9341's D9, which its datasheet doesn't list. */
+    if (((w >> 7) & 0xFFFFFFu) == ST7789_RDDID) return TFT_ST7789;
     for (unsigned i = 0; i < 3; i++) {
         command1(CMD_ILI_INDEX, (uint8_t)(0x10u + i + 1u));
         read_reg(CMD_ILI_RDID4, &id4[i], 1);
     }
-    uint32_t w = (uint32_t)rddid[0] << 24 | (uint32_t)rddid[1] << 16 | (uint32_t)rddid[2] << 8 | rddid[3];
-    if (((w >> 7) & 0xFFFFFFu) == ST7789_RDDID) return TFT_ST7789;
     if (id4[1] == 0x93u && id4[2] == 0x41u) return TFT_ILI9341;
     return TFT_UNKNOWN;
 }
@@ -274,19 +308,21 @@ tft_controller_t tft_init(uint32_t *clock_hz) {
         if (ctrl == TFT_UNKNOWN && attempt + 1u < TFT_RESET_ATTEMPTS) printf("TFT: no answer to reset: trying again\n");
     }
     identified = ctrl;
+    const panel_t *panel = &panels[ctrl];
+    ramrd_shift = panel->ramrd_shift;
 
     command(CMD_SWRESET, NULL, 0);
     sleep_ms(150);
     command(CMD_SLPOUT, NULL, 0);
     sleep_ms(120);
     command1(CMD_COLMOD, COLMOD_16BIT);
-    command1(CMD_MADCTL, ctrl == TFT_ST7789 ? MADCTL_ST_LAND : MADCTL_ILI_LAND);
-    if (ctrl == TFT_ST7789) command(CMD_INVON, NULL, 0); /* ST7789 panels are IPS, which want inversion */
+    command1(CMD_MADCTL, panel->madctl);
+    if (panel->invert) command(CMD_INVON, NULL, 0);
     command(CMD_NORON, NULL, 0);
     command(CMD_DISPON, NULL, 0);
     sleep_ms(20);
 
-    choose_clock(ctrl == TFT_ILI9341); /* the read-back format is the ILI9341's */
+    choose_clock();
     fill(0, 0, TFT_W, TFT_H, 0);
     *clock_hz = write_hz;
     return ctrl;

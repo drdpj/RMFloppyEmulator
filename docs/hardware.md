@@ -322,7 +322,10 @@ gives the PC the card if `usb-storage = yes` (`docs/sd-card.md`).
 
 - **SD/FAT:** FatFs, with exFAT enabled as well as FAT32, through carlk3's `no-OS-FatFS-SD-SDIO-SPI-RPi-Pico` (Apache-2.0, and FatFs's BSD-style licence:
   both compatible with GPL-3.0). Vendored in `third_party/` and listed in `THIRD-PARTY-NOTICES.md`.
-- **Display:** `src/pico/tft.c`, ILI9341 (ST7789 recognised by its ID and driven too), landscape. Text only, a
+- **Display:** `src/pico/tft.c`, ILI9341 (ST7789 recognised by its ID and driven too, but not yet tried on a
+  panel), landscape. What differs between panels (orientation, colour order, inversion, the read-back's dummy bits) is
+  one row of `panels[]` per controller; the display probe finds each (`docs/testing.md`, "The display and encoder").
+  An ST7789 isn't sent the ILI9341's ID commands. Text only, a
   16-pixel row at a time with the misc-fixed 8x13 font (`src/pico/font_8x13.c`), from two line buffers, one sent
   by DMA while the next is drawn: no frame buffer. At start-up it identifies the controller and picks the fastest
   clock (37.5 MHz down to 12.5) at which 16 full-width strips, window commands and all, read back intact. If nothing answers it resets again, up to three times, each with a longer RESET and wait; and

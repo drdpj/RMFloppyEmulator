@@ -284,7 +284,8 @@ the boot block, and has no timeout after that (`docs/protocol.md`, "The 480Z sid
 
 ```
 ninja -C build-pico-tests                                   # builds display_probe.elf too
-timeout 600 tests/hil/run_display_probe.py build-pico-tests [--console CONSOLE_PORT] [--clicks N] [--log FILE]
+timeout 600 tests/hil/run_display_probe.py build-pico-tests [--keys KEYS] [--no-knob] [--console CONSOLE_PORT] [--clicks N] [--log FILE]
+timeout 30 tests/hil/run_display_probe.py --no-flash --keys KEYS  # try panel settings on the probe running
 ```
 
 Wiring in `docs/hardware.md`, "Wiring the display and encoder". `display_probe.elf` (`tests/hil/display_probe.c`)
@@ -304,6 +305,14 @@ is bring-up firmware, separate from the device's. The script flashes it and chec
 
 It ends with what to check by eye: the text reads the right way round, the eight colour bars are in order and
 named, the corner marker, and the brightness following the knob.
+
+**A panel the driver doesn't know yet** (the ST7789 hasn't been tried): keys sent with `--keys` change one setting
+each and redraw: `o` the next of the four landscape orientations (MADCTL `MV`, with each of `MX` and `MY`), `b` RGB
+or BGR, `i` inversion, `r` redraw. Each prints a `DISP-PANEL` line with the MADCTL and inversion. Text mirrored or
+upside down, or the red marker in the wrong corner: `o`. Red and blue bars swapped: `b`. A white background: `i`.
+When it looks right, copy that line into the controller's row of `panels[]` in `src/pico/tft.c`, and the `DISP-SPI`
+lines' `shift=` into its `ramrd_shift`; the driver's read-back takes `fmt=rgb666` only, and with anything else it
+stays at the slowest clock (12.5 MHz), which still works.
 
 ### The OLED
 
