@@ -37,6 +37,7 @@
 
 #include "core/config.h"
 #include "core/idc.h"
+#include "core/version.h"
 #include "pico/link_uart.h"
 #include "pico/mailbox.h"
 #include "pico/menu_host.h"
@@ -88,7 +89,7 @@ int main(void) {
     gpio_init(PICO_DEFAULT_LED_PIN);
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
     link_uart_init(); /* first: the 480Z sees the unit isn't listening (CTS down) while the card is read */
-    printf("RMFloppyEmulator\n");
+    printf("RMFloppyEmulator v" RMFE_VERSION " " RMFE_COPYRIGHT "\n");
 
     const uint8_t *boot = NULL;
     size_t boot_len = 0, rom_len = 0;

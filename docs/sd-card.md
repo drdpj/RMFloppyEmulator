@@ -139,7 +139,10 @@ A long press of the knob at home opens the settings: the options above that are 
 values. Not `idc-rom`, which is a path, or `display-type`, since the menu is on the display. Turn to pick one (the
 TFT shows its key in `RMFE.CFG` under the title; an OLED, on its status line), press to change it, turn to step
 through its values, and press again to save the one shown; a long press leaves it as it was. Another long press,
-or half a minute without the knob, goes back home.
+or half a minute without the knob, goes back home. On the TFT the title bar has the firmware's version at its
+right, as at home, and the copyright is under the options. On a 128 x 64 OLED the version is at the right of the
+"Settings" title; on either OLED the status line has the copyright (and on a 128 x 32, the version) until the knob
+is used. An OLED also shows the name, version and copyright for two seconds at start-up, or until the knob is used.
 
 | Menu | Key |
 |---|---|

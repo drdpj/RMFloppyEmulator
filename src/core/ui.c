@@ -22,16 +22,18 @@
  * display, so the screen holds only what is shown.
  *
  * The TFT's layout (rows of 40 characters):
- *   home:     0 title; 2-5 drive A (path over two rows, its kind, its light); 6-9 drive B; 10 the last command
- *             (show-commands); 11 a card or ROM warning; 13 a message; 14 help.
+ *   home:     0 title, with the version at its right; 2-5 drive A (path over two rows, its kind, its light);
+ *             6-9 drive B; 10 the last command (show-commands); 11 a card or ROM warning; 13 a message; 14 help.
  *   choosing: 0 title; 1 the folder; 2-12 the list (a marker column, a space, 38 columns of name); 13 a
  *             message; 14 help. The marker is "*" for this drive's image and "A" or "B" for the other drive's.
- *   settings: 0 title; 1 RMFE.CFG's key for the option picked; 2-12 the options (two spaces, the label in 12
- *             columns, a space, the value); 13 a message; 14 help.
+ *   settings: 0 title, with the version at its right; 1 RMFE.CFG's key for the option picked; 2-12 the options
+ *             (two spaces, the label in 12 columns, a space, the value), the copyright in the last of those rows;
+ *             13 a message; 14 help.
  */
 #include "core/ui.h"
 
 #include "core/rmfe_assert.h"
+#include "core/version.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -42,11 +44,15 @@
 #define ROW_CARD          11u
 #define ROW_MESSAGE       13u
 #define ROW_HELP          14u
-#define PATH_COLS         (UI_COLS - 3u) /* home: after "A: " */
-#define ITEM_COLS         (UI_COLS - 2u) /* choosing: after the marker and a space */
-#define OLED_STATUS_64    21u            /* 5 x 8 characters */
-#define OLED_STATUS_32    32u            /* 4 x 6 */
-#define LABEL_COLS        12u            /* settings, on the TFT: the labels' column */
+#define PATH_COLS         (UI_COLS - 3u)                          /* home: after "A: " */
+#define ITEM_COLS         (UI_COLS - 2u)                          /* choosing: after the marker and a space */
+#define OLED_STATUS_64    21u                                     /* 5 x 8 characters */
+#define OLED_STATUS_32    32u                                     /* 4 x 6 */
+#define LABEL_COLS        12u                                     /* settings, on the TFT: the labels' column */
+#define ROW_COPYRIGHT     (UI_LIST_FIRST_ROW + UI_LIST_ROWS - 1u) /* settings, on the TFT */
+
+/* The copyright has a row of its own under the options, so they mustn't need it. */
+_Static_assert(CONFIG_ITEM_COUNT < UI_LIST_ROWS, "settings: no row left for the copyright");
 
 typedef enum {
     ITEM_EJECT,
@@ -123,6 +129,12 @@ static void set_rowf(ui_t *u, unsigned row, ui_attr_t attr, const char *fmt, ...
     set_row(u, row, attr, line);
 }
 
+/* The TFT's title row: `title` at the left, "v" and the version at the right. */
+static void set_title(ui_t *u, const char *title) {
+    const char version[] = "v" RMFE_VERSION " ";
+    set_rowf(u, 0, UI_ATTR_TITLE, "%-*s%s", (int)(UI_COLS - (sizeof version - 1u)), title, version);
+}
+
 /* `width` characters of `name` from `from`, into out; a name that doesn't fit (and isn't scrolled) ends in
  * UI_ELLIPSIS. */
 static void fit(char *out, const char *name, size_t width, size_t from) {
@@ -185,7 +197,7 @@ static void draw_command(ui_t *u) {
 }
 
 static void draw_home(ui_t *u) {
-    set_row(u, 0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    set_title(u, " RMFloppyEmulator");
     set_row(u, 1, UI_ATTR_NORMAL, "");
     for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++) {
         const ui_drive_t *dr = &u->unit.drive[d];
@@ -375,9 +387,10 @@ static void draw_settings_rows(ui_t *u) {
 }
 
 static void draw_settings(ui_t *u) {
-    set_row(u, 0, UI_ATTR_TITLE, " Settings");
+    set_title(u, " Settings");
     set_rowf(u, 1, UI_ATTR_FAINT, " RMFE.CFG: %s", config_item_key((config_item_t)u->set_cursor));
     draw_settings_rows(u);
+    set_row(u, ROW_COPYRIGHT, UI_ATTR_FAINT, " " RMFE_COPYRIGHT ", GPLv3+");
     set_row(u, ROW_HELP, UI_ATTR_FAINT,
             u->editing ? " Turn: change. Press: save. Hold: cancel" : " Press: change. Hold: back");
 }
@@ -481,6 +494,10 @@ static void oled_status(ui_t *u) {
             oled_where(u, text, sizeof text);
             set_row(u, row, UI_ATTR_FAINT, text);
         }
+    } else if (u->mode == UI_SETTINGS && u->set_about) {
+        set_row_scrolled(u, row, UI_ATTR_FAINT,
+                         u->layout == UI_LAYOUT_OLED_64 ? RMFE_COPYRIGHT : "v" RMFE_VERSION " " RMFE_COPYRIGHT,
+                         status_cols(u), u->scroll_since);
     } else if (u->mode == UI_SETTINGS) {
         set_row(u, row, UI_ATTR_FAINT, config_item_key((config_item_t)u->set_cursor));
     } else if (u->unit.usb) {
@@ -499,9 +516,31 @@ static void oled_status(ui_t *u) {
     }
 }
 
+/* The splash (ui_splash): on a 128 x 64, the name, version, copyright over two rows, and the licence on the status
+ * line; on a 128 x 32, the name, the version and year, and the author and licence. */
+static void oled_splash(ui_t *u) {
+    if (u->layout == UI_LAYOUT_OLED_64) {
+        set_row(u, 0, UI_ATTR_NORMAL, "RMFloppyEmulator");
+        set_row(u, 1, UI_ATTR_NORMAL, "v" RMFE_VERSION);
+        set_row(u, 2, UI_ATTR_NORMAL, "(C) " RMFE_YEARS);
+        set_row(u, 3, UI_ATTR_NORMAL, RMFE_AUTHOR);
+    } else {
+        set_row(u, 0, UI_ATTR_NORMAL, "RMFloppyEmulator");
+        set_row(u, 1, UI_ATTR_NORMAL, "v" RMFE_VERSION " (C) " RMFE_YEARS);
+    }
+    set_row(u, oled_rows(u), UI_ATTR_FAINT,
+            u->layout == UI_LAYOUT_OLED_64 ? RMFE_LICENCE : RMFE_AUTHOR ", " RMFE_LICENCE);
+}
+
 static void draw_oled(ui_t *u) {
     for (unsigned row = 0; row < oled_rows(u); row++)
         set_row(u, row, UI_ATTR_NORMAL, ""); /* what the mode leaves alone */
+    if (u->splash) {
+        oled_splash(u);
+        for (unsigned row = oled_rows(u) + 1u; row < UI_ROWS; row++)
+            set_row(u, row, UI_ATTR_NORMAL, "");
+        return;
+    }
     switch (u->mode) {
         case UI_HOME:
             oled_home(u);
@@ -510,7 +549,10 @@ static void draw_oled(ui_t *u) {
             oled_choose(u);
             break;
         case UI_SETTINGS:
-            if (u->layout == UI_LAYOUT_OLED_64) set_row(u, 0, UI_ATTR_TITLE, "Settings");
+            if (u->layout == UI_LAYOUT_OLED_64) {
+                set_rowf(u, 0, UI_ATTR_TITLE, "%-*s%s", (int)(UI_OLED_COLS - strlen("v" RMFE_VERSION)), "Settings",
+                         "v" RMFE_VERSION);
+            }
             draw_settings_rows(u);
             break;
     }
@@ -679,6 +721,8 @@ static void move_cursor(ui_t *u, int by) {
 
 static void open_settings(ui_t *u) {
     u->mode = UI_SETTINGS;
+    u->set_about = true;
+    u->scroll_since = u->now; /* the copyright scrolls once, if it must */
     u->set_cursor = 0;
     u->set_top = 0;
     u->editing = false;
@@ -753,6 +797,16 @@ void ui_set_layout(ui_t *u, ui_layout_t layout) {
     draw(u);
 }
 
+void ui_splash(ui_t *u, uint32_t now_ms) {
+    RMFE_ASSERT(u);
+    u->now = now_ms;
+    if (!oled(u)) return;
+    u->splash = true;
+    u->splash_since = now_ms;
+    happened(u);
+    draw(u);
+}
+
 void ui_set_options(ui_t *u, bool show_commands) {
     RMFE_ASSERT(u);
     u->show_commands = show_commands;
@@ -801,6 +855,11 @@ void ui_event(ui_t *u, rotary_event_t e, uint32_t now_ms) {
         return;
     }
     happened(u);
+    if (u->splash) { /* only ends it */
+        u->splash = false;
+        draw(u);
+        return;
+    }
     switch (u->mode) {
         case UI_HOME:
             if (e == ROTARY_LONG_PRESS) { /* deliberate, so it needn't wake the cursor first */
@@ -825,6 +884,7 @@ void ui_event(ui_t *u, rotary_event_t e, uint32_t now_ms) {
             }
             break;
         case UI_SETTINGS:
+            u->set_about = false;
             switch (e) {
                 case ROTARY_CW:
                     move_setting(u, 1);
@@ -882,6 +942,7 @@ void ui_tick(ui_t *u, uint32_t now_ms) {
         u->cursor_shown = false; /* not chosen: left */
     }
     if (u->mode == UI_HOME && now_ms - u->last_input >= UI_CURSOR_MS) u->cursor_shown = false;
+    if (u->splash && now_ms - u->splash_since >= UI_SPLASH_MS) u->splash = false;
     if (u->message[0] && !busy(u) && now_ms - u->message_since >= UI_MESSAGE_MS) u->message[0] = '\0';
     if (quiet(u) && now_ms - u->last_happened >= (uint32_t)u->unit.config.display_off_secs * 1000u) u->dark = true;
     draw(u);

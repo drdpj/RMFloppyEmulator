@@ -203,7 +203,9 @@ and 38).
 | GP26 | 31 | rotary encoder push switch |
 
 Free: GP10, GP11 (14, 15), GP27, GP28 (32, 34). GP10/GP11 are I2C1's SDA and SCL, for an OLED (below). GP27/GP28 were for the touch controller, which isn't used. The SWD
-pins are on the Pico 2's own debug header, so no GPIOs go to debugging.
+pins are on the Pico 2's own debug header, so no GPIOs go to debugging. On the boards, those and the console (GP0/GP1)
+come out on a 6-pin `DEBUG` header for a debugprobe: `GND`, `SWDIO`, `SWCLK`, `RX` (GP1), `TX` (GP0) and `+5V`
+(into the board's 5 V through a diode). Its wiring to the probe is in the README.
 
 Checked against the RP2350 datasheet's function table (2026-11-21): GP12–15 are SPI1 RX, CSn, SCK and TX, and
 GP16–19 are SPI0's, so each bus is on its own pins with no overlap with the console (GP0/1), the link (GP4–9) or the

@@ -352,7 +352,10 @@ static void core1_main(void) {
     display_init();
     uint32_t ms = now_ms();
     ui_init(&ui, mailbox_list(), ms);
-    if (on_oled) oled_layout();
+    if (on_oled) {
+        oled_layout();
+        ui_splash(&ui, ms);
+    }
     ui_set_options(&ui, settings->show_commands);
     knob_init();
     draw();

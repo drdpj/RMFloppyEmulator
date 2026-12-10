@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "core/ui.h"
+#include "core/version.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -62,6 +63,17 @@ static void row_is(unsigned row, ui_attr_t attr, const char *want) {
     TEST_ASSERT_EQUAL_MESSAGE(attr, u.screen.attr[row], "row attribute");
 }
 
+/* The TFT's title row: `title` at the left, the version at the right with a space after it (core/ui.c). */
+static void title_is(const char *title) {
+    const char version[] = "v" RMFE_VERSION " ";
+    char want[UI_COLS + 1];
+    memset(want, ' ', UI_COLS);
+    want[UI_COLS] = '\0';
+    memcpy(want, title, strlen(title));
+    memcpy(want + UI_COLS - strlen(version), version, strlen(version));
+    row_is(0, UI_ATTR_TITLE, want);
+}
+
 static void event(rotary_event_t e) {
     now += 10;
     ui_event(&u, e, now);
@@ -106,7 +118,7 @@ static void test_home_shows_each_drive_with_its_kind_and_no_cursor_until_the_kno
     drive(0, "games/Dragon World.IMD", DISK_IMAGE_IMD, 40, false);
     drive(1, "work.hfe", DISK_IMAGE_HFE, 80, true);
     ui_set_unit(&u, &unit);
-    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    title_is(" RMFloppyEmulator");
     row_is(2, UI_ATTR_NORMAL, "A: games/Dragon World.IMD");
     row_is(3, UI_ATTR_NORMAL, "");
     row_is(4, UI_ATTR_FAINT, "   IMD, 40 cylinders");
@@ -266,7 +278,7 @@ static void test_choosing_an_image_asks_for_it_and_goes_home_to_wait(void) {
     list_done(names, 1);
     event(ROTARY_PRESS);
     take(UI_REQ_INSERT, 1, "a.imd");
-    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    title_is(" RMFloppyEmulator");
     row_is(13, UI_ATTR_NORMAL, " B: inserting...");
     row_is(14, UI_ATTR_FAINT, " Working...");
     tick(UI_MESSAGE_MS * 2); /* the message stays while the request is out */
@@ -322,7 +334,7 @@ static void test_choosing_the_image_already_in_the_drive_just_goes_home(void) {
     row_is(3, UI_ATTR_CURSOR, "* a.imd");
     event(ROTARY_PRESS);
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
-    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    title_is(" RMFloppyEmulator");
 }
 
 static void test_into_a_folder_and_back_up_lands_on_that_folder(void) {
@@ -394,7 +406,7 @@ static void test_a_long_press_goes_home(void) {
     event(ROTARY_PRESS);
     take(UI_REQ_LIST, 0, "");
     event(ROTARY_LONG_PRESS);
-    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    title_is(" RMFloppyEmulator");
 }
 
 static void test_leaving_the_knob_alone_goes_home(void) {
@@ -405,7 +417,7 @@ static void test_leaving_the_knob_alone_goes_home(void) {
     tick(UI_IDLE_MS - 1);
     row_is(0, UI_ATTR_TITLE, " Drive A: choose an image");
     tick(1);
-    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    title_is(" RMFloppyEmulator");
 }
 
 static void test_a_list_that_comes_after_leaving_is_ignored(void) {
@@ -415,7 +427,7 @@ static void test_a_list_that_comes_after_leaving_is_ignored(void) {
     event(ROTARY_LONG_PRESS);
     const char *names[] = {"a.imd"};
     list_done(names, 1);
-    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    title_is(" RMFloppyEmulator");
     event(ROTARY_PRESS); /* and choosing again asks again */
     take(UI_REQ_LIST, 0, "");
     row_is(2, UI_ATTR_FAINT, "  Reading the card...");
@@ -426,7 +438,7 @@ static void test_choosing_again_before_the_last_request_is_taken_is_refused(void
     event(ROTARY_PRESS); /* a LIST, not yet taken */
     event(ROTARY_LONG_PRESS);
     event(ROTARY_PRESS);
-    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    title_is(" RMFloppyEmulator");
     row_is(13, UI_ATTR_WARN, " Busy: try again in a moment");
 }
 
@@ -858,7 +870,7 @@ static void test_changing_the_layout_redraws_every_row(void) {
     ui_drawn(&u);
     oled(UI_LAYOUT_TFT);
     TEST_ASSERT_EQUAL_HEX32((1u << UI_ROWS) - 1u, u.screen.dirty);
-    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    title_is(" RMFloppyEmulator");
 }
 
 /* --- settings (core/ui.h; docs/sd-card.md, "Settings") ------------------------------------------------------ */
@@ -880,7 +892,7 @@ static void set_done(config_item_t item, unsigned choice) {
 
 static void test_a_long_press_at_home_opens_the_settings_with_each_value(void) {
     event(ROTARY_LONG_PRESS); /* the cursor was hidden: a long press needn't show it first */
-    row_is(0, UI_ATTR_TITLE, " Settings");
+    title_is(" Settings");
     row_is(1, UI_ATTR_FAINT, " RMFE.CFG: usb-storage");
     row_is(2, UI_ATTR_CURSOR, "  USB storage  no");
     row_is(3, UI_ATTR_NORMAL, "  Write-prot   no");
@@ -892,7 +904,7 @@ static void test_a_long_press_at_home_opens_the_settings_with_each_value(void) {
     row_is(9, UI_ATTR_NORMAL, "  Fast baud    125000");
     row_is(10, UI_ATTR_NORMAL, "  Boot baud    125000");
     row_is(11, UI_ATTR_NORMAL, "  Knob         full");
-    row_is(12, UI_ATTR_NORMAL, "");
+    row_is(12, UI_ATTR_FAINT, " (C) 2026 Daniel Jameson, GPLv3+");
     row_is(14, UI_ATTR_FAINT, " Press: change. Hold: back");
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
 }
@@ -1000,9 +1012,9 @@ static void test_a_long_press_cancels_a_change_and_another_goes_home(void) {
     event(ROTARY_LONG_PRESS);
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
     row_is(2, UI_ATTR_CURSOR, "  USB storage  no");
-    row_is(0, UI_ATTR_TITLE, " Settings");
+    title_is(" Settings");
     event(ROTARY_LONG_PRESS);
-    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    title_is(" RMFloppyEmulator");
     row_is(2, UI_ATTR_CURSOR, "A: (empty)"); /* home, with the cursor shown */
 }
 
@@ -1039,9 +1051,9 @@ static void test_leaving_the_settings_alone_goes_home(void) {
     event(ROTARY_LONG_PRESS);
     event(ROTARY_PRESS);
     tick(UI_IDLE_MS - 1);
-    row_is(0, UI_ATTR_TITLE, " Settings");
+    title_is(" Settings");
     tick(1);
-    row_is(0, UI_ATTR_TITLE, " RMFloppyEmulator");
+    title_is(" RMFloppyEmulator");
     row_is(2, UI_ATTR_NORMAL, "A: (empty)");
     event(ROTARY_LONG_PRESS);
     row_is(2, UI_ATTR_CURSOR, "  USB storage  no"); /* not still being changed */
@@ -1069,14 +1081,17 @@ static void test_while_the_card_is_on_usb_only_usb_storage_changes_and_no_image_
 static void test_oled_64_settings_have_a_title_three_rows_and_the_key_on_the_status_line(void) {
     oled(UI_LAYOUT_OLED_64);
     event(ROTARY_LONG_PRESS);
-    row_is(0, UI_ATTR_TITLE, "Settings");
+    char title[UI_OLED_COLS + 1];
+    snprintf(title, sizeof title, "Settings%*s", (int)(UI_OLED_COLS - strlen("Settings")), "v" RMFE_VERSION);
+    row_is(0, UI_ATTR_TITLE, title); /* the version at the right of the 18 columns */
     row_is(1, UI_ATTR_CURSOR, "USB storage     no");
     row_is(2, UI_ATTR_NORMAL, "Write-prot      no");
     row_is(3, UI_ATTR_NORMAL, "Drive A       auto");
-    row_is(4, UI_ATTR_FAINT, "usb-storage");
+    row_is(4, UI_ATTR_FAINT, "(C) 2026 Daniel James"); /* the copyright, its first 21 columns, until the knob */
     blank_from(5);
     event(ROTARY_PRESS);
     row_is(1, UI_ATTR_CURSOR, "USB storage   <no>");
+    row_is(4, UI_ATTR_FAINT, "usb-storage");
     event(ROTARY_LONG_PRESS);
     for (unsigned i = 0; i < 9; i++)
         event(ROTARY_CW);
@@ -1093,6 +1108,7 @@ static void test_oled_64_settings_have_a_title_three_rows_and_the_key_on_the_sta
 static void test_oled_32_settings_have_two_rows_and_the_key_on_the_status_line(void) {
     oled(UI_LAYOUT_OLED_32);
     event(ROTARY_LONG_PRESS);
+    row_is(2, UI_ATTR_FAINT, "v" RMFE_VERSION " (C) 2026 Daniel Jameson"); /* until the knob */
     event(ROTARY_CW);
     event(ROTARY_CW);
     row_is(0, UI_ATTR_NORMAL, "Write-prot      no");
@@ -1107,6 +1123,49 @@ static void test_oled_the_card_on_usb_is_a_warning_on_the_status_line(void) {
     unit.usb = true;
     ui_set_unit(&u, &unit);
     row_is(4, UI_ATTR_WARN, "On USB: eject on PC");
+}
+
+/* --- the OLED's splash (ui_splash) --------------------------------------------------------------------- */
+
+static void test_oled_64_splash_shows_name_version_and_copyright_then_home(void) {
+    oled(UI_LAYOUT_OLED_64);
+    ui_splash(&u, now);
+    row_is(0, UI_ATTR_NORMAL, "RMFloppyEmulator");
+    row_is(1, UI_ATTR_NORMAL, "v" RMFE_VERSION);
+    row_is(2, UI_ATTR_NORMAL, "(C) 2026");
+    row_is(3, UI_ATTR_NORMAL, "Daniel Jameson");
+    row_is(4, UI_ATTR_FAINT, "GPL-3.0-or-later");
+    blank_from(5);
+    tick(UI_SPLASH_MS - 1);
+    row_is(0, UI_ATTR_NORMAL, "RMFloppyEmulator");
+    tick(1);
+    row_is(0, UI_ATTR_NORMAL, "A: \x02");
+    row_is(4, UI_ATTR_FAINT, "A idle  B idle");
+}
+
+static void test_oled_32_splash_fits_two_rows_and_the_status_line(void) {
+    oled(UI_LAYOUT_OLED_32);
+    ui_splash(&u, now);
+    row_is(0, UI_ATTR_NORMAL, "RMFloppyEmulator");
+    row_is(1, UI_ATTR_NORMAL, "v" RMFE_VERSION " (C) 2026");
+    row_is(2, UI_ATTR_FAINT, "Daniel Jameson, GPL-3.0-or-later");
+    blank_from(3);
+}
+
+static void test_oled_the_knob_ends_the_splash_and_does_nothing_else(void) {
+    oled(UI_LAYOUT_OLED_64);
+    ui_splash(&u, now);
+    event(ROTARY_LONG_PRESS); /* would open the settings */
+    row_is(0, UI_ATTR_NORMAL, "A: \x02");
+    TEST_ASSERT_EQUAL(UI_HOME, u.mode);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_the_tft_has_no_splash(void) {
+    ui_splash(&u, now);
+    title_is(" RMFloppyEmulator");
+    event(ROTARY_LONG_PRESS);
+    title_is(" Settings");
 }
 
 /* --- the PC's light, while the card is on USB ---------------------------------------------------------- */
@@ -1360,6 +1419,10 @@ int main(void) {
     RUN_TEST(test_while_the_card_is_on_usb_only_usb_storage_changes_and_no_image_can_be_chosen);
     RUN_TEST(test_oled_64_settings_have_a_title_three_rows_and_the_key_on_the_status_line);
     RUN_TEST(test_oled_32_settings_have_two_rows_and_the_key_on_the_status_line);
+    RUN_TEST(test_oled_64_splash_shows_name_version_and_copyright_then_home);
+    RUN_TEST(test_oled_32_splash_fits_two_rows_and_the_status_line);
+    RUN_TEST(test_oled_the_knob_ends_the_splash_and_does_nothing_else);
+    RUN_TEST(test_the_tft_has_no_splash);
     RUN_TEST(test_oled_the_card_on_usb_is_a_warning_on_the_status_line);
     RUN_TEST(test_a_pc_read_lights_the_usb_row_then_goes_out);
     RUN_TEST(test_a_pc_write_lights_it_as_writing_and_each_access_keeps_it_lit);

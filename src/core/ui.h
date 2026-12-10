@@ -47,8 +47,11 @@
  *   dot over its image's path, the same for B. Choosing: "Image for A:", then three rows of the list.
  *   128 x 32 (UI_LAYOUT_OLED_32): rows 0-1, then the status line in row 2, 32 columns. Home: a row for each drive,
  *   "A", its dot, a space and the path. Choosing: two rows of the list.
- *   Settings: "Settings" over three rows of options on a 128 x 64, two rows on a 128 x 32: the label, and the
- *   value at the right. The status line has RMFE.CFG's key for the option picked.
+ *   Settings: "Settings", with the version at the right, over three rows of options on a 128 x 64, two rows on a
+ *   128 x 32: the label, and the value at the right. The status line has the copyright (and on a 128 x 32 the
+ *   version) until the knob is used, then RMFE.CFG's key for the option picked.
+ *   Splash (ui_splash): the name, version, copyright and licence, for UI_SPLASH_MS or until the knob is used. The
+ *   TFT has no splash: its title bar has the version, and its settings the copyright.
  *   A drive's dot is a character of its own, UI_DOT_LIT or UI_DOT_OUT, for the platform to draw: lit while the
  *   drive's light is on. The cursor is UI_ATTR_CURSOR, for the platform to show in inverse. The status line says,
  *   first that comes: a message; at home, the card on USB ("On USB: PC reading" while lit), a missing card or ROM, the
@@ -87,6 +90,7 @@
 #define UI_SCROLL_STEP_MS  250u   /* and moves a character this often */
 #define UI_LIGHT_HOLD_MS   300u   /* a drive's light stays on this long after its last command */
 #define UI_CURSOR_MS       10000u /* home: the cursor hides after this long without the knob */
+#define UI_SPLASH_MS       2000u  /* the OLED's splash at start-up */
 
 typedef enum {
     UI_LAYOUT_TFT = 0,
@@ -200,6 +204,9 @@ typedef struct {
     unsigned edit_choice;         /* to this */
     uint32_t last_happened;       /* the last time something happened (ui_display_on) */
     bool dark;                    /* the display is off */
+    bool splash;                  /* the OLED's splash is showing (ui_splash) */
+    uint32_t splash_since;
+    bool set_about; /* settings: the OLED's status line has the copyright, until the knob is used */
 } ui_t;
 
 /* Starts at home, with no card, empty drives and the default settings until ui_set_unit(). list is the platform's,
@@ -208,6 +215,10 @@ void ui_init(ui_t *u, dirlist_t *list, uint32_t now_ms);
 
 /* The layout to draw (the TFT's until this is called); every row is redrawn. */
 void ui_set_layout(ui_t *u, ui_layout_t layout);
+
+/* Shows the OLED's splash (name, version, copyright) from now_ms, for UI_SPLASH_MS or until the knob's next event,
+ * which does nothing else. Nothing on the TFT. Call at start-up, after ui_set_layout. */
+void ui_splash(ui_t *u, uint32_t now_ms);
 
 /* show_commands: RMFE.CFG's show-commands. */
 void ui_set_options(ui_t *u, bool show_commands);

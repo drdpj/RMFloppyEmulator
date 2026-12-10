@@ -20,7 +20,10 @@ set(PICO_BOARD pico2 CACHE STRING "Board type")
 
 include(pico_sdk_import.cmake)
 
-project(rmfloppyemulator C CXX ASM)
+# The version is kept in src/core/version.h alone; the release binaries are named from it.
+file(STRINGS src/core/version.h RMFE_VERSION_LINE REGEX "^#define RMFE_VERSION ")
+string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" RMFE_VERSION "${RMFE_VERSION_LINE}")
+project(rmfloppyemulator VERSION ${RMFE_VERSION} LANGUAGES C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
@@ -70,5 +73,10 @@ target_compile_definitions(rmfloppyemulator PRIVATE PICO_STACK_SIZE=0x1000 PICO_
 # Debug console: UART0 on GP0/GP1, which the probe bridges to its USB serial port
 pico_enable_stdio_uart(rmfloppyemulator 1)
 pico_enable_stdio_usb(rmfloppyemulator 0)
+
+# What picotool info shows
+pico_set_program_name(rmfloppyemulator "RMFloppyEmulator")
+pico_set_program_version(rmfloppyemulator "${PROJECT_VERSION}")
+pico_set_program_url(rmfloppyemulator "https://github.com/drdpj/RMFloppyEmulator")
 
 pico_add_extra_outputs(rmfloppyemulator)
