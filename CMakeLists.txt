@@ -27,6 +27,10 @@ project(rmfloppyemulator VERSION ${RMFE_VERSION} LANGUAGES C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
+# Paths in the binary (__FILE__ in asserts, debug info) relative to the source and the SDK, so a release says nothing
+# about the machine it was built on.
+add_compile_options("-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=" "-ffile-prefix-map=${PICO_SDK_PATH}/=pico-sdk/")
+
 pico_sdk_init()
 
 include(cmake/core.cmake)
