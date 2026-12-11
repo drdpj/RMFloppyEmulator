@@ -95,6 +95,7 @@ without them.
 
 ## Documentation
 
+- [docs/how-it-works.md](docs/how-it-works.md): how the software works, in plain terms
 - [docs/plan.md](docs/plan.md): milestones and progress
 - [docs/protocol.md](docs/protocol.md): the 480Z ↔ disk unit serial protocol, with the evidence for each fact
 - [docs/sd-card.md](docs/sd-card.md): the SD card's files and settings
