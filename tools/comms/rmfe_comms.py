@@ -39,13 +39,19 @@ import argparse
 import json
 import os
 import re
+import select
 import selectors
 import socket
 import sys
-import termios
+import threading
 import time
-import tty
 from pathlib import Path
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import termios
+    import tty
 
 import serial
 import serial.tools.list_ports
@@ -54,6 +60,7 @@ USB_NAME = "RMFloppyEmulator aux port"
 BITS_PER_CHAR = 10  # start, 7 data, parity, stop (Prestel); 8N2 has 11, near enough
 
 # Prestel's control codes (BT's Prestel terminal specification): what the viewdata mode sends.
+WRITE_TIMEOUT = 2.0  # Windows: a write to the aux port that takes longer than this is abandoned
 PROMPT_WAIT = 0.3  # a text service's partial line is shown once it has sent nothing for this long
 BLOCKED_RETRY = 0.05  # seconds before trying again when the port can take no more
 CARRIER_POLL = 0.25  # seconds between looks at DCD, which the firmware raises while the 480Z has the line open
@@ -65,11 +72,16 @@ COLS, ROWS = 40, 24
 # Viewdata's character set differs from ASCII at a few codes: 23 is the pound sign, and # is at 5F (where ASCII has
 # the underline). Text is sent through this; mosaic graphics, where those codes are blocks, aren't.
 VIEWDATA_CHARS = str.maketrans({"#": "\x5f", "\u00a3": "\x23"})
+
+
+def vd(text):
+    """Text in viewdata's character set."""
+    return text.translate(VIEWDATA_CHARS).encode("ascii", "replace")
 LOG_OFF = b"*90#"  # Prestel's log-off: back from an online service to the directory
 
-# Viewdata services on the internet, all answering on 2026-12-11 (Shades on 2026-12-12). Addresses change: the community's lists (the
-# Telstar pages at glasstty.com, telnetbbsguide.com) have the latest. Services added from the 480Z (page *8#) are
-# kept in the services file (Directory).
+# Viewdata services on the internet, all answering on 2026-12-11 (Shades on 2026-12-12). Addresses change: the
+# community's lists (the Telstar pages at glasstty.com, telnetbbsguide.com) have the latest. Services added from
+# the 480Z (page *8#) are kept in the services file (Directory).
 # A service is viewdata (its frames go to the 480Z as they come) or text (a line-by-line service, such as a MUD,
 # shown through TextScreen).
 VIEWDATA, TEXT = "viewdata", "text"
@@ -165,6 +177,110 @@ def find_port(quiet=False):
     if quiet:
         return None
     sys.exit("rmfe-comms: no aux port found (is usb-serial on, and the unit plugged in?); give --port")
+
+
+class Events:
+    """Waits for something to read: the aux port, the keyboard (in term mode) or a service's socket.
+
+    On Linux, select() waits on them all. macOS's default selector, kqueue, can't watch a serial port, so select() is
+    used there too. Windows' select() takes only sockets, so sockets are waited on in short slices, and the port
+    (and keyboard) looked at in between."""
+
+    SLICE = 0.01
+
+    def __init__(self):
+        self.polling = os.name == "nt"
+        self.sel = None if self.polling else selectors.SelectSelector()
+        self.items = {}  # what is watched -> what it is: "port", "stdin" or "tcp"
+        self.keys = None  # on Windows, keys from a pipe, gathered by a thread
+
+    def register(self, obj, what):
+        self.items[obj] = what
+        if self.polling and what == "stdin" and not sys.stdin.isatty():
+            self.keys = Keys()
+        elif not self.polling:
+            self.sel.register(obj, selectors.EVENT_READ, what)
+
+    def unregister(self, obj):
+        self.items.pop(obj, None)
+        if self.sel:
+            self.sel.unregister(obj)
+
+    def select(self, timeout):
+        """What is ready to read: a list of "port", "stdin" and "tcp"."""
+        if not self.polling:
+            return [key.data for key, _ in self.sel.select(timeout)]
+        end = time.monotonic() + timeout
+        while True:
+            ready = []
+            for obj, what in self.items.items():
+                if what == "port" and obj.in_waiting:
+                    ready.append(what)
+                elif what == "stdin" and (self.keys.ready() if self.keys else msvcrt.kbhit()):
+                    ready.append(what)
+            sockets = [obj for obj, what in self.items.items() if what == "tcp"]
+            wait = 0.0 if ready else max(0.0, min(self.SLICE, end - time.monotonic()))
+            if sockets:
+                ready += ["tcp" for _ in select.select(sockets, [], [], wait)[0]]
+            elif wait:
+                time.sleep(wait)
+            if ready or time.monotonic() >= end:
+                return ready
+
+    def read_keys(self, fd):
+        """The keys waiting (b"" at the end of piped input)."""
+        if not self.polling:
+            return os.read(fd, 1024)
+        if self.keys:
+            return self.keys.take()
+        out = bytearray()
+        while msvcrt.kbhit():
+            c = msvcrt.getch()
+            if c in (b"\x00", b"\xe0"):  # a function or arrow key: its second byte says which; neither is sent
+                msvcrt.getch()
+            else:
+                out += c
+        return bytes(out)
+
+
+class Keys:
+    """Windows: piped input, read by a thread, since select() can't wait on a pipe there."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.data = bytearray()
+        self.ended = False
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        while True:
+            try:
+                chunk = os.read(sys.stdin.fileno(), 1024)  # not sys.stdin's buffer: its lock would stop the exit
+            except OSError:
+                chunk = b""
+            with self.lock:
+                if not chunk:
+                    self.ended = True
+                    return
+                self.data += chunk
+
+    def ready(self):
+        with self.lock:
+            return bool(self.data) or self.ended
+
+    def take(self):
+        with self.lock:
+            out, self.data = bytes(self.data), bytearray()
+            return out
+
+
+def open_port(device):
+    """The aux port: a device (COM3, /dev/ttyACM0, /dev/cu.usbmodem1101) or a pyserial URL such as socket://host:port.
+    Reads never wait. Writes go through send_to_unit."""
+    port = serial.serial_for_url(device, timeout=0, write_timeout=WRITE_TIMEOUT if os.name == "nt" else None)
+    if os.name != "nt" and getattr(port, "fd", None) is not None:
+        os.set_blocking(port.fd, False)
+    return port
 
 
 class Pacer:
@@ -316,13 +432,13 @@ class Viewdata:
     # ---- the frames ----
 
     def header(self, page):
-        left = alpha("white") + self.NAME.translate(VIEWDATA_CHARS).encode("ascii", "replace")
-        right = alpha("cyan") + f"{page}a".translate(VIEWDATA_CHARS).encode("ascii", "replace") + alpha("white") + b"  0p"
+        left = alpha("white") + vd(self.NAME)
+        right = alpha("cyan") + vd(f"{page}a") + alpha("white") + b"  0p"
         return left + b" " * (COLS - 1 - cells(left) - cells(right)) + right
 
     @staticmethod
     def footer(text):
-        return background("blue") + alpha("yellow") + text.translate(VIEWDATA_CHARS).encode("ascii", "replace")
+        return background("blue") + alpha("yellow") + vd(text)
 
     @staticmethod
     def rainbow():
@@ -339,8 +455,8 @@ class Viewdata:
                                              ("green", "Characters"), ("green", "Colours and graphics"),
                                              ("magenta", "Test card"), ("cyan", "Online services")), start=1):
             dots = b"." * (26 - len(title))
-            rows.append(alpha("white") + f"  {n}".translate(VIEWDATA_CHARS).encode("ascii", "replace") + alpha(colour) + title.translate(VIEWDATA_CHARS).encode("ascii", "replace") + alpha("blue") + dots
-                        + alpha("white") + f"{n}".translate(VIEWDATA_CHARS).encode("ascii", "replace"))
+            rows.append(alpha("white") + vd(f"  {n}") + alpha(colour) + vd(title) + alpha("blue") + dots
+                        + alpha("white") + vd(f"{n}"))
         return rows, self.footer(" Key a number, or *page#")
 
     def about(self):
@@ -355,12 +471,12 @@ class Viewdata:
                 "from the 480Z, 1200 to it, as on a",
                 "real Prestel line.")
         rows = [b"", alpha("yellow") + DOUBLE + b"About this service", b""]
-        rows += [b" " + t.translate(VIEWDATA_CHARS).encode("ascii", "replace") for t in text]
+        rows += [b" " + vd(t) for t in text]
         return rows, self.footer(" 0 Index  2 The disc unit  # Next")
 
     def disc_unit(self):
         rows = [b"", alpha("yellow") + DOUBLE + b"The disc unit", b""]
-        rows += [b" " + t.translate(VIEWDATA_CHARS).encode("ascii", "replace") for t in (
+        rows += [b" " + vd(t) for t in (
             "The 480Z reaches its MD1 disc unit",
             "over a serial link. RMFloppyEmulator",
             "is the disc unit: it answers the",
@@ -400,7 +516,7 @@ class Viewdata:
     def colours(self):
         rows = [b"", alpha("green") + DOUBLE + b"Colours and graphics", b""]
         for c in COLOURS:
-            rows.append(alpha(c) + c.ljust(8).translate(VIEWDATA_CHARS).encode("ascii", "replace") + mosaic(c) + BLOCK * 12 + SEPARATED + BLOCK * 12)
+            rows.append(alpha(c) + vd(c.ljust(8)) + mosaic(c) + BLOCK * 12 + SEPARATED + BLOCK * 12)
         rows += [b"", alpha("white") + b"Text " + FLASH + b"flashes" + STEADY + b" or is steady,",
                  alpha("yellow") + DOUBLE + b"is double height,", b"",
                  background("red") + alpha("yellow") + b"or sits on a background colour."]
@@ -419,11 +535,11 @@ class Viewdata:
     def services(self):
         title = self.note or "Online services"
         self.note = None
-        rows = [b"", alpha("cyan") + DOUBLE + title[:COLS - 3].translate(VIEWDATA_CHARS).encode("ascii", "replace"), b"",
+        rows = [b"", alpha("cyan") + DOUBLE + vd(title[:COLS - 3]), b"",
                 alpha("white") + b" Viewdata on the internet, reached", alpha("white") + b" through the PC.", b""]
         for n, (name, _, _, about, _) in enumerate(self.directory.all(), start=1):
-            row = alpha("white") + f" {n}".translate(VIEWDATA_CHARS).encode("ascii", "replace") + alpha("yellow") + name[:16].ljust(16).translate(VIEWDATA_CHARS).encode("ascii", "replace") + alpha("cyan")
-            rows.append(row + about[:COLS - 2 - cells(row)].translate(VIEWDATA_CHARS).encode("ascii", "replace"))
+            row = alpha("white") + vd(f" {n}") + alpha("yellow") + vd(name[:16].ljust(16)) + alpha("cyan")
+            rows.append(row + vd(about[:COLS - 2 - cells(row)]))
         rows += [b"", alpha("green") + b" Key " + alpha("white") + b"*90\x5f" + alpha("green") + b"there to come back.",
                  b"", alpha("white") + b" *7\x5f" + alpha("cyan") + b"connect to an address",
                  alpha("white") + b" *8\x5f" + alpha("cyan") + b"add a service   " + alpha("white") + b"*9\x5f"
@@ -431,13 +547,13 @@ class Viewdata:
         return rows, self.footer(" Key a number to connect  0 Index")
 
     def calling(self, name, host, port):
-        rows = [b"", b"", alpha("yellow") + DOUBLE + f" Connecting to {name}"[:COLS - 3].translate(VIEWDATA_CHARS).encode("ascii", "replace"), b"",
-                alpha("cyan") + f" {host} port {port}"[:COLS - 2].translate(VIEWDATA_CHARS).encode("ascii", "replace")]
+        rows = [b"", b"", alpha("yellow") + DOUBLE + vd(f" Connecting to {name}"[:COLS - 3]), b"",
+                alpha("cyan") + vd(f" {host} port {port}"[:COLS - 2])]
         return self.page_bytes(6, rows, self.footer(" Please wait"))
 
     def failed(self, name, why):
-        rows = [b"", b"", alpha("red") + DOUBLE + f" {name} didn't answer"[:COLS - 3].translate(VIEWDATA_CHARS).encode("ascii", "replace"), b"",
-                alpha("white") + f" {why}"[:COLS - 2].translate(VIEWDATA_CHARS).encode("ascii", "replace")]
+        rows = [b"", b"", alpha("red") + DOUBLE + vd(f" {name} didn't answer"[:COLS - 3]), b"",
+                alpha("white") + vd(f" {why}"[:COLS - 2])]
         return self.page_bytes(6, rows, self.footer(" Key a number to try again  0 Index"))
 
     def back(self, name):
@@ -464,10 +580,10 @@ class Viewdata:
 
     def form_frame(self, page):
         title, fields, text = self.FORMS[page]
-        rows = [b"", alpha("cyan") + DOUBLE + title.translate(VIEWDATA_CHARS).encode("ascii", "replace"), b""] + [b" " + t.translate(VIEWDATA_CHARS).encode("ascii", "replace") for t in text]
+        rows = [b"", alpha("cyan") + DOUBLE + vd(title), b""] + [b" " + vd(t) for t in text]
         rows += [b""] * (self.FIELD_ROW - 1 - len(rows))
         for f in fields:
-            rows += [alpha("yellow") + f"{f}:".translate(VIEWDATA_CHARS).encode("ascii", "replace"), b""]
+            rows += [alpha("yellow") + vd(f"{f}:"), b""]
         self.form = {"page": page, "fields": list(fields), "values": []}
         return rows, self.footer(" Key * to leave  ")
 
@@ -487,7 +603,7 @@ class Viewdata:
                 return self.form_prompt()
             n = len(form["values"])
             form["values"].append(value)
-            shown = self.at(self.FIELD_ROW + 2 * n, 1 + len(form["fields"][n]) + 2) + alpha("white") + value.translate(VIEWDATA_CHARS).encode("ascii", "replace")
+            shown = self.at(self.FIELD_ROW + 2 * n, 1 + len(form["fields"][n]) + 2) + alpha("white") + vd(value)
             if len(form["values"]) < len(form["fields"]):
                 return shown + self.form_prompt()
             self.form = None
@@ -503,7 +619,7 @@ class Viewdata:
             return self.bottom_row("*")
         if " " <= c <= "~" and len(value) < COLS - 12:
             form["value"] = value + c
-            return c.translate(VIEWDATA_CHARS).encode("ascii", "replace")
+            return vd(c)
         return b""
 
     def form_done(self, page, values):
@@ -531,7 +647,7 @@ class Viewdata:
         return self.go(6)
 
     def missing(self, page):
-        rows = [b"", b"", alpha("red") + DOUBLE + f" Page {page} not found".translate(VIEWDATA_CHARS).encode("ascii", "replace"), b"",
+        rows = [b"", b"", alpha("red") + DOUBLE + vd(f" Page {page} not found"), b"",
                 alpha("white") + b" Key 0 for the index."]
         return rows, self.footer(" 0 Index")
 
@@ -559,7 +675,7 @@ class Viewdata:
 
     def bottom_row(self, text):
         """Writes text on the bottom row, as Prestel shows what is keyed, and leaves the cursor after it."""
-        return bytes([HOME]) + bytes([LF]) * (ROWS - 1) + alpha("white") + text.translate(VIEWDATA_CHARS).encode("ascii", "replace") + b" " * (
+        return bytes([HOME]) + bytes([LF]) * (ROWS - 1) + alpha("white") + vd(text) + b" " * (
             COLS - 2 - len(text)) + bytes([CR]) + b"\x09" * (1 + len(text))
 
     def go(self, page, remember=True):
@@ -622,8 +738,8 @@ class TextScreen:
     PROMPT = alpha("yellow") + b">"
     MAX_LINE = 120
     # Viewdata's character set puts other characters at these codes (the pound sign at 23, # at 5F, and so on).
-    CHARS = str.maketrans({"#": "\x5f", "\u00a3": "\x23", "_": "-", "[": "(", "]": ")", "{": "(", "}": ")", "|": "!", "\\": "/",
-                           "~": "-", "`": "'", "^": "\x5e"})
+    CHARS = str.maketrans({"#": "\x5f", "\u00a3": "\x23", "_": "-", "[": "(", "]": ")", "{": "(", "}": ")",
+                           "|": "!", "\\": "/", "~": "-", "`": "'", "^": "\x5e"})
     ENTER = (CR, LF, 0x5F)  # Return, or the viewdata # (_ on the 480Z's keyboard)
     ERASE = (0x08, 0x7F)
 
@@ -645,8 +761,9 @@ class TextScreen:
     def input_row(self):
         """Row 23 redrawn: the prompt and the end of the line being keyed, the cursor after it."""
         shown = self.line[-self.input_room():].translate(self.CHARS).encode("ascii", "replace")
+        cursor = cells(self.PROMPT) + 1 + len(shown)
         return (bytes([HOME]) + bytes([LF]) * self.INPUT + self.PROMPT + b" " + shown
-                + b" " * (self.input_room() - len(shown)) + bytes([CR]) + b"\x09" * (cells(self.PROMPT) + 1 + len(shown)))
+                + b" " * (self.input_room() - len(shown)) + bytes([CR]) + b"\x09" * cursor)
 
     def start(self):
         self.row, self.shown = self.FIRST, []
@@ -753,7 +870,7 @@ def main():
 
     # Opening raises DTR, which is how the firmware knows a program is listening: it drops what the 480Z sends
     # while the port is closed.
-    port = serial.Serial(args.port or find_port(), timeout=0)
+    port = open_port(args.port or find_port())
     try:
         port.cd
         has_lines = True
@@ -767,8 +884,8 @@ def main():
             log.write(f"{time.monotonic() - start:10.3f} {direction} {data.hex(' ')}\n")
             log.flush()
 
-    sel = selectors.DefaultSelector()
-    sel.register(port, selectors.EVENT_READ, "port")
+    sel = Events()
+    sel.register(port, "port")
     stdin_fd = sys.stdin.fileno()
     saved = None
     sock = telnet = view = printer = None
@@ -778,10 +895,10 @@ def main():
     keyed = bytearray()  # what the 480Z keyed while online, for spotting the log-off
 
     if args.mode == "term":
-        if os.isatty(stdin_fd):
+        if os.name != "nt" and os.isatty(stdin_fd):
             saved = termios.tcgetattr(stdin_fd)
             tty.setraw(stdin_fd)
-        sel.register(stdin_fd, selectors.EVENT_READ, "stdin")
+        sel.register(stdin_fd, "stdin")
         print("rmfe-comms: terminal; Ctrl-] quits\r", file=sys.stderr)
     elif args.mode == "print":
         printer = open(args.file, "ab")
@@ -793,7 +910,7 @@ def main():
         sock = socket.create_connection((host, int(p)))
         sock.setblocking(False)
         telnet = Telnet(sock)
-        sel.register(sock, selectors.EVENT_READ, "tcp")
+        sel.register(sock, "tcp")
 
     def from_unit(data):
         """What the 480Z sent, once its line has carried it."""
@@ -838,7 +955,7 @@ def main():
             return
         sock.setblocking(False)
         telnet = Telnet(sock)
-        sel.register(sock, selectors.EVENT_READ, "tcp")
+        sel.register(sock, "tcp")
         online = name
         keyed.clear()
         if kind == TEXT:
@@ -880,10 +997,17 @@ def main():
     def send_to_unit(data, now):
         """Writes without blocking: when nothing on the unit reads the port (the 480Z reset in the middle of a
         call, say), a blocking write would stop everything, the carrier's watch with it. What doesn't fit waits."""
+        fd = getattr(port, "fd", None) if os.name != "nt" else None
         try:
-            n = os.write(port.fd, data)
+            if fd is not None:
+                n = os.write(fd, data)  # the fd doesn't block: pyserial's own write would wait, or spin
+            else:
+                n = port.write(data)  # Windows (WRITE_TIMEOUT), or a socket:// port
         except BlockingIOError:
             n = 0
+        except serial.SerialTimeoutException:
+            n = len(data)
+            print(f"rmfe-comms: the unit took nothing for {WRITE_TIMEOUT:.0f} s; {n} bytes lost\r", file=sys.stderr)
         except OSError as e:
             raise serial.SerialException(str(e)) from e
         note("<", data[:n])
@@ -906,14 +1030,14 @@ def main():
             to_480z.queue.clear()
         while True:
             time.sleep(1)
-            device = args.port if args.port and os.path.exists(args.port) else find_port(quiet=True)
+            device = args.port or find_port(quiet=True)
             if device:
                 try:
-                    port = serial.Serial(device, timeout=0)
+                    port = open_port(device)
                     break
-                except OSError:
+                except (OSError, ValueError):
                     pass
-        sel.register(port, selectors.EVENT_READ, "port")
+        sel.register(port, "port")
         print(f"rmfe-comms: the aux port is back ({device})\r", file=sys.stderr)
 
     try:
@@ -932,17 +1056,17 @@ def main():
                 waits = [w for w in (to_480z.wait(now), from_480z.wait(now)) if w is not None]
                 if text_screen and text_screen.partial:
                     waits.append(max(0.0, last_heard + PROMPT_WAIT - now))
-                for key, _ in sel.select(min(waits + [max(0.0, next_look - now)])):
-                    if key.data == "port":
+                for what in sel.select(min(waits + [max(0.0, next_look - now)])):
+                    if what == "port":
                         data = port.read(4096)
                         if data:
                             from_480z.add(data)
-                    elif key.data == "stdin":
-                        data = os.read(stdin_fd, 1024)
+                    elif what == "stdin":
+                        data = sel.read_keys(stdin_fd)
                         if b"\x1d" in data or not data:
                             return
                         to_480z.add(data)
-                    elif key.data == "tcp":
+                    elif what == "tcp":
                         try:
                             data = sock.recv(4096)
                         except OSError as e:

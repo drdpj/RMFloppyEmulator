@@ -17,16 +17,21 @@
 """Checks of tools/comms/rmfe_comms.py, the PC side of the aux port (usage: check_comms.py RMFE_COMMS.PY).
 
 Every frame the viewdata service can send fits the 40-column screen; addresses parse; the services file keeps what
-is added from the 480Z; the keys go where Prestel's do; and the service keeps working when nothing reads the port
-(as when the 480Z is reset in the middle of a call), on a pty. Needs pyserial, as the program does.
+is added from the 480Z; the keys go where Prestel's do; and the program runs end to end (viewdata, a text service,
+term mode) with this check playing the unit through a socket:// port, as it can on Windows, macOS and Linux alike
+(.github/workflows/comms.yml runs it on all three). On Linux and macOS, also on a pty: the service keeps working
+when nothing reads the port (as when the 480Z is reset in the middle of a call). Needs pyserial, as the program
+does.
 """
 import importlib.util
+import json
 import os
-import pty
 import select
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -226,8 +231,181 @@ class Addresses(unittest.TestCase):
             self.assertIsNone(rc.parse_address(bad), bad)
 
 
+class Unit:
+    """Plays the unit: the program connects to it as its aux port, socket://127.0.0.1:port."""
+
+    def __init__(self):
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.url = f"socket://127.0.0.1:{self.listener.getsockname()[1]}"
+        self.conn = None
+        self.got = bytearray()  # everything the program has sent to the 480Z
+
+    def accept(self):
+        self.listener.settimeout(15)
+        self.conn, _ = self.listener.accept()
+        self.conn.settimeout(0.1)
+
+    def send(self, data):
+        self.conn.sendall(data)
+
+    def wait_for(self, text, secs=15):
+        """Reads until text has come (in viewdata's character set, # is 5F), or fails."""
+        end = time.time() + secs
+        while text not in self.got and time.time() < end:
+            try:
+                data = self.conn.recv(65536)
+                if not data:
+                    break
+                self.got += data
+            except socket.timeout:
+                pass
+        if text not in self.got:
+            raise AssertionError(f"{text!r} never came; got {bytes(self.got[-300:])!r}")
+
+    def close(self):
+        if self.conn:
+            self.conn.close()
+        self.listener.close()
+
+
+class Service:
+    """A line-by-line text service on localhost, like Shades: a welcome, then each line keyed echoed back."""
+
+    WELCOME = (b"Welcome to the test service, whose first line is long enough to need wrapping on a 40-column "
+               b"screen.\r\nWhat now? ")
+
+    def __init__(self):
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        self.heard = bytearray()
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def run(self):
+        conn, _ = self.listener.accept()
+        conn.sendall(self.WELCOME)
+        while True:
+            data = conn.recv(1024)
+            if not data:
+                return
+            self.heard += data
+            if b"\n" in data:
+                conn.sendall(b"You said: " + bytes(self.heard).strip().split(b"\r\n")[-1] + b"\r\n")
+
+
+class EndToEnd(unittest.TestCase):
+    """The program as people run it, on any OS: rmfe-comms --port socket://... MODE."""
+
+    def start(self, *mode, services=(), stdin=subprocess.DEVNULL):
+        self.unit = Unit()
+        self.tmp = tempfile.TemporaryDirectory()
+        path = Path(self.tmp.name) / "services.json"
+        path.write_text(json.dumps(list(services)))
+        env = dict(os.environ, RMFE_COMMS_SERVICES=str(path))
+        self.p = subprocess.Popen([sys.executable, "-I", str(SCRIPT), "--port", self.unit.url, *mode], env=env,
+                                  stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.unit.accept()
+
+    def tearDown(self):
+        if self.p.poll() is None:
+            self.p.kill()
+        out, err = self.p.communicate()
+        self.unit.close()
+        self.tmp.cleanup()
+        if self._outcome_failed():
+            print(err.decode(errors="replace"), file=sys.stderr)
+
+    def _outcome_failed(self):
+        result = getattr(self, "_outcome", None)
+        errors = getattr(getattr(result, "result", None), "errors", []) + getattr(
+            getattr(result, "result", None), "failures", [])
+        return any(test is self for test, _ in errors)
+
+    def test_viewdata_answers_and_goes_to_pages(self):
+        self.start("viewdata")
+        self.unit.wait_for(b"Key a number")  # a socket:// port has its carrier up: the index comes at once
+        self.unit.send(b"*6\x5f")
+        self.unit.wait_for(b"Online services")
+        self.unit.send(b"*1#")  # either # code
+        self.unit.wait_for(b"1a")
+
+    def test_a_text_service_is_wrapped_echoed_and_left(self):
+        service = Service()
+        self.start("viewdata", services=[{"name": "Testing", "host": "127.0.0.1", "port": service.port,
+                                          "about": "local", "kind": "text"}])
+        self.unit.wait_for(b"Key a number")
+        self.unit.send(b"*6#")
+        self.unit.wait_for(b"Testing")
+        self.unit.send(str(len(rc.SERVICES) + 1).encode())
+        self.unit.wait_for(b"What now?")
+        for row in (b"Welcome to the test service, whose", b"first line is long enough to need",
+                    b"wrapping on a 40-column screen."):  # wrapped at spaces, each row on its own line
+            self.assertIn(b"\n" + row + b"\x1e", self.unit.got)
+        self.unit.send(b"look")
+        self.unit.wait_for(b"look")  # shown as it is keyed
+        self.unit.send(b"\r")
+        self.unit.wait_for(b"You said: look")
+        self.assertIn(b"look\r\n", service.heard)
+        self.unit.send(b"*90\r")
+        self.unit.wait_for(b"Back from Testing")
+
+    def test_term_mode_passes_keys_and_output_both_ways(self):
+        self.start("term", stdin=subprocess.PIPE)
+        shown = bytearray()
+
+        def read():
+            for chunk in iter(lambda: self.p.stdout.read1(1024), b""):
+                shown.extend(chunk)
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        self.unit.send(b"from the 480Z")
+        self.p.stdin.write(b"from the PC")
+        self.p.stdin.flush()
+        self.unit.wait_for(b"from the PC")
+        end = time.time() + 15
+        while b"from the 480Z" not in shown and time.time() < end:
+            time.sleep(0.05)
+        self.assertIn(b"from the 480Z", bytes(shown))
+        self.p.stdin.write(b"\x1d")  # Ctrl-] ends it
+        self.p.stdin.flush()
+        self.assertEqual(self.p.wait(timeout=10), 0)
+        reader.join(10)  # the output ends with the program; tearDown reads none of it
+
+
+class WindowsWaits(unittest.TestCase):
+    """Events as on Windows (sockets selected in slices, the port looked at between), here on any OS."""
+
+    def test_the_port_and_a_socket_are_both_seen(self):
+        unit = Unit()
+        events = rc.Events()
+        events.polling, events.sel = True, None
+        port = rc.open_port(unit.url)
+        unit.accept()
+        a, b = socket.socketpair()
+        try:
+            events.register(port, "port")
+            events.register(a, "tcp")
+            t = time.monotonic()
+            self.assertEqual(events.select(0.2), [])
+            self.assertGreaterEqual(time.monotonic() - t, 0.19)
+            unit.send(b"x")
+            b.sendall(b"y")
+            time.sleep(0.1)
+            self.assertEqual(sorted(events.select(1)), ["port", "tcp"])
+            events.unregister(a)
+            self.assertEqual(events.select(1), ["port"])
+        finally:
+            port.close()
+            a.close()
+            b.close()
+            unit.close()
+
+
+@unittest.skipUnless(os.name == "posix", "a pty is Linux's and macOS's; EndToEnd covers Windows")
 class NothingReading(unittest.TestCase):
     def test_the_service_keeps_working_when_nothing_reads_the_port(self):
+        import pty
+
         master, slave = pty.openpty()
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(os.environ, RMFE_COMMS_SERVICES=str(Path(tmp) / "services.json"))
@@ -255,4 +433,4 @@ class NothingReading(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=1)
+    unittest.main(verbosity=2)

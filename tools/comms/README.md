@@ -16,8 +16,10 @@ rmfe-comms term                             # your terminal is the device
 rmfe-comms print printout.txt               # a printer
 ```
 
-The port is found by its USB name ("RMFloppyEmulator aux port"); `--port` names another. `--pace 1200/75` holds
-the line to Prestel's speeds (the 480Z receives at 1200 baud and sends at 75).
+It runs on Windows, macOS and Linux, with Python 3.9 or later. The port is found by its USB name
+("RMFloppyEmulator aux port"); `--port` names another (`COM5`, `/dev/cu.usbmodem1101`, `/dev/ttyACM0`, or any
+pyserial URL, such as `socket://host:port`). `--pace 1200/75` holds the line to Prestel's speeds (the 480Z
+receives at 1200 baud and sends at 75). In `term`, Ctrl-] quits.
 
 ## viewdata
 
@@ -29,8 +31,8 @@ Page 6 lists viewdata services on the internet; keying a number connects to it, 
 the service hanging up comes back. From the 480Z, `*7#` connects to an address you key (`host` or `host:port`),
 `*8#` adds a service to the list and `*9#` removes one you added.
 
-Added services are kept in `rmfe-comms/services.json` in your config folder (`~/.config` on Linux, `%APPDATA%` on
-Windows), or the file `--services` or `$RMFE_COMMS_SERVICES` names: a JSON list of
+Added services are kept in `rmfe-comms/services.json` in your config folder (`~/.config` on Linux and macOS,
+`%APPDATA%` on Windows), or the file `--services` or `$RMFE_COMMS_SERVICES` names: a JSON list of
 `{"name", "host", "port", "about", "kind"}`, where `kind` is `viewdata` or `text`.
 
 A service is viewdata (its frames go straight to the 480Z) or text: a line-by-line service such as Shades, the
