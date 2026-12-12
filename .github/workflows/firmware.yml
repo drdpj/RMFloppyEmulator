@@ -10,9 +10,9 @@ name: Firmware
 on:
   push:
     branches: ["**"]
-    paths-ignore: ["**.md", "tools/comms/**", ".github/workflows/comms.yml", ".github/workflows/publish-comms.yml"]
+    paths-ignore: ["**.md", "docs/**", "tools/comms/**", ".github/workflows/comms.yml", ".github/workflows/publish-comms.yml"]
   pull_request:
-    paths-ignore: ["**.md", "tools/comms/**", ".github/workflows/comms.yml", ".github/workflows/publish-comms.yml"]
+    paths-ignore: ["**.md", "docs/**", "tools/comms/**", ".github/workflows/comms.yml", ".github/workflows/publish-comms.yml"]
   workflow_dispatch:
 
 jobs:
