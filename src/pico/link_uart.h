@@ -62,6 +62,18 @@ bool link_uart_reset_pending(void);
  * uses it to do the menu's work on the SD card between commands (src/pico/main.c). Core 0 only. */
 void link_uart_set_idle(void (*fn)(void));
 
+/* How long recv() waits for a byte before it counts as stalled. The 480Z never pauses that long inside a disc
+ * command (a record goes back to back), but a command can be left open for good: CP/M's printer, on SERIAL 4, holds
+ * the aux port's stream (command 13) open between characters, and a 480Z that has lost the link (the unit restarted
+ * under CP/M, say) never sends the rest of one. */
+#define LINK_UART_STALL_US 50000u
+
+/* fn is called over and over once recv() has waited LINK_UART_STALL_US or more for a byte, between commands or in
+ * the middle of one, with the 480Z's CTS asserted. NULL: nothing. It must return quickly, as for
+ * link_uart_set_idle(). The firmware keeps USB served with it (src/pico/main.c): otherwise the PC, getting no answer,
+ * resets the device and then drops it. Core 0 only. */
+void link_uart_set_stalled(void (*fn)(void));
+
 /* Prints the last few exchanges (from one reset by the 480Z to the next) on the console: bytes in and out, bad
  * parity, waits for DTR, and how long the link was quiet before each ended. For debugging on the real 480Z; may be
  * called from either core. */

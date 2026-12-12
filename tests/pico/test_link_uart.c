@@ -67,6 +67,7 @@ void setUp(void) {
 }
 
 void tearDown(void) {
+    link_uart_set_stalled(NULL);
     uart_get_hw(uart1)->cr &= ~UART_UARTCR_LBE_BITS;
     gpio_init(LINK_UART_PIN_TX); /* as at power-up: not yet the UART's, and the RX pad's input off */
     gpio_init(LINK_UART_PIN_RX);
@@ -191,6 +192,38 @@ static void test_every_byte_value_round_trips_at_125000(void) {
 
 static void test_every_byte_value_round_trips_at_62500(void) {
     round_trip_every_byte_value(LINK_BAUD_HALF);
+}
+
+/* --- a stall: no byte for LINK_UART_STALL_US (CP/M's printer holding the aux stream open) -------------- */
+
+static volatile uint32_t stalled_calls;
+static volatile uint64_t first_stalled_us;
+
+static void count_stalled(void) {
+    if (stalled_calls++ == 0) first_stalled_us = time_us_64();
+}
+
+static void test_a_recv_waiting_50_ms_calls_the_stalled_hook_and_not_before(void) {
+    stalled_calls = 0;
+    link_uart_set_stalled(count_stalled);
+    uint8_t b = 0;
+    bool pe = true;
+    uint64_t t0 = time_us_64(); /* before recv starts its wait, so the hook's time from here is at least 50 ms */
+    TEST_ASSERT_EQUAL(LINK_OK, recv_with_byte_after(80000, 0x3C, &b, &pe));
+    TEST_ASSERT_EQUAL_HEX8(0x3C, b);
+    TEST_ASSERT_TRUE(stalled_calls > 0);
+    TEST_ASSERT_TRUE(first_stalled_us - t0 >= 50000u);
+    TEST_ASSERT_TRUE(first_stalled_us - t0 < 80000u);
+}
+
+static void test_a_byte_within_50_ms_never_calls_the_stalled_hook(void) {
+    stalled_calls = 0;
+    link_uart_set_stalled(count_stalled);
+    uint8_t b = 0;
+    bool pe = true;
+    TEST_ASSERT_EQUAL(LINK_OK, recv_with_byte_after(30000, 0xC3, &b, &pe));
+    TEST_ASSERT_EQUAL_HEX8(0xC3, b);
+    TEST_ASSERT_EQUAL_UINT32(0, stalled_calls);
 }
 
 /* --- sending -------------------------------------------------------------------------------------------- */
@@ -444,6 +477,8 @@ int main(void) {
     RUN_TEST(test_every_byte_value_round_trips_at_9600);
     RUN_TEST(test_every_byte_value_round_trips_at_125000);
     RUN_TEST(test_every_byte_value_round_trips_at_62500);
+    RUN_TEST(test_a_recv_waiting_50_ms_calls_the_stalled_hook_and_not_before);
+    RUN_TEST(test_a_byte_within_50_ms_never_calls_the_stalled_hook);
     RUN_TEST(test_send_waits_for_the_480zs_dtr);
     RUN_TEST(test_a_byte_handed_over_while_dtr_is_down_waits_for_dtr);
     RUN_TEST(test_paced_a_third_byte_waits_for_a_short_dtr_drop);

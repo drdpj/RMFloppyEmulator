@@ -47,6 +47,10 @@ void menu_host_idle(void *ctx, bool idle);
 /* For link_uart_set_idle(): one step of the menu's work, if the unit is between commands. */
 void menu_host_poll(void);
 
+/* For link_uart_set_stalled(): USB's work only (the card reader and the aux port), between commands or in the middle
+ * of one. Nothing that touches the card for the 480Z or the menu's state. */
+void menu_host_poll_usb(void);
+
 /* The longest step so far, in microseconds: how long a command could have waited for one. */
 uint32_t menu_host_longest_step_us(void);
 

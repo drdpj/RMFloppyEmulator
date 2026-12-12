@@ -318,6 +318,11 @@ void menu_host_poll(void) {
     if (took > longest_us) longest_us = took;
 }
 
+void menu_host_poll_usb(void) {
+    usb_disk_poll(); /* as the aux port's own waits do in the middle of a command (pico/usb_serial.c) */
+    usb_serial_poll();
+}
+
 uint32_t menu_host_longest_step_us(void) {
     return longest_us;
 }

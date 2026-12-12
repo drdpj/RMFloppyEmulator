@@ -50,7 +50,8 @@
 /* Set by rts_irq() when the 480Z asserts RTS; read and cleared by take_reset() in the main loop, with
  * interrupts off. */
 static volatile bool reset_pending;
-static void (*idle_fn)(void); /* set by core 0 before serving; called only from lu_recv() on core 0 */
+static void (*idle_fn)(void);    /* set by core 0 before serving; called only from lu_recv() on core 0 */
+static void (*stalled_fn)(void); /* the same, once lu_recv() has waited LINK_UART_STALL_US */
 static bool irq_installed;
 
 /* The PL011's divisors for the rates core/link.c uses, worked out at init by the SDK (uart_set_baudrate) */
@@ -203,7 +204,7 @@ static bool __not_in_flash_func(take_reset)(void) {
 static link_status_t __not_in_flash_func(lu_recv)(void *ctx, uint8_t *byte, bool *parity_error) {
     (void)ctx;
     uart_hw_t *hw = uart_get_hw(LINK_UART);
-    uint32_t last_poll = time_us_32(), away = 0;
+    uint32_t last_poll = time_us_32(), away = 0, wait_from = last_poll;
     for (;;) {
         /* CTS goes up only if no reset is pending: rts_irq() can't then be overtaken. */
         uint32_t irq = save_and_disable_interrupts();
@@ -237,8 +238,9 @@ static link_status_t __not_in_flash_func(lu_recv)(void *ctx, uint8_t *byte, bool
             x->last_us = time_us_32();
             return LINK_OK;
         }
-        if (idle_fn) idle_fn();   /* with CTS up: a byte arriving meanwhile waits in the FIFO */
-        last_poll = time_us_32(); /* the idle work is counted out: it runs only between commands */
+        if (idle_fn) idle_fn(); /* with CTS up: a byte arriving meanwhile waits in the FIFO */
+        if (stalled_fn && now - wait_from >= LINK_UART_STALL_US) stalled_fn();
+        last_poll = time_us_32(); /* the idle work is counted out: it runs only between commands or in a stall */
     }
 }
 
@@ -248,6 +250,10 @@ bool link_uart_reset_pending(void) {
 
 void link_uart_set_idle(void (*fn)(void)) {
     idle_fn = fn;
+}
+
+void link_uart_set_stalled(void (*fn)(void)) {
+    stalled_fn = fn;
 }
 
 static link_status_t __not_in_flash_func(lu_send)(void *ctx, uint8_t byte) {

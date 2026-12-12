@@ -113,6 +113,7 @@ int main(void) {
     idc.idle_hook = menu_host_idle;
     idc.activity_hook = mailbox_note_activity;
     link_uart_set_idle(menu_host_poll);
+    link_uart_set_stalled(menu_host_poll_usb); /* a command left open (CP/M's printer) mustn't lose USB */
     panel_start(&cfg);
     printf(
         "RMFloppyEmulator: serving the 480Z link on UART1, going fast at %lu baud, the ROS's boot block at %lu baud\n",
