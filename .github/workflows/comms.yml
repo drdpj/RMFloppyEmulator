@@ -21,12 +21,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      # uv's own Pythons: setup-python has no 3.9 for the newest Ubuntu. This makes and activates a venv.
+      - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
       - name: Installs and starts
         run: |
-          python -m pip install ./tools/comms
+          uv pip install ./tools/comms
           rmfe-comms --help
+          python -c "import sys; print(sys.version)"
       - name: Checks
         run: python -I tests/check_comms.py tools/comms/rmfe_comms.py
