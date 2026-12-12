@@ -21,8 +21,9 @@
  * (docs/protocol.md, "Command layer"). This is the high-level reimplementation; every behaviour cites
  * the IDC3 ROM address or MAME trace it copies.
  *
- * Every command is implemented except 09 (not decoded) and the aux-port commands 12-15 and 17; 0B is
- * reported, not run (see idc_exec_hook_t). The disc commands are in idc_disk.c. docs/protocol.md,
+ * Every command is implemented except 09 (not decoded). 0B runs the one routine we know (the Prestel software's
+ * modem driver, core/idc_aux.h) and reports anything else, unrun (see idc_exec_hook_t). The disc commands are in
+ * idc_disk.c, the aux port's (12-15, 17) in idc_aux.c. docs/protocol.md,
  * "Implementation status", lists the choices made where the ROM leaves the device free. The MAME comparison
  * tests (tests/mame/) check all of this byte for byte against the real IDC3 firmware.
  */
@@ -33,6 +34,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/aux_port.h"
 #include "core/disk.h"
 #include "core/link.h"
 
@@ -45,6 +47,11 @@
 #define IDC_CMD_UPLOAD      0x0Au
 #define IDC_CMD_EXECUTE     0x0Bu
 #define IDC_CMD_VERSION     0x11u
+#define IDC_CMD_AUX_RATE    0x12u /* the aux port (SIO channel A): core/aux_port.h */
+#define IDC_CMD_AUX_SEND    0x13u
+#define IDC_CMD_AUX_RX_ST   0x14u
+#define IDC_CMD_AUX_RECEIVE 0x15u
+#define IDC_CMD_AUX_TX_ST   0x17u
 #define IDC_CMD_NOP         0x16u
 
 /* Status bytes [docs/protocol.md "Status / error bytes"] */
@@ -139,9 +146,9 @@ typedef struct {
 #define IDC_RAM_BYTES 0x0800u
 
 /*
- * Called when the 480Z asks the unit to run code it uploaded (command 0B). The reimplementation has no
- * Z80, so the code is not run: the platform shows it and saves ram (the unit's 2 KB, as uploaded) for
- * analysis. Nothing traced has ever used 0A/0B (docs/protocol.md); this is how we would find out.
+ * Called when the 480Z asks the unit to run code it uploaded (command 0B) that isn't a routine we know
+ * (core/idc_aux.h). The reimplementation has no Z80, so the code is not run: the platform shows it and saves ram
+ * (the unit's 2 KB, as uploaded) for analysis.
  */
 typedef void (*idc_exec_hook_t)(void *ctx, uint16_t address, const uint8_t ram[IDC_RAM_BYTES]);
 
@@ -177,6 +184,9 @@ typedef struct {
     uint8_t ram[IDC_RAM_BYTES];    /* the unit's RAM, as far as uploads (0A) are concerned */
     idc_exec_hook_t exec_hook;     /* optional */
     void *exec_ctx;
+    const aux_io_t *aux;               /* the aux port; NULL: nothing plugged in (idc_set_aux) */
+    aux_format_t aux_format;           /* as last set (12, or the Prestel routine's 17) */
+    uint8_t aux_last;                  /* the last character received: the SIO's data register */
     idc_activity_hook_t activity_hook; /* optional */
     void *activity_ctx;
     idc_activity_t activity;
@@ -196,6 +206,9 @@ void idc_init(idc_t *d, const link_io_t *io, const uint8_t *boot_block, size_t b
 
 /* Connects the discs (before idc_run). */
 void idc_set_drives(idc_t *d, const idc_drives_t *drives);
+
+/* Connects the aux port (before idc_run); NULL: nothing plugged in. */
+void idc_set_aux(idc_t *d, const aux_io_t *aux);
 
 /* Sets a drive's type (what the IDC's stepping test finds). drive is 0 (A:) or 1 (B:). */
 void idc_set_drive_type(idc_t *d, unsigned drive, idc_drive_type_t type);

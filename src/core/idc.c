@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "core/bytes.h"
+#include "core/idc_aux.h"
 #include "core/idc_disk.h"
 #include "core/rmfe_assert.h"
 
@@ -39,6 +40,12 @@ void idc_init(idc_t *d, const link_io_t *io, const uint8_t *boot_block, size_t b
     d->retries = 1; /* the RAM value is not set at power-up; the 480Z's first 05 sets it [trace] */
     for (unsigned i = 0; i < IDC_DRIVES; i++)
         d->drive_map[i] = (uint8_t)i;
+    /* Channel A isn't set up until a 12 (or the Prestel routine) does; this is what 12 would make of rate 6. */
+    d->aux_format = (aux_format_t){9600u, 9600u, 8u, 2u, AUX_PARITY_NONE};
+}
+
+void idc_set_aux(idc_t *d, const aux_io_t *aux) {
+    d->aux = aux;
 }
 
 uint8_t idc_param_byte(uint8_t raw) {
@@ -129,9 +136,9 @@ static link_status_t cmd_upload(idc_t *d) {
 /*
  * 0B: run code in unit RAM [IDC3 0cf0]. Address (low byte first); below E000 the IDC returns to its
  * idle loop with no reply. Otherwise it sends status 00, CALLs the address, and sends whatever the code
- * left in A. We can't run it: the platform hook reports it, and we send 40 as the result, so the 480Z
- * sees a failure instead of waiting for ever. (Deviation from the real unit, documented in
- * docs/protocol.md.)
+ * left in A. We have no Z80: a routine we know we do ourselves (core/idc_aux.h); anything else the platform
+ * hook reports, and we send 40 as the result, so the 480Z sees a failure instead of waiting for ever.
+ * (Deviation from the real unit, documented in docs/protocol.md.)
  */
 static link_status_t cmd_execute(idc_t *d) {
     uint16_t addr;
@@ -140,6 +147,13 @@ static link_status_t cmd_execute(idc_t *d) {
     if (addr < IDC_RAM_BASE) return LINK_OK;
     st = link_put(&d->link, d->sticky);
     if (st != LINK_OK) return st;
+    if (idc_routine_identify(d->ram, addr) == IDC_ROUTINE_PRESTEL) {
+        uint8_t result;
+        bool has_result;
+        st = idc_routine_prestel(d, &result, &has_result);
+        if (st != LINK_OK || !has_result) return st;
+        return link_put(&d->link, result);
+    }
     if (d->exec_hook) d->exec_hook(d->exec_ctx, addr, d->ram);
     return link_put(&d->link, IDC_STATUS_UNKNOWN_CMD);
 }
@@ -190,12 +204,14 @@ static link_status_t serve(idc_t *d, uint8_t c) {
     d->sticky = IDC_STATUS_OK;
 
     uint8_t index = (uint8_t)(c - IDC_CMD_MONITOR);
-    bool known = index < IDC_COMMAND_INDICES &&
-                 (c == IDC_CMD_GO_FAST || c == IDC_CMD_CONFIGURE || c == IDC_CMD_SET_RETRIES || c == IDC_CMD_UPLOAD ||
-                  c == IDC_CMD_EXECUTE || c == IDC_CMD_VERSION || c == IDC_CMD_NOP || c == IDC_CMD_LOGIN ||
-                  c == IDC_CMD_READ || c == IDC_CMD_WRITE || c == IDC_CMD_WRITE_VER || c == IDC_CMD_FLUSH ||
-                  c == IDC_CMD_PROBE || c == IDC_CMD_FORMAT || c == IDC_CMD_VERIFY || c == IDC_CMD_READ_ID ||
-                  c == IDC_CMD_WRITE_ID || c == IDC_CMD_WRITE_ID_V || (c == IDC_CMD_BOOT_BLOCK && d->boot_block));
+    bool known =
+        index < IDC_COMMAND_INDICES &&
+        (c == IDC_CMD_GO_FAST || c == IDC_CMD_CONFIGURE || c == IDC_CMD_SET_RETRIES || c == IDC_CMD_UPLOAD ||
+         c == IDC_CMD_EXECUTE || c == IDC_CMD_VERSION || c == IDC_CMD_NOP || c == IDC_CMD_LOGIN || c == IDC_CMD_READ ||
+         c == IDC_CMD_WRITE || c == IDC_CMD_WRITE_VER || c == IDC_CMD_FLUSH || c == IDC_CMD_PROBE ||
+         c == IDC_CMD_FORMAT || c == IDC_CMD_VERIFY || c == IDC_CMD_READ_ID || c == IDC_CMD_WRITE_ID ||
+         c == IDC_CMD_WRITE_ID_V || c == IDC_CMD_AUX_RATE || c == IDC_CMD_AUX_SEND || c == IDC_CMD_AUX_RX_ST ||
+         c == IDC_CMD_AUX_RECEIVE || c == IDC_CMD_AUX_TX_ST || (c == IDC_CMD_BOOT_BLOCK && d->boot_block));
     if (!known) return link_put(&d->link, IDC_STATUS_UNKNOWN_CMD);
     if (index >= IDC_FIRST_ECHOED_INDEX) {
         st = link_put(&d->link, d->sticky);
@@ -238,6 +254,16 @@ static link_status_t serve(idc_t *d, uint8_t c) {
             return link_put(&d->link, IDC_VERSION_BYTE);
         case IDC_CMD_NOP:
             return LINK_OK;
+        case IDC_CMD_AUX_RATE:
+            return idc_cmd_aux_set_rate(d);
+        case IDC_CMD_AUX_SEND:
+            return idc_cmd_aux_transmit(d);
+        case IDC_CMD_AUX_RX_ST:
+            return idc_cmd_aux_rx_status(d);
+        case IDC_CMD_AUX_RECEIVE:
+            return idc_cmd_aux_receive(d);
+        case IDC_CMD_AUX_TX_ST:
+            return idc_cmd_aux_tx_status(d);
         default:
             RMFE_ASSERT(!"command marked known without a handler");
             return LINK_OK;
@@ -286,6 +312,16 @@ const char *idc_command_name(uint8_t cmd) {
             return "version";
         case IDC_CMD_NOP:
             return "nop";
+        case IDC_CMD_AUX_RATE:
+            return "aux rate";
+        case IDC_CMD_AUX_SEND:
+            return "aux send";
+        case IDC_CMD_AUX_RX_ST:
+            return "aux rx status";
+        case IDC_CMD_AUX_RECEIVE:
+            return "aux receive";
+        case IDC_CMD_AUX_TX_ST:
+            return "aux tx status";
         default:
             return "?";
     }
