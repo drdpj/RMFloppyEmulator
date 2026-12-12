@@ -119,6 +119,11 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
       the call carries on (2026-12-12, the fix for 1.1.3: during a TERMINAL call, drive A's list came within the
       second, A went to another image and back, and the line stayed open. In 1.1.2 the list waited until TERMINAL
       was left)
+- [x] Printing: with `rmfe-comms print` and Papyrium on the PC, `tools/auxprint/` (commands `12` and `13`) prints
+      its test page and a text file, byte for byte; CP/M's printer set to SERIAL 4 with `CONFIG`, then that disc
+      booted: `PIP LST:` and ^P print, and the unit stays on USB with the stream left open (2026-12-12: 824 and 107
+      bytes from AUXPRINT, rendered by Papyrium; `PIP LST:=B:HELLO.TXT` and ^P `DIR` with the stream open over a
+      minute. Before the fix for that, the unit served no USB in the middle of a command, and the PC dropped it)
 
 ## Robustness
 
@@ -141,3 +146,4 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
 | 2026-11-24 | 998e1f2 (later commits are docs only; defaults: `boot-baud` 62500, `fast-baud` 125000) | IDC3.1 | 1.2 | owner | Every format (SD, DD, QD; one and two sides), `ERA` and a full disc, write protection, an empty drive, a power cycle and power off during a write, a 480Z reset in mid-transfer, and a long session: all pass, checked on a PC where the card can show it. ROS sign-on "V 1.2D". Every item passes but the production cable, still to come (the breadboard and RM's own lead were used) |
 | 2026-11-24 | 30b331c: the boot block paced (defaults: `boot-baud` and `fast-baud` 125000) | IDC3.1 | 1.2D | owner | The ROS's boot block at 125000, two bytes per DTR pulse (1049 bytes, 525 pulses, 0.93 s), then `B` boots CP/M 2.2F to `A>`, all at 125000 with no parity errors (`docs/protocol.md`, "Framing and baud rate"). Unpaced, the same firmware lost a byte at 125000 ("Disc Error") |
 | 2026-12-12 | 1.1.2 (v1.1.2) | IDC3.1 | 1.2D | owner | The production board on the MD1 cable. The aux port with the Prestel software: TERMINAL.BAS and Microviewdata against rmfe-comms, frames saved to disc mid-call, the online services, a 480Z reset in a call; the display going dark and lighting again. Every item passes. Found: choosing an image from the knob waited until the Prestel software left its routine; fixed in 1.1.3 (the routine's waits count as idle) and checked here with that build. A slow knob turned out to be its encoder's B contact, cured with contact cleaner |
+| 2026-12-12 | 1.1.3 with the stalled-link fix (released as 1.2.0) | IDC3.1 | 1.2D | owner | Printing through the aux port to Papyrium with `rmfe-comms print`: AUXPRINT's test page and a text file, byte for byte; then CP/M's printer set to SERIAL 4 with `CONFIG`: `PIP LST:` and ^P printed, the stream left open over a minute with the unit still on USB. Found: with the stream open, the unit served no USB in the middle of a command, and the PC dropped it; fixed here |
