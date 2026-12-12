@@ -21,10 +21,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      # uv's own Pythons: setup-python has no 3.9 for the newest Ubuntu. This makes and activates a venv.
+      # uv's own Pythons: setup-python has no 3.9 for the newest Ubuntu. In a venv it makes and activates.
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
+          activate-environment: true
       - name: Installs and starts
         run: |
           uv pip install ./tools/comms
