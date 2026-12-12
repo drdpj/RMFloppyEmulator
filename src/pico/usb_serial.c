@@ -117,6 +117,9 @@ void usb_serial_poll(void) {
     was_open = open;
     was_ready = ready;
     if (!notified && open && send_state(carrier)) notified = true;
+    /* With the line down nothing reads what the PC sends, and the PC would stop when its buffers filled: it is lost,
+     * as on a line nobody is listening to. (While it is up, even between the routine's calls, it waits.) */
+    if (!carrier && ready && tud_cdc_available() > 0) tud_cdc_read_flush();
 }
 
 /* TinyUSB's work, then whether a PC has the port open (CDC's DTR, which pyserial and terminals raise). */
