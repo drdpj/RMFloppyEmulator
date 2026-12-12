@@ -52,7 +52,7 @@ as wired below, is B changing before A.
 | Rotary encoder with push switch (EC11 type) | A/B/switch to ground (common `C` and one switch pin to GND), internal pull-ups on the Pico |
 | Two **MAX3232** RS-232 modules (2 drivers + 2 receivers each) | the link's 3 drivers and 3 receivers (wiring below). They run the 480Z at 125000; for a board, see "For a board" below |
 | Plug for the 480Z's SIO/4 DIN socket | or reuse an MD1 cable |
-| micro-SD card, FAT32 or exFAT | images in the root or in folders (`docs/sd-card.md`). exFAT because cards over 32 GB come formatted that way |
+| micro-SD card, FAT32 or exFAT: in a micro-SD-to-SD adapter for the TFT module's full-size slot (or a full-size SD card), as it is in a breakout | images in the root or in folders (`docs/sd-card.md`). exFAT because cards over 32 GB come formatted that way |
 
 ## The 480Z link (RS-232)
 

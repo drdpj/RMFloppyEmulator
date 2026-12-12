@@ -35,7 +35,8 @@ Updating later is the same. [docs/firmware.md](firmware.md) also covers flashing
 
 ## 3. Prepare the SD card
 
-Format a micro-SD card FAT32 or exFAT, and put on it:
+Format a micro-SD card FAT32 or exFAT. The board's display has a full-size SD slot, so the card goes in a
+micro-SD-to-SD adapter there (a full-size SD card works too); a micro-SD breakout takes it as it is. Put on it:
 
 - **`IDC.ROM`: your IDC ROM image** (8 KB), read from a real MD1. When it boots from disc, the 480Z asks the disc
   unit for a short boot program, which the real unit kept in this ROM. The unit sends it from your image and uses
