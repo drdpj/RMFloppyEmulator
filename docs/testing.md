@@ -56,6 +56,9 @@ timeout 300 ctest --test-dir build-tests --output-on-failure
   (`tests/check_4mation_scp.py`). Dragon World must read every sector good. Flowers of Crystal's one ID that the
   scratch erased on every revolution is declared with `--damaged`, never tolerated silently. Run only these with
   `ctest -L realdata`.
+- `comms_check` tests `tools/comms/rmfe_comms.py` (`tests/check_comms.py`, Python's `unittest`; needs pyserial):
+  every viewdata frame fits the 40-column screen, addresses parse, the services file keeps what the 480Z adds, the
+  keys go where Prestel's do, and the service keeps working when nothing reads the port (a pty left full).
 - Unity's reference: `third_party/unity/unity.h`.
 
 ### On the Pico 2
@@ -389,6 +392,7 @@ tests/hil/run_mame_linked.py --restore                              # put the ca
 |---|---|---|
 | IDC ROMs (`IDC3-1I.ROM`, `IDC5-1J.ROM`) | `testdata/roms/` (copied from `background-docs/`) | levels 2 and 3 |
 | `telesoftware_480z.IMD`: a copy of `VIEWDATA.IMD` with `BASICSV4.COM` copied as `BASICSV.COM` (`cpmdw put`), as its READ.ME says | `testdata/images/` | level 2 (`prestel`) |
+| `480Z_viewdata_QD.IMD`: the QD system disc with both Prestel programs: `BASICSV.COM`, `TERMINAL.BAS` and Microviewdata's programs on side 0, and side 1 of `MVIEWDTA.IMD` (its demo database, `DEMO.DBF`/`DEMO.IDX`, which Microviewdata's `STARTUP.CFG` names as `C:DEMO`) on side 1 (`cpmdw --vol=side1 put`); master in `background-docs/repaired/` | `testdata/images/` | level 4 |
 | `480Z_prestel_terminal.IMD`: the CP/M system disc with `BASICSV.COM` and `TERMINAL.BAS` added, which boots and runs the Prestel terminal; master in `background-docs/repaired/` | `testdata/images/` | level 4 |
 | RM's Prestel software, for its IDC routine: `BASICSV4.COM` (Telesoftware 3.00, from `VIEWDATA.IMD`) and `DISPLAY.COM` (Microviewdata 2.0) | `testdata/software/` (extracted from your images with `cpmdw get`) | `test_idc_aux` (level 1) |
 | 480Z disk images | `testdata/images/` (copies of your own) | levels 2–4 |

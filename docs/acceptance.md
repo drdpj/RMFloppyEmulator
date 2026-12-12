@@ -100,8 +100,14 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
 - [x] Page 6, an online service: its frames show and keys reach it; `*90#` comes back (2026-12-12: Night Owl and
       Telstar, both logged off with `*90#`; the link read 403003 bytes with no parity errors or overruns. Night Owl
       reset the first connection; the next worked)
-- [ ] RM Microviewdata's Prestel terminal (`DISPLAY.COM`, option 3 of `VIEWDATA.COM`, from drive A) the same way
-- [ ] A 480Z reset while the Prestel software has the port: the next disc command works
+- [x] RM Microviewdata's Prestel terminal (`DISPLAY.COM`, option 3 of `VIEWDATA.COM`, from drive A) the same way
+      (2026-12-12: the index page on opening, then Telstar through the online directory. It needs its database,
+      `C:DEMO`, on the second side of the disc in drive A, where RM's disc has it: testing.md section 5)
+- [x] A 480Z reset while the Prestel software has the port: the next disc command works (2026-12-12: reset during
+      a Telstar call through Microviewdata; the unit ended the link session cleanly and the 480Z booted at once. The
+      unit dropped DCD as it should, but rmfe-comms 0.1.0 had blocked writing to the port, which nothing read any
+      more, and never saw it: 0.1.1 writes without blocking, and the unit now discards what the PC sends while the
+      line is down)
 
 ## Robustness
 

@@ -20,8 +20,9 @@ FlashFloppy-style raw IMG) from an SD card. There is no flux or drive-timing emu
 - **The aux port** (1.1.0): the real unit's second serial port, which RM's Prestel software uses for its modem, is
   carried over the Pico 2's USB socket as a serial port. `rmfe-comms` (`tools/comms/`, on PyPI as
   `rmfloppyemulator-comms`) plays what is plugged in: a small viewdata service and a gateway to viewdata services
-  on the internet (Telstar, CCl4, Night Owl, The Gongpit), a terminal or a printer. Telesoftware 3.00's
-  `TERMINAL.BAS` has run on a real 480Z through it (`docs/sd-card.md`, "USB serial: the aux port").
+  on the internet (Telstar, CCl4, Night Owl, The Gongpit, Shades), a terminal or a printer. Telesoftware 3.00's
+  `TERMINAL.BAS` and RM Microviewdata have run on a real 480Z through it (`docs/sd-card.md`, "USB serial: the aux
+  port").
 - **To come:** a board and its cable (`docs/hardware.md`, "For a board"); a clean-room boot block, so the IDC ROM
   becomes optional (`docs/plan.md`).
 
