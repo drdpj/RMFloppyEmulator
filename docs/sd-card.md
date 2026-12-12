@@ -16,6 +16,10 @@ FlashFloppy's code is used.
 | `IMAGE_A.CFG`, `IMAGE_B.CFG` | the image last chosen for each drive (optional) |
 | `INIT_A.CFG`, `INIT_B.CFG` | a fixed image for each drive, for `image-on-startup = static` (optional) |
 
+To copy files from a PC onto an image, or off it, use [CP/M Disk Wrangler](https://github.com/drdpj/CPMDiskWrangler)
+(`cpmdw` on the command line): it recognises RM's 480Z formats and reads and writes IMD and raw images. For a
+blank image, `tools/imd/make_blank.py` (below, "Blank discs").
+
 `RMFE.CFG` and the `IMAGE`/`INIT` files go in the root, or in an `RMFE/` folder if there is one, the way FlashFloppy
 uses `FF/`. Other files on the card are left alone.
 
@@ -213,8 +217,8 @@ the serial port too, so the unit then leaves the bus and joins it again, and the
 `/dev/ttyACM` device named "RMFloppyEmulator aux port".
 
 `tools/comms/rmfe_comms.py` (Python 3 with pyserial) plays the device. It is also a package,
-`rmfloppyemulator-comms`, whose command is `rmfe-comms` (`uv tool install ./tools/comms`, or from PyPI once it is
-there; `tools/comms/README.md`):
+`rmfloppyemulator-comms` on PyPI, whose command is `rmfe-comms` (`uv tool install rmfloppyemulator-comms`; it runs
+on Windows, macOS and Linux; `tools/comms/README.md`):
 
 ```
 tools/comms/rmfe_comms.py term                          # your terminal is the device

@@ -1,8 +1,9 @@
 # How the software works
 
 An overview for anyone curious about what goes on inside the unit, with no need to read the code. The other
-documents have the detail: `docs/protocol.md` for the link, `docs/sd-card.md` for using the unit, `docs/hardware.md`
-for the wiring, and `docs/coding.md` and `docs/testing.md` for how the code is written and checked.
+documents have the detail: [quickstart.md](quickstart.md) and [sd-card.md](sd-card.md) for using the unit,
+[protocol.md](protocol.md) for the link, [hardware.md](hardware.md) for the wiring, and [coding.md](coding.md) and
+[testing.md](testing.md) for how the code is written and checked.
 
 ## The idea
 
@@ -122,6 +123,39 @@ same time, as each would keep its own idea of what's on it. So while the PC has 
 completely and the 480Z sees empty drives. Ejecting the drive on the PC, or unplugging it, gives the card back, and
 the unit picks up where it left off.
 
+## The second serial port
+
+The real MD1 had a second serial port, its **aux port**, and the 480Z could use it through the unit: a handful of
+commands set its speed, send characters out of it and pass back what comes in. RM's Prestel software is what uses
+it. Telesoftware's `TERMINAL.BAS` and RM Microviewdata drive a modem on it, to reach Prestel, British Telecom's
+viewdata service, at its 1200 baud in and 75 out.
+
+They don't use the ROM's own commands, though. They send the unit a short Z80 routine of their own, about 500
+bytes, and tell the unit to run it; from then on, the 480Z talks to the routine, with commands of its own: open the
+line, is there a character, send one, close the line. The real unit's processor ran that code. This unit has no
+Z80, so it does what that routine does instead: it recognises the routine by a fingerprint of its bytes when it is
+uploaded, and when the 480Z runs it, the firmware answers the routine's commands itself, exactly as the routine
+would. Code it doesn't recognise is reported on the console and not run.
+
+**Over USB.** There is no second socket on the unit for the port. The Pico 2's USB socket, already the card reader,
+is also a serial port on the PC, and that is the aux port. A program on the PC then plays whatever would have been
+plugged in: a modem and the service it dialled, a terminal, or a printer. Two details make it behave like a real
+line:
+
+- **The carrier.** A modem tells the computer when a call is connected; here the unit tells the PC when the 480Z
+  has opened the line, through the serial port's carrier signal (DCD), so the program on the PC can answer as a
+  service would. It drops 10 seconds after the 480Z leaves the routine: the Prestel software leaves it for a moment
+  to save or print a page, which isn't a hang-up.
+- **Nothing is held back.** What the PC sends while the line is down is thrown away, as it would be on a line
+  nobody is listening to. So a 480Z reset in the middle of a call can't leave the PC's program stuck.
+
+**`rmfe-comms`** ([tools/comms/](../tools/comms/)) is that program, for Windows, macOS and Linux. As a viewdata
+service, it answers with its own pages when the carrier rises, and connects the 480Z to viewdata services still
+running on the internet today, such as Telstar, over telnet. It holds the line to Prestel's speeds, since USB
+itself has none, so the 480Z sees pages arrive as fast as Prestel sent them in 1983. Line-by-line services,
+such as the old Micronet game Shades, get a screen of their own, word-wrapped to the 480Z's 40 columns, with what
+you type shown on the bottom row.
+
 ## Where the code lives
 
 The code is split so that as much of it as possible can be tested on an ordinary PC:
@@ -132,13 +166,17 @@ The code is split so that as much of it as possible can be tested on an ordinary
 - **`src/flux/`** decodes the raw magnetic signal in HFE (and SCP) images into sectors. It's a self-contained library,
   shared with another project.
 - **`src/pico/`** is the thin layer that connects the core to the Pico's hardware: the serial port and its handshake
-  wires, the SD card, the displays, the knob, USB, and the start-up code that ties them together.
+  wires, the SD card, the displays, the knob, USB (the card reader and the aux port's serial port), and the start-up
+  code that ties them together.
+- **`tools/comms/`** is `rmfe-comms`, the PC's side of the aux port, in Python.
 
 ## How we know it's right
 
 The project is checked in four ways (`docs/testing.md`):
 
-1. **Unit tests**: several hundred small tests of the core code, run on a PC and again on the Pico 2 itself.
+1. **Unit tests**: several hundred small tests of the core code, run on a PC and again on the Pico 2 itself. The
+   disc-format tests run on real discs, and on synthetic ones built in memory to the same layouts, which can run
+   anywhere: GitHub builds the firmware and runs them on every change.
 2. **Comparison with the real firmware**: MAME can emulate a 480Z with an MD1 running the genuine IDC ROM. We record
    every byte of real sessions there (booting CP/M, copying files, formatting discs, loading protected games), feed
    the same commands to our command layer, and check that it gives exactly the same bytes back.
