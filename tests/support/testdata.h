@@ -24,16 +24,23 @@
  * of the tests (tests/pico/, RMFE_TEST_ON_TARGET) has no testdata/, so there the test stops and Unity
  * reports it as IGNORE with RMFE_NEEDS_TESTDATA_MSG, by name. tests/pico/run_on_target.py lists every
  * such test and fails on any other IGNORE, so nothing is skipped silently.
+ *
+ * GitHub's CI can never have testdata/: it builds with RMFE_WITHOUT_TESTDATA (a CMake option, off unless asked
+ * for), so these tests report IGNORE with RMFE_WITHOUT_TESTDATA_MSG, and .github/workflows/firmware.yml fails on
+ * any other IGNORE.
  */
 #ifndef RMFE_TESTS_TESTDATA_H
 #define RMFE_TESTS_TESTDATA_H
 
 #include "unity.h"
 
-#define RMFE_NEEDS_TESTDATA_MSG "needs testdata/: not run on the target"
+#define RMFE_NEEDS_TESTDATA_MSG   "needs testdata/: not run on the target"
+#define RMFE_WITHOUT_TESTDATA_MSG "needs testdata/: this build has none (RMFE_WITHOUT_TESTDATA)"
 
 #ifdef RMFE_TEST_ON_TARGET
 #define RMFE_NEEDS_TESTDATA() TEST_IGNORE_MESSAGE(RMFE_NEEDS_TESTDATA_MSG)
+#elif defined(RMFE_WITHOUT_TESTDATA)
+#define RMFE_NEEDS_TESTDATA() TEST_IGNORE_MESSAGE(RMFE_WITHOUT_TESTDATA_MSG)
 #else
 #define RMFE_NEEDS_TESTDATA() ((void)0)
 #endif

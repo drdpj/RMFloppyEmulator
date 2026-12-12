@@ -54,6 +54,9 @@ target_compile_options(rmfe_test_support PRIVATE ${RMFE_WARNINGS} -Werror)
 # Test data that can't be in the repo (RM ROMs, disk images, MAME traces): docs/testing.md section 5.
 # Tests that need it must fail, not skip, when it is missing.
 set(RMFE_TESTDATA "${RMFE_ROOT}/testdata" CACHE PATH "Directory holding roms/, images/ and traces/")
+# Only for a build that can never have it (GitHub's CI): the unit tests that need it report IGNORE, by name, with
+# RMFE_WITHOUT_TESTDATA_MSG, and the CI fails on any other IGNORE. The tests labelled realdata aren't run there.
+option(RMFE_WITHOUT_TESTDATA "No testdata/ (CI): its unit tests report IGNORE instead of failing" OFF)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -64,6 +67,9 @@ function(rmfe_add_test name)
     add_executable(${name} ${name}.c support/assert_hook.c)
     target_link_libraries(${name} PRIVATE rmfe_test_support rmfe_core unity)
     target_compile_options(${name} PRIVATE ${RMFE_WARNINGS} -Werror)
+    if(RMFE_WITHOUT_TESTDATA)
+        target_compile_definitions(${name} PRIVATE RMFE_WITHOUT_TESTDATA)
+    endif()
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES TIMEOUT 60 ENVIRONMENT "RMFE_TESTDATA=${RMFE_TESTDATA}")
 endfunction()

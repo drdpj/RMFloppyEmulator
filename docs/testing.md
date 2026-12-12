@@ -58,8 +58,20 @@ timeout 300 ctest --test-dir build-tests --output-on-failure
   `ctest -L realdata`.
 - `comms_check` tests `tools/comms/rmfe_comms.py` (`tests/check_comms.py`, Python's `unittest`; needs pyserial):
   every viewdata frame fits the 40-column screen, addresses parse, the services file keeps what the 480Z adds, the
-  keys go where Prestel's do, and the service keeps working when nothing reads the port (a pty left full).
+  keys go where Prestel's do, and the program runs end to end (viewdata, a text service, term mode) through a
+  `socket://` port; on Linux and macOS, also that the service keeps working when nothing reads the port (a pty left
+  full). `.github/workflows/comms.yml` runs it on Windows, macOS and Linux.
 - Unity's reference: `third_party/unity/unity.h`.
+
+### On GitHub
+
+`.github/workflows/firmware.yml` builds the firmware and the Pico 2 test firmware with the bench's compiler
+(Ubuntu's arm-none-eabi-gcc 14.2.rel1) and pico-sdk 2.3.1, and runs the unit tests on the PC. GitHub has no
+testdata/, so it configures the tests with `-DRMFE_WITHOUT_TESTDATA=ON`: the unit tests that need testdata/ report
+IGNORE with their own message, by name, as they do on the Pico 2, and the job fails on any other IGNORE; the
+`realdata` tests aren't run. That option is for CI only: without it, missing data fails (rule 7). The unit tests
+on the Pico 2, the `realdata` tests, the MAME comparison (level 2) and level 3 are still run on the bench, never
+there. Each run keeps the UF2 and ELF it built.
 
 ### On the Pico 2
 
