@@ -73,8 +73,8 @@ timeout 300 ctest --test-dir build-tests --output-on-failure
 
 ### On GitHub
 
-`.github/workflows/firmware.yml` builds the firmware and the Pico 2 test firmware with the bench's compiler
-(Ubuntu's arm-none-eabi-gcc 14.2.rel1) and pico-sdk 2.3.1, and runs the unit tests on the PC. GitHub has no
+`.github/workflows/firmware.yml` builds the firmware with the bench's compiler (Ubuntu's arm-none-eabi-gcc
+14.2.rel1) and pico-sdk 2.3.1, and runs the unit tests on the PC. GitHub has no
 testdata/, so it configures the tests with `-DRMFE_WITHOUT_TESTDATA=ON`: the unit tests that need testdata/ report
 IGNORE with their own message, by name, as they do on the Pico 2, and the job fails on any other IGNORE; the
 `realdata` tests aren't run. That option is for CI only: without it, missing data fails (rule 7). The unit tests

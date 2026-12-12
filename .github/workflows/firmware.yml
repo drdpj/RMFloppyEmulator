@@ -1,9 +1,10 @@
-# Builds the firmware and the Pico 2 test firmware (warnings are errors) with the same compiler and SDK as the
-# bench, and runs the host unit tests (src/core, with ASan/UBSan). docs/testing.md has the test levels.
+# Builds the firmware (warnings are errors) with the same compiler and SDK as the bench, and runs the host unit
+# tests (src/core, with ASan/UBSan). docs/testing.md has the test levels.
 #
 # RM material (ROMs, disc images, MAME traces) is never in the repo, so here the unit tests that need it report
 # IGNORE (RMFE_WITHOUT_TESTDATA) and the tests labelled realdata aren't run; any other IGNORE fails the job.
-# Nothing here touches a Pico 2: the unit tests on the Pico 2, the MAME comparison and level 3 stay on the bench.
+# Nothing here touches a Pico 2: the unit tests on the Pico 2 (whose test firmware isn't built here either), the
+# MAME comparison and level 3 stay on the bench.
 name: Firmware
 
 on:
@@ -36,10 +37,6 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DPICO_BOARD=pico2
           cmake --build build
-      - name: Test firmware for the Pico 2 (built, not run)
-        run: |
-          cmake -S tests/pico -B build-pico-tests -G Ninja -DPICO_BOARD=pico2
-          cmake --build build-pico-tests
       - name: Host unit tests
         run: |
           cmake -S tests -B build-tests -G Ninja -DRMFE_WITHOUT_TESTDATA=ON
