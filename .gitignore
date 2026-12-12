@@ -24,3 +24,5 @@ CLAUDE.local.md
 
 # MAME settings, written to the directory it is started from
 cfg/
+*.egg-info/
+dist/
