@@ -20,9 +20,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # uv's own Pythons: setup-python has no 3.9 for the newest Ubuntu. In a venv it makes and activates.
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.2  # Node 24; no moving major tag past v7
         with:
           python-version: ${{ matrix.python }}
           activate-environment: true

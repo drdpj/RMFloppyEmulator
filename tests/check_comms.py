@@ -358,10 +358,11 @@ class EndToEnd(unittest.TestCase):
 
         reader = threading.Thread(target=read, daemon=True)
         reader.start()
-        self.unit.send(b"from the 480Z")
         self.p.stdin.write(b"from the PC")
         self.p.stdin.flush()
         self.unit.wait_for(b"from the PC")
+        # Only now: a socket:// port discards what came before it had connected, which a serial port doesn't.
+        self.unit.send(b"from the 480Z")
         end = time.time() + 15
         while b"from the 480Z" not in shown and time.time() < end:
             time.sleep(0.05)
