@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "core/disk_imd.h"
+#include "support/synth_disc.h"
 #include "support/testdata.h"
 #include "unity.h"
 
@@ -372,8 +373,7 @@ static disk_track_t t2;
  * IMG of that format's size, then loaded back: the same sectors, IDs and data, and every byte of the file written.
  * So the six sizes and the shapes of their tracks are RM's.
  */
-static void imd_saves_into_img(const char *name, uint32_t img_len) {
-    blob_t imd_file = slurp(name);
+static void imd_file_saves_into_img(blob_t imd_file, uint32_t img_len) {
     disk_imd_t imd;
     TEST_ASSERT_EQUAL(DISK_OK, disk_imd_open(&imd, blob_read, &imd_file, imd_file.n));
     blob_t img_file = {malloc(img_len), img_len};
@@ -411,8 +411,32 @@ static void imd_saves_into_img(const char *name, uint32_t img_len) {
             }
         }
     }
-    free(imd_file.p);
     free(img_file.p);
+}
+
+static void imd_saves_into_img(const char *name, uint32_t img_len) {
+    blob_t imd_file = slurp(name);
+    imd_file_saves_into_img(imd_file, img_len);
+    free(imd_file.p);
+}
+
+/* The same for synthetic IMDs in RM FORMAT's six shapes (support/synth_disc.h), which run anywhere. */
+static void test_synthetic_rm_format_imds_fill_img_files_of_their_sizes(void) {
+    RMFE_PC_ONLY();
+    const struct {
+        synth_disc_t d;
+        uint32_t len;
+    } shapes[] = {{{40, 1, true, false, 1}, SD1S},  {{40, 2, true, false, 2}, SD2S},  {{40, 1, false, false, 3}, DD1S},
+                  {{40, 2, false, false, 4}, DD2S}, {{80, 1, false, false, 5}, QD1S}, {{80, 2, false, false, 6}, QD2S}};
+    uint32_t cap = 800u * 1024u;
+    blob_t imd_file = {malloc(cap), 0};
+    TEST_ASSERT_NOT_NULL(imd_file.p);
+    for (unsigned k = 0; k < sizeof shapes / sizeof shapes[0]; k++) {
+        imd_file.n = synth_imd(&shapes[k].d, imd_file.p, cap);
+        TEST_ASSERT_NOT_EQUAL_UINT32(0, imd_file.n);
+        imd_file_saves_into_img(imd_file, shapes[k].len);
+    }
+    free(imd_file.p);
 }
 
 static void test_real_rm_format_imds_fill_img_files_of_their_sizes(void) {
@@ -475,6 +499,7 @@ int main(void) {
     RUN_TEST(test_saving_a_track_the_image_lacks_is_a_range_error);
     RUN_TEST(test_a_failed_write_is_an_io_error);
     RUN_TEST(test_real_rm_format_imds_fill_img_files_of_their_sizes);
+    RUN_TEST(test_synthetic_rm_format_imds_fill_img_files_of_their_sizes);
     RUN_TEST(test_real_flashfloppy_img_has_cpm_and_a_directory_on_each_side);
     return UNITY_END();
 }

@@ -83,7 +83,15 @@ disk_status_t disk_hfe_load(disk_hfe_t *img, unsigned cyl, unsigned side, disk_t
         if (x->flags & (IBM_SEC_NO_DATA | IBM_SEC_BAD_SIZE)) s->flags |= DISK_SEC_NO_DATA;
         if (x->flags & IBM_SEC_DATA_CRC_ERROR) s->flags |= DISK_SEC_CRC_ERROR;
         if (x->flags & IBM_SEC_DELETED) s->flags |= DISK_SEC_DELETED;
-        if (s->flags & DISK_SEC_NO_DATA) s->size = (uint16_t)(x->n <= DISK_MAX_SIZE_CODE ? 128u << x->n : 0u);
+        if (s->flags & DISK_SEC_NO_DATA) {
+            /* No data field, so the decoder kept no data (its data_off is 0, another sector's). Room of its own,
+             * zeroed, as disk_imd_load gives one: a Write Sector to this ID (disk_track_write) then writes there. */
+            s->size = (uint16_t)(x->n <= DISK_MAX_SIZE_CODE ? 128u << x->n : 0u);
+            if (s->size > DISK_MAX_TRACK_DATA - out->data_used) return DISK_ERR_FULL;
+            s->data_off = out->data_used;
+            memset(out->data + out->data_used, 0, s->size);
+            out->data_used += s->size;
+        }
     }
     return DISK_OK;
 }

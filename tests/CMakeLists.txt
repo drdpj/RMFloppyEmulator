@@ -46,7 +46,8 @@ target_include_directories(unity PUBLIC ${RMFE_ROOT}/third_party/unity)
 
 # Test support linked into every test. The RMFE_ASSERT hook (fails the current test) is compiled into each
 # test program itself: the core library calls it, so it can't sit in a library linked before the core.
-add_library(rmfe_test_support STATIC support/ibm_encode.c support/flux_synth.c support/fake480z.c)
+add_library(rmfe_test_support STATIC support/ibm_encode.c support/flux_synth.c support/fake480z.c
+            support/synth_disc.c)
 target_link_libraries(rmfe_test_support PUBLIC rmfe_core unity)
 target_include_directories(rmfe_test_support PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_compile_options(rmfe_test_support PRIVATE ${RMFE_WARNINGS} -Werror)

@@ -61,6 +61,14 @@ timeout 300 ctest --test-dir build-tests --output-on-failure
   keys go where Prestel's do, and the program runs end to end (viewdata, a text service, term mode) through a
   `socket://` port; on Linux and macOS, also that the service keeps working when nothing reads the port (a pty left
   full). `.github/workflows/comms.yml` runs it on Windows, macOS and Linux.
+- Synthetic discs (`tests/support/synth_disc.c`): the real-disc tests of the image formats each have a
+  `test_synthetic_*` twin that runs on a whole disc built in memory, as an IMD and as an HFE of the same disc, so
+  they run everywhere, CI included. The layout is RM FORMAT's (docs/protocol.md), the data pseudo-random, and the
+  "protected" disc has features of its own (a duplicate ID, a missing sector, a CRC error, an ID without data),
+  copied from no real disc. They add to the real-disc tests, never replace them. An HFE of a whole disc is about
+  1 MB, so on the Pico 2 these report IGNORE with their own message (`RMFE_PC_ONLY()`, `support/testdata.h`),
+  which `run_on_target.py` lists by name. The tests that check RM's own bytes (the IDC ROMs' boot blocks, the
+  Prestel routine's fingerprint) and the FlashFloppy image can't have twins: made-up data can't stand in for them.
 - Unity's reference: `third_party/unity/unity.h`.
 
 ### On GitHub

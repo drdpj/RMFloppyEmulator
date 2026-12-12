@@ -22,6 +22,7 @@
 #include "core/disk.h"
 #include "core/disk_hfe.h"
 #include "core/disk_imd.h"
+#include "support/synth_disc.h"
 #include "support/testdata.h"
 #include "unity.h"
 
@@ -303,8 +304,8 @@ static void test_real_hfe_write_changes_one_sector_and_nothing_else(void) {
     }
 }
 
-static void test_real_hfe_fm_track_0_round_trips(void) {
-    load_file("480Z_4MATION_Flowers_of_Crystal_1985.hfe", &A);
+/* Track 0 side 0 of the HFE in A, FM 16 x 128, saved unchanged (re-encoded) and loaded again. */
+static void fm_track_0_round_trips(void) {
     static disk_hfe_t img;
     static uint8_t cells[16384];
     TEST_ASSERT_EQUAL(DISK_OK, disk_hfe_open(&img, m_read, &A, cells, sizeof cells));
@@ -321,8 +322,13 @@ static void test_real_hfe_fm_track_0_round_trips(void) {
     }
 }
 
-static void test_real_imd_rewrite_round_trips_the_whole_disc(void) {
-    load_file("480Z_4MATION_Dragon_World_1985.IMD", &A);
+static void test_real_hfe_fm_track_0_round_trips(void) {
+    load_file("480Z_4MATION_Flowers_of_Crystal_1985.hfe", &A);
+    fm_track_0_round_trips();
+}
+
+/* The IMD in A: a sector of cylinder 12 written, the file rewritten, and every track read back the same but it. */
+static void imd_rewrite_round_trips(void) {
     disk_imd_t img, img2;
     TEST_ASSERT_EQUAL(DISK_OK, disk_imd_open(&img, m_read, &A, A.n));
     TEST_ASSERT_EQUAL(DISK_OK, disk_imd_load(&img, 12, 0, &t));
@@ -346,6 +352,87 @@ static void test_real_imd_rewrite_round_trips_the_whole_disc(void) {
     }
 }
 
+static void test_real_imd_rewrite_round_trips_the_whole_disc(void) {
+    load_file("480Z_4MATION_Dragon_World_1985.IMD", &A);
+    imd_rewrite_round_trips();
+}
+
+/* ---- the same, on a synthetic disc (support/synth_disc.h), which runs anywhere ------------------------------------
+ */
+
+static const synth_disc_t SYNTH = {40, 2, false, true, 0x2468ACE1u};
+
+static void test_synthetic_hfe_fm_track_0_round_trips(void) {
+    RMFE_PC_ONLY();
+    A.n = synth_hfe(&SYNTH, abuf, sizeof abuf);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, A.n);
+    fm_track_0_round_trips();
+}
+
+static void test_synthetic_imd_rewrite_round_trips_the_whole_disc(void) {
+    RMFE_PC_ONLY();
+    A.n = synth_imd(&SYNTH, abuf, sizeof abuf);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, A.n);
+    B.n = 0;
+    imd_rewrite_round_trips();
+}
+
+/*
+ * Writes to the synthetic HFE in A, and checks every track of it against the original: the same sectors, flags and
+ * data, but for the sectors written (want_data, normal, no longer ID-only), each within 20 cells of where it was.
+ * One write on a plain track, one beside the two sector 6s, and one to the ID with no data field.
+ */
+static void test_synthetic_hfe_writes_change_their_sectors_and_nothing_else(void) {
+    RMFE_PC_ONLY();
+    A.n = synth_hfe(&SYNTH, abuf, sizeof abuf);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, A.n);
+    memcpy(bbuf, abuf, A.n);
+    mfile_t O = {bbuf, A.n, A.n};
+    static disk_hfe_t img, ref;
+    static uint8_t cells[16384], cells2[16384];
+    const struct {
+        uint8_t c, s, r;
+    } w[] = {{5, 1, 3}, {SYNTH_DUP_CYL, SYNTH_DUP_SIDE, 3}, {SYNTH_NODATA_CYL, 0, SYNTH_NODATA_R}};
+    TEST_ASSERT_EQUAL(DISK_OK, disk_hfe_open(&img, m_read, &A, cells, sizeof cells));
+    for (unsigned k = 0; k < sizeof w / sizeof w[0]; k++) {
+        TEST_ASSERT_EQUAL(DISK_OK, disk_hfe_load(&img, w[k].c, w[k].s, &t));
+        int i = disk_track_find(&t, w[k].r, 0);
+        TEST_ASSERT_TRUE(i >= 0);
+        uint8_t first[512];
+        memcpy(first, t.data + t.secs[0].data_off, t.secs[0].size);
+        for (unsigned b = 0; b < 512; b++)
+            sec[b] = (uint8_t)(b * 7u + k);
+        disk_track_write(&t, (unsigned)i, sec);
+        /* the track's other sectors are untouched in memory, the first among them */
+        TEST_ASSERT_EQUAL_HEX8_ARRAY(first, t.data + t.secs[0].data_off, t.secs[0].size);
+        TEST_ASSERT_EQUAL(DISK_OK, disk_hfe_save(&img, m_write, &A, &t));
+    }
+    TEST_ASSERT_EQUAL(DISK_OK, disk_hfe_open(&ref, m_read, &O, cells2, sizeof cells2));
+    for (unsigned c = 0; c < SYNTH.cylinders; c++) {
+        for (unsigned s = 0; s < SYNTH.sides; s++) {
+            TEST_ASSERT_EQUAL(DISK_OK, disk_hfe_load(&img, c, s, &t));
+            TEST_ASSERT_EQUAL(DISK_OK, disk_hfe_load(&ref, c, s, &t2));
+            TEST_ASSERT_EQUAL_UINT8(t2.count, t.count);
+            for (unsigned i = 0; i < t.count; i++) {
+                int written = -1; /* which write, if any */
+                for (unsigned k = 0; k < sizeof w / sizeof w[0]; k++)
+                    if (c == w[k].c && s == w[k].s && t.secs[i].r == w[k].r) written = (int)k;
+                TEST_ASSERT_EQUAL_UINT8(t2.secs[i].r, t.secs[i].r);
+                TEST_ASSERT_EQUAL_HEX8(written >= 0 ? 0 : t2.secs[i].flags, t.secs[i].flags);
+                TEST_ASSERT_UINT32_WITHIN(20, t2.secs[i].pos, t.secs[i].pos);
+                if (written >= 0) {
+                    for (unsigned b = 0; b < t.secs[i].size; b++)
+                        sec[b] = (uint8_t)(b * 7u + (unsigned)written);
+                    TEST_ASSERT_EQUAL_HEX8_ARRAY(sec, t.data + t.secs[i].data_off, t.secs[i].size);
+                    continue;
+                }
+                TEST_ASSERT_EQUAL_HEX8_ARRAY(t2.data + t2.secs[i].data_off, t.data + t.secs[i].data_off,
+                                             t.secs[i].size);
+            }
+        }
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_track_write_stores_data_and_clears_error_flags);
@@ -357,5 +444,8 @@ int main(void) {
     RUN_TEST(test_real_hfe_write_changes_one_sector_and_nothing_else);
     RUN_TEST(test_real_hfe_fm_track_0_round_trips);
     RUN_TEST(test_real_imd_rewrite_round_trips_the_whole_disc);
+    RUN_TEST(test_synthetic_hfe_fm_track_0_round_trips);
+    RUN_TEST(test_synthetic_imd_rewrite_round_trips_the_whole_disc);
+    RUN_TEST(test_synthetic_hfe_writes_change_their_sectors_and_nothing_else);
     return UNITY_END();
 }

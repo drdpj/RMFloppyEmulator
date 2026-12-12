@@ -45,7 +45,8 @@ target_include_directories(unity PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_compile_definitions(unity PUBLIC UNITY_INCLUDE_CONFIG_H)
 
 add_library(rmfe_test_support STATIC
-    ${RMFE_TESTS}/support/ibm_encode.c ${RMFE_TESTS}/support/flux_synth.c ${RMFE_TESTS}/support/fake480z.c)
+    ${RMFE_TESTS}/support/ibm_encode.c ${RMFE_TESTS}/support/flux_synth.c ${RMFE_TESTS}/support/fake480z.c
+    ${RMFE_TESTS}/support/synth_disc.c)
 target_link_libraries(rmfe_test_support PUBLIC rmfe_core unity)
 target_include_directories(rmfe_test_support PUBLIC ${RMFE_TESTS})
 target_compile_options(rmfe_test_support PRIVATE ${RMFE_WARNINGS} -Werror)

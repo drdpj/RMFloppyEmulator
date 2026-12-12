@@ -25,7 +25,8 @@ an OpenOCD server already running on the probe (its Tcl port, 6666) if there is 
 OpenOCD for each module.
 
 It fails if any test fails, if a module doesn't finish, if Unity's test count isn't the number of
-RUN_TEST lines in tests/test_<module>.c (or tests/pico/test_<module>.c), or if a test is ignored for any reason but missing testdata/.
+RUN_TEST lines in tests/test_<module>.c (or tests/pico/test_<module>.c), or if a test is ignored for any reason but
+missing testdata/ or needing a whole synthetic disc (support/testdata.h).
 """
 import argparse
 import os
@@ -40,6 +41,7 @@ import serial
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TESTDATA_MSG = "needs testdata/: not run on the target"  # tests/support/testdata.h
+PC_ONLY_MSG = "a whole synthetic disc: too big for the target, run on the PC"  # tests/support/testdata.h
 OPENOCD = ["openocd", "-f", "interface/cmsis-dap.cfg", "-f", "target/rp2350.cfg", "-c", "adapter speed 5000"]
 TCL_PORT = 6666
 
@@ -154,7 +156,7 @@ def check(name, lines, result):
             if m["what"] == "FAIL":
                 failed.append(f'{m["test"]}: {m["msg"]}')
             elif m["what"] == "IGNORE":
-                if m["msg"] == TESTDATA_MSG:
+                if m["msg"] in (TESTDATA_MSG, PC_ONLY_MSG):
                     testdata.append(m["test"])
                 else:
                     problems.append(f'{name}: {m["test"]} ignored: {m["msg"]}')
@@ -241,7 +243,8 @@ def main():
     total = sum(r[1] for r in rows)
     print(f"{len(rows)} modules, {total} tests, {total - len(testdata)} run on the target")
     if testdata:
-        print(f"\nNot run on the target, because they need testdata/ ({len(testdata)}; run them on the PC):")
+        print(f"\nNot run on the target: they need testdata/, or a whole synthetic disc ({len(testdata)}; run them on "
+              "the PC):")
         for t in testdata:
             print(f"  {t}")
     if problems:

@@ -23,6 +23,7 @@
 
 #include "core/disk_hfe.h"
 #include "core/disk_imd.h"
+#include "support/synth_disc.h"
 #include "support/testdata.h"
 #include "unity.h"
 
@@ -345,13 +346,8 @@ static bool blob_read(void *ctx, uint32_t off, void *buf, uint32_t len) {
 
 /* The IMD and HFE of the same disc must load the same sectors, in the same order, with the same data:
  * two backends sharing no code (docs/disk-survey.md: the two images agree sector for sector). */
-static void imd_and_hfe_agree(const char *stem) {
-    char n1[256], n2[256];
-    snprintf(n1, sizeof n1, "%s.IMD", stem);
-    snprintf(n2, sizeof n2, "%s.hfe", stem);
-    blob_t a, b;
-    a.p = slurp(n1, &a.n);
-    b.p = slurp(n2, &b.n);
+static void blobs_agree(const blob_t *pa, const blob_t *pb, unsigned want_sectors) {
+    blob_t a = *pa, b = *pb;
     disk_imd_t imd;
     static disk_hfe_t hfe;
     static uint8_t cells[16384];
@@ -378,7 +374,17 @@ static void imd_and_hfe_agree(const char *stem) {
             }
         }
     }
-    TEST_ASSERT_EQUAL_UINT(730, sectors);
+    TEST_ASSERT_EQUAL_UINT(want_sectors, sectors);
+}
+
+static void imd_and_hfe_agree(const char *stem) {
+    char n1[256], n2[256];
+    snprintf(n1, sizeof n1, "%s.IMD", stem);
+    snprintf(n2, sizeof n2, "%s.hfe", stem);
+    blob_t a, b;
+    a.p = slurp(n1, &a.n);
+    b.p = slurp(n2, &b.n);
+    blobs_agree(&a, &b, 730);
     free((void *)a.p);
     free((void *)b.p);
 }
@@ -409,6 +415,85 @@ static void test_real_rebuilt_imd_has_both_sector_08s_and_find_picks_by_rotation
     free((void *)a.p);
 }
 
+/* ---- the same, on a synthetic disc (support/synth_disc.h), which runs anywhere ------------------------------------
+ */
+
+static const synth_disc_t SYNTH = {40, 2, false, true, 0x13579BDFu};
+
+static blob_t synth_blob(bool hfe) {
+    static uint8_t *bufs[2];
+    uint32_t cap = 1200u * 1024u;
+    if (!bufs[hfe]) bufs[hfe] = malloc(cap);
+    TEST_ASSERT_NOT_NULL(bufs[hfe]);
+    blob_t b = {bufs[hfe], hfe ? synth_hfe(&SYNTH, bufs[hfe], cap) : synth_imd(&SYNTH, bufs[hfe], cap)};
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, b.n);
+    return b;
+}
+
+static void test_synthetic_imd_and_hfe_load_the_same(void) {
+    RMFE_PC_ONLY();
+    static synth_track_t st;
+    unsigned want = 0;
+    for (unsigned c = 0; c < SYNTH.cylinders; c++) {
+        for (unsigned s = 0; s < SYNTH.sides; s++) {
+            synth_track(&SYNTH, c, s, &st);
+            want += st.count;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT(16 * 2 + 39 * 2 * 9 + 1 - 1, want); /* a sector added, one left out */
+    blob_t a = synth_blob(false), b = synth_blob(true);
+    blobs_agree(&a, &b, want);
+}
+
+/* What each backend makes of the protected disc's features, in IMD and HFE alike. */
+static void synth_features(bool hfe) {
+    blob_t f = synth_blob(hfe);
+    disk_imd_t imd;
+    static disk_hfe_t h;
+    static uint8_t cells[16384];
+    if (hfe)
+        TEST_ASSERT_EQUAL(DISK_OK, disk_hfe_open(&h, blob_read, &f, cells, sizeof cells));
+    else
+        TEST_ASSERT_EQUAL(DISK_OK, disk_imd_open(&imd, blob_read, &f, f.n));
+#define LOAD(c, s) TEST_ASSERT_EQUAL(DISK_OK, hfe ? disk_hfe_load(&h, c, s, &t) : disk_imd_load(&imd, c, s, &t))
+    /* two sectors 6, found by where the disc is; their data differs */
+    LOAD(SYNTH_DUP_CYL, SYNTH_DUP_SIDE);
+    const uint8_t order[] = {1, 2, 3, 4, 5, 6, 7, 6, 8, 9};
+    TEST_ASSERT_EQUAL_UINT8(10, t.count);
+    for (unsigned i = 0; i < 10; i++)
+        TEST_ASSERT_EQUAL_UINT8(order[i], t.secs[i].r);
+    TEST_ASSERT_EQUAL(5, disk_track_find(&t, SYNTH_DUP_R, 0));
+    TEST_ASSERT_EQUAL(7, disk_track_find(&t, SYNTH_DUP_R, t.secs[5].pos + 1));
+    TEST_ASSERT_EQUAL(5, disk_track_find(&t, SYNTH_DUP_R, t.secs[7].pos + 1)); /* round the index */
+    TEST_ASSERT_FALSE(memcmp(t.data + t.secs[5].data_off, t.data + t.secs[7].data_off, 512) == 0);
+    /* a missing sector */
+    LOAD(SYNTH_MISSING_CYL, 0);
+    TEST_ASSERT_EQUAL_UINT8(8, t.count);
+    TEST_ASSERT_EQUAL(-1, disk_track_find(&t, SYNTH_MISSING_R, 0));
+    /* a data CRC error, and an ID without data */
+    LOAD(SYNTH_BADCRC_CYL, 1);
+    TEST_ASSERT_EQUAL_HEX8(DISK_SEC_CRC_ERROR, t.secs[disk_track_find(&t, SYNTH_BADCRC_R, 0)].flags);
+    LOAD(SYNTH_NODATA_CYL, 0);
+    TEST_ASSERT_EQUAL_HEX8(DISK_SEC_NO_DATA, t.secs[disk_track_find(&t, SYNTH_NODATA_R, 0)].flags);
+    /* cylinder 0 is FM 16 x 128 on both sides; H is 0 on side 1 */
+    LOAD(0, 1);
+    TEST_ASSERT_TRUE(t.fm);
+    TEST_ASSERT_EQUAL_UINT16(125, t.rate_kbps);
+    TEST_ASSERT_EQUAL_UINT8(16, t.count);
+    TEST_ASSERT_EQUAL_UINT8(0, t.secs[0].h);
+#undef LOAD
+}
+
+static void test_synthetic_imd_has_both_sector_6s_and_find_picks_by_rotation(void) {
+    RMFE_PC_ONLY();
+    synth_features(false);
+}
+
+static void test_synthetic_hfe_has_both_sector_6s_and_find_picks_by_rotation(void) {
+    RMFE_PC_ONLY();
+    synth_features(true);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_find_returns_the_next_sector_with_that_id_round_the_index);
@@ -424,5 +509,8 @@ int main(void) {
     RUN_TEST(test_real_dragon_world_imd_and_hfe_load_the_same);
     RUN_TEST(test_real_flowers_of_crystal_imd_and_hfe_load_the_same);
     RUN_TEST(test_real_rebuilt_imd_has_both_sector_08s_and_find_picks_by_rotation);
+    RUN_TEST(test_synthetic_imd_and_hfe_load_the_same);
+    RUN_TEST(test_synthetic_imd_has_both_sector_6s_and_find_picks_by_rotation);
+    RUN_TEST(test_synthetic_hfe_has_both_sector_6s_and_find_picks_by_rotation);
     return UNITY_END();
 }
