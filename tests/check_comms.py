@@ -18,7 +18,7 @@
 
 Every frame the viewdata service can send fits the 40-column screen; addresses parse; the services file keeps what
 is added from the 480Z; the keys go where Prestel's do; and the program runs end to end (viewdata, a text service,
-term mode) with this check playing the unit through a socket:// port, as it can on Windows, macOS and Linux alike
+term mode, printing to a raw TCP printer such as Papyrium) with this check playing the unit through a socket:// port, as it can on Windows, macOS and Linux alike
 (.github/workflows/comms.yml runs it on all three). On Linux and macOS, also on a pty: the service keeps working
 when nothing reads the port (as when the 480Z is reset in the middle of a call). Needs pyserial, as the program
 does.
@@ -371,6 +371,52 @@ class EndToEnd(unittest.TestCase):
         self.p.stdin.flush()
         self.assertEqual(self.p.wait(timeout=10), 0)
         reader.join(10)  # the output ends with the program; tearDown reads none of it
+
+
+class Printing(unittest.TestCase):
+    """print --to HOST:PORT: Papyrium, or any raw port-9100 printer, played here by a socket that takes bytes."""
+
+    def test_what_the_480z_prints_reaches_the_printer_as_it_was_even_if_it_starts_late(self):
+        unit = Unit()
+        spare = socket.create_server(("127.0.0.1", 0))  # a free port for the printer, which isn't there yet
+        address = spare.getsockname()
+        spare.close()
+        p = subprocess.Popen([sys.executable, "-I", str(SCRIPT), "--port", unit.url, "print", "--to",
+                              f"127.0.0.1:{address[1]}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            unit.accept()
+            page = b"Hello\r\n" + bytes(range(256)) + b"\x1bE bold\x1bF\r\n\x0c"  # every byte, FF too: no telnet
+            unit.send(page)
+            time.sleep(1)  # nothing listens: it must wait, not give up
+            self.assertIsNone(p.poll(), "the program stopped")
+            printer = socket.create_server(address)
+            printer.settimeout(rc.PRINTER_RETRY + 10)
+            conn, _ = printer.accept()
+            conn.settimeout(5)
+            got = bytearray()
+            while len(got) < len(page):
+                data = conn.recv(65536)
+                if not data:
+                    break
+                got += data
+            self.assertEqual(bytes(got), page)
+            unit.send(b"more\r\n")  # the same connection, still open
+            self.assertEqual(conn.recv(100), b"more\r\n")
+            conn.close()
+            printer.close()
+        finally:
+            p.kill()
+            p.communicate()
+            unit.close()
+
+    def test_a_file_or_an_address_not_both(self):
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT), "--port", "loop://", "print", "out.txt", "--to",
+                            "host"], capture_output=True, timeout=30)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(b"not both", r.stderr)
+
+    def test_the_default_port_is_9100(self):
+        self.assertEqual(rc.parse_address("papyrium.local", rc.RAW_PRINTER_PORT), ("papyrium.local", 9100))
 
 
 class WindowsWaits(unittest.TestCase):

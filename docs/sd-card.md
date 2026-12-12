@@ -223,7 +223,8 @@ on Windows, macOS and Linux; `tools/comms/README.md`):
 
 ```
 tools/comms/rmfe_comms.py term                          # your terminal is the device
-tools/comms/rmfe_comms.py print printout.txt            # a printer
+tools/comms/rmfe_comms.py print                         # a printer: Papyrium, the virtual printer
+tools/comms/rmfe_comms.py print printout.txt            # a printer that writes a file
 tools/comms/rmfe_comms.py --pace 1200/75 viewdata       # a small Prestel-like service, at Prestel's speeds,
                                                         # with a directory of viewdata services on the net
 tools/comms/rmfe_comms.py --pace 1200/75 tcp HOST:PORT  # a modem that has dialled a viewdata service on the net

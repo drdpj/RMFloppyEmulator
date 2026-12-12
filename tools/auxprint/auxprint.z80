@@ -1,0 +1,157 @@
+; RMFloppyEmulator - a Raspberry Pi Pico 2 replacement for the RML 480Z's disk unit
+; Copyright (C) 2026 Daniel Jameson
+;
+; This program is free software: you can redistribute it and/or modify
+; it under the terms of the GNU General Public License as published by
+; the Free Software Foundation, either version 3 of the License, or
+; (at your option) any later version.
+;
+; This program is distributed in the hope that it will be useful,
+; but WITHOUT ANY WARRANTY; without even the implied warranty of
+; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+; GNU General Public License for more details.
+;
+; You should have received a copy of the GNU General Public License
+; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+;
+; AUXPRINT.COM, for CP/M on the 480Z: prints on the disc unit's aux port, through the IDC ROM's commands 12 (set
+; the rate) and 13 (a transmit stream: 10 escapes the next byte, 16 ends it, answered 00) (docs/protocol.md,
+; "Command layer"). With RMFloppyEmulator the port is its USB serial port, and rmfe-comms print hands what comes
+; out to Papyrium, a virtual printer.
+;
+;   AUXPRINT          prints a test page (Epson FX-80 codes: emphasised, italic, underlined, expanded, condensed)
+;   AUXPRINT FILE     prints a text file, up to its ^Z
+;
+; Link bytes go through the ROS, as RM's Prestel software sends them [BASICSV4 4560]: RST 30h then FA sends A, then
+; FB receives into A. The IDC's boot block points both at its disc driver (ROS vectors FED0 and FED3, to F828 and
+; F816 in IDC 3.1's driver), so they share the link with CP/M's disc calls. A stream is therefore ended before each
+; disc read, since a read is link commands too.
+;
+; Build: sjasmplus auxprint.z80 (writes AUXPRINT.COM).
+        device  NOSLOT64K
+        org     100h
+BDOS    equ     5
+FCB     equ     5Ch
+DMA     equ     80h
+
+start:  ld      de,hello
+        call    say
+        ld      a,12h           ; aux port rate: code 6, 9600 baud, 8N2
+        call    cmd
+        ld      a,6
+        call    cmd
+        ld      a,(FCB+1)
+        cp      ' '
+        jr      z,test
+        ld      de,FCB          ; open the file
+        ld      c,15
+        call    BDOS
+        inc     a
+        jr      z,nofile
+.rec:   ld      de,FCB          ; each record: read it, then send it
+        ld      c,20
+        call    BDOS
+        or      a
+        jr      nz,done
+        ld      hl,DMA
+        ld      bc,128
+        call    stream
+        jr      nc,.rec
+        jr      done
+test:   ld      hl,page
+        ld      bc,pagend-page
+        call    stream
+done:   ld      de,bye
+        call    say
+        jp      0
+nofile: ld      de,nofmsg
+        call    say
+        jp      0
+
+; Sends BC bytes from HL as one stream (13 ... 16), up to a ^Z. Carry: the ^Z was found.
+stream: push    hl
+        push    bc
+        ld      a,13h
+        call    cmd
+        pop     bc
+        pop     hl
+.next:  ld      a,b
+        or      c
+        jr      z,.end
+        ld      a,(hl)
+        cp      1Ah
+        jr      z,.eof
+        cp      10h             ; 10 and 16 go escaped by 10
+        jr      z,.esc
+        cp      16h
+        jr      nz,.put
+.esc:   push    af
+        ld      a,10h
+        call    send
+        pop     af
+.put:   call    send
+        inc     hl
+        dec     bc
+        jr      .next
+.eof:   ld      a,16h
+        call    cmd
+        scf
+        ret
+.end:   ld      a,16h
+        jp      cmd             ; returns A=0, carry clear
+
+; Sends A, then takes the unit's reply, which must be 00.
+cmd:    call    send
+        call    recv
+        or      a
+        ret     z
+        ld      de,idcerr
+        call    say
+        jp      0
+
+send:   push    hl
+        push    de
+        push    bc
+        rst     30h
+        db      0FAh
+        pop     bc
+        pop     de
+        pop     hl
+        ret
+
+recv:   push    hl
+        push    de
+        push    bc
+        rst     30h
+        db      0FBh
+        pop     bc
+        pop     de
+        pop     hl
+        ret
+
+say:    ld      c,9
+        jp      BDOS
+
+hello:  db      "AUXPRINT: printing on the disc unit's aux port",13,10,"$"
+bye:    db      "Done.",13,10,"$"
+nofmsg: db      "No such file.",13,10,"$"
+idcerr: db      "The disc unit refused a command.",13,10,"$"
+
+ESC     equ     1Bh
+page:   db      "RML 480Z test page, through the disc unit's aux port",13,10
+        db      "----------------------------------------------------",13,10,13,10
+        db      " !",22h,"#$%&'()*+,-./0123456789:;<=>?",13,10
+        db      "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_",13,10
+        db      "`abcdefghijklmnopqrstuvwxyz{|}~",13,10,13,10
+        db      ESC,"E","Emphasised (ESC E)",ESC,"F",13,10
+        db      ESC,"4","Italic (ESC 4)",ESC,"5",13,10
+        db      ESC,"-",1,"Underlined (ESC - 1)",ESC,"-",0,13,10
+        db      0Eh,"Expanded (SO)",13,10
+        db      0Fh,"Condensed (SI): the quick brown fox jumps over the lazy dog",12h,13,10,13,10
+        db      "Five lines of 80 columns:",13,10
+        dup     5
+        db      "1234567890123456789012345678901234567890123456789012345678901234567890123456789",13,10
+        edup
+        db      13,10,"End of the test page.",13,10,0Ch
+pagend:
+        savebin "AUXPRINT.COM",100h,$-100h

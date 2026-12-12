@@ -58,8 +58,8 @@ timeout 300 ctest --test-dir build-tests --output-on-failure
   `ctest -L realdata`.
 - `comms_check` tests `tools/comms/rmfe_comms.py` (`tests/check_comms.py`, Python's `unittest`; needs pyserial):
   every viewdata frame fits the 40-column screen, addresses parse, the services file keeps what the 480Z adds, the
-  keys go where Prestel's do, and the program runs end to end (viewdata, a text service, term mode) through a
-  `socket://` port; on Linux and macOS, also that the service keeps working when nothing reads the port (a pty left
+  keys go where Prestel's do, and the program runs end to end (viewdata, a text service, term mode, and printing to
+  a raw TCP printer that starts late, every byte arriving as sent) through a `socket://` port; on Linux and macOS, also that the service keeps working when nothing reads the port (a pty left
   full). `.github/workflows/comms.yml` runs it on Windows, macOS and Linux.
 - Synthetic discs (`tests/support/synth_disc.c`): the real-disc tests of the image formats each have a
   `test_synthetic_*` twin that runs on a whole disc built in memory, as an IMD and as an HFE of the same disc, so
@@ -112,7 +112,8 @@ timeout 900 tests/pico/run_on_target.py build-pico-tests [test_<module> ...] [--
   rates (9600, 125000 and 62500); every byte value at each; CTS only while waiting; DCD held; sending held off until
   the 480Z's DTR, including a byte handed over while the one before is still going out; the boot block's pacing
   (two bytes per DTR pulse: a 40 us drop is seen, and with DTR held up the third byte goes after 2 ms); a record back to back at
-  125000; go-fast; the RTS reset (once, from any wait, with both FIFOs emptied and the link back at 9600); and that
+  125000; go-fast; that a wait of 50 ms for a byte calls the stalled hook (which keeps USB served), and a shorter one
+  doesn't; the RTS reset (once, from any wait, with both FIFOs emptied and the link back at 9600); and that
   undriven inputs read idle. Parity errors and the real pin levels need level 3.
   **Because it drives GP8 and GP9, disconnect the transceiver's receiver outputs from them (module 1 R2OUT and
   module 2 R1OUT, `docs/hardware.md`) before running `test_link_uart`**: otherwise two outputs fight over each pin.

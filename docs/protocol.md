@@ -261,6 +261,24 @@ no counterpart in the real unit (nothing reports it to the 480Z), but the PC is 
 while the 480Z has the line open (the Prestel routine from its `17`, or after `12`), dropping 10 s after the routine
 is left, so a program on the PC knows when a call starts and ends.
 
+**Printing through it.** A 480Z program reaches the unit through two ROS services: `RST 30h` then `FA` sends `A` on
+the link, then `FB` receives into `A` [BASICSV4 4560]. The ROS dispatches them through RAM vectors (FED0 and FED3
+[ROS 1.2D table at F707]), which the boot block's stub points at its disc driver [IDC3 boot block E046], to F828
+(wait until the SIO's last byte has gone, then send; no timeout) and F816 (wait for the receive ring). So CP/M
+programs can use the aux port between disc calls, though nothing in RM's own software is known to except the
+Prestel packages. `tools/auxprint/` does it (`12`, then `13` with the text and `16`, the stream ended before each
+disc read). **On a real 480Z** (2026-12-12, our unit, `rmfe-comms print` to Papyrium): a test page of 824 bytes
+and a 107-byte text file with `10` and `16` in it arrived byte for byte. CP/M 2.2F's `CONFIG` offers the printer
+on SERIAL 1-6 or the user port, at the rate codes 0-6 (the same table as `12`'s), kept in two bytes of the system
+disc's boot track (track 0, sector 2, offsets 24 and 25: device, then rate). **SERIAL 4 is the IDC's aux port**:
+booted with it, the BIOS sends `12` with the rate (`12 06`, 9600) at cold boot, and `LST:` output goes in a `13`
+stream, held open between characters (MAME, 2026-12-12, the 2.2F system disc and a viewdata disc each set to every
+device in turn: only 4 sends `12` or `13`; on a real 480Z the same day, our unit, `PIP LST:` and ^P reached
+Papyrium whole). SERIAL 1, 2, 5 and 6 never touch the link. The setting takes effect only from a disc booted with it
+(`CONFIG`'s "system in memory" left `LST:` on the console). A stream held open means the unit sits in the middle of a
+command for as long as the 480Z likes, so it keeps USB served while a byte is overdue (`src/pico/link_uart.c`,
+`LINK_UART_STALL_US`).
+
 **The unit's cache:** the unit keeps 512-byte physical sectors (four records each) in a write-back cache
 [IDC3 108f–10b9]. CP/M flushes it with `08` after writes. A delay between a write's reply and the physical write is
 invisible to the 480Z, apart from the result of `08`.

@@ -24,6 +24,9 @@ usage: rmfe_comms.py [--port PORT] [--pace RX/TX] [--log FILE] MODE ...
 
 modes:
   term                 your terminal is the device: keys go to the 480Z, what it sends is shown
+  print                a printer: everything the 480Z sends goes to Papyrium, the virtual printer, found on the
+                       network (it advertises itself with --advertise) or on this computer
+  print --to HOST[:PORT]  the same, to the Papyrium (or raw port-9100 printer) at HOST (port 9100 by default)
   print FILE           a printer: everything the 480Z sends is appended to FILE (and shown)
   viewdata             a tiny Prestel-like host, for trying the Prestel software without a modem: it answers
                        when the 480Z opens the line (the port's DCD), with its index page; page 6 lists
@@ -95,6 +98,17 @@ SERVICES = (
 MAX_SERVICES = 9  # keyed 1-9 on the directory page
 TELNET_PORT = 23
 
+# The printer: Papyrium (github.com/rob-smallshire/papyrium), a virtual printer that takes raw bytes on TCP, as a
+# port-9100 network printer does, and prints them as PNG and PDF.
+RAW_PRINTER_PORT = 9100
+PRINTER_TYPE = "_pdl-datastream._tcp.local."  # how Papyrium advertises itself (--advertise), as network printers do
+PAPYRIUM_TYPE = "_papyrium._tcp.local."  # advertised by early versions of papyrium-pico-bridge's helper
+FIND_WAIT = 3.0  # seconds to look for an advertised Papyrium
+PRINTER_IDLE = 10.0  # seconds without printing before the connection is let go (Papyrium reads one at a time)
+PRINTER_RETRY = 5.0  # seconds between tries at a printer that can't be reached
+PRINTER_BUSY = 0.05  # seconds before trying again when the printer takes no more for now
+CONNECT_TIMEOUT = 5.0
+
 
 def default_services_file():
     """Where services added from the 480Z are kept: $RMFE_COMMS_SERVICES, else the user's config folder."""
@@ -107,10 +121,10 @@ def default_services_file():
     return base / "rmfe-comms" / "services.json"
 
 
-def parse_address(text):
+def parse_address(text, default_port=TELNET_PORT):
     """host, host:port or host port: (host, port), or None if it isn't one."""
     text = text.strip()
-    host, port = text, TELNET_PORT
+    host, port = text, default_port
     for sep in (":", " "):
         if sep in text:
             host, _, p = text.rpartition(sep)
@@ -272,6 +286,157 @@ class Keys:
         with self.lock:
             out, self.data = bytes(self.data), bytearray()
             return out
+
+
+def find_papyrium(wait=FIND_WAIT):
+    """A Papyrium printer advertised on the network: (name, its addresses, port), or None. Papyrium advertises as a network
+    printer does, so a printer is taken only if "Papyrium" is in its name or its TXT record: a real printer must
+    never be sent what the 480Z prints for another. Needs zeroconf; None without it."""
+    try:
+        from zeroconf import IPVersion, ServiceBrowser, Zeroconf
+    except ImportError:
+        return None
+    seen = []  # (type, name) as they are heard; resolved here, not in zeroconf's thread
+
+    class Listener:
+        def add_service(self, zc, type_, name):
+            seen.append((type_, name))
+
+        def update_service(self, zc, type_, name):
+            pass
+
+        def remove_service(self, zc, type_, name):
+            pass
+
+    zc = Zeroconf(ip_version=IPVersion.V4Only)
+    try:
+        browsers = [ServiceBrowser(zc, t, Listener()) for t in (PRINTER_TYPE, PAPYRIUM_TYPE)]
+        done, end = 0, time.monotonic() + wait
+        while time.monotonic() < end:
+            while done < len(seen):
+                type_, name = seen[done]
+                done += 1
+                info = zc.get_service_info(type_, name, timeout=1500)
+                if not info or not info.port:
+                    continue
+                txt = " ".join(str(v) for v in (info.properties or {}).values())
+                if type_ != PAPYRIUM_TYPE and "papyrium" not in (name + txt).lower():
+                    continue
+                hosts = (tuple(info.parsed_addresses(IPVersion.V4Only) + info.parsed_addresses(IPVersion.V6Only))
+                         or ((info.server or "").rstrip("."),))
+                if hosts[0]:
+                    return name[:-len(type_) - 1] if name.endswith("." + type_) else name, hosts, info.port
+            time.sleep(0.05)
+        for b in browsers:
+            b.cancel()
+    finally:
+        zc.close()
+    return None
+
+
+class Printer:
+    """Papyrium, or any printer that takes raw bytes on TCP: sent what the 480Z prints.
+
+    It connects when there is something to print and lets go once printing stops, since Papyrium reads one
+    connection at a time (a disconnect doesn't end its job: it ends a job after a few seconds without bytes). What
+    can't go yet waits here, and goes when the printer can be reached. Without an address, the printer is a Papyrium
+    advertised on the network, else one on this computer."""
+
+    def __init__(self, address=None):
+        self.address = address  # (host, port), or None: found
+        self.where = None  # (name, addresses, port) of the printer in use
+        self.sock = None
+        self.waiting = bytearray()
+        self.sent = 0  # on this connection
+        self.last = 0.0  # when something last went
+        self.retry_at = 0.0
+        self.failing = False  # said so already
+
+    def add(self, data):
+        self.waiting += data
+
+    def wait(self, now):
+        """Seconds until work() has something to do, or None."""
+        if self.waiting:
+            return max(0.0, self.retry_at - now)
+        if self.sock:
+            return max(0.0, self.last + PRINTER_IDLE - now)
+        return None
+
+    def work(self, now):
+        """Sends what is waiting, as much as the printer takes now, and lets go of an idle connection."""
+        if self.sock and not self.waiting and now >= self.last + PRINTER_IDLE:
+            self.close()
+        if not self.waiting or now < self.retry_at:
+            return
+        if self.sock and self.hung_up():
+            self.close()
+        if not self.sock:
+            why = self.connect()
+            if why:
+                if not self.failing:
+                    print(f"rmfe-comms: {why}; trying again every {PRINTER_RETRY:.0f} s "
+                          f"({len(self.waiting)} bytes waiting)\r", file=sys.stderr)
+                    self.failing = True
+                self.retry_at = time.monotonic() + PRINTER_RETRY
+                return
+        try:
+            n = self.sock.send(self.waiting)
+        except (BlockingIOError, socket.timeout):
+            n = 0
+        except OSError as e:
+            print(f"rmfe-comms: {self.where[0]}: {e}\r", file=sys.stderr)
+            self.close()
+            self.where = None if not self.address else self.where  # found again: it may have moved
+            return
+        del self.waiting[:n]
+        self.sent += n
+        self.last = time.monotonic()
+        if self.waiting:
+            self.retry_at = self.last + PRINTER_BUSY
+
+    def connect(self):
+        """Connects to the printer: None, or why it couldn't."""
+        if self.address:
+            host, port = self.address
+            self.where = (f"{host}:{port}", (host,), port)
+        elif not self.where:
+            self.where = find_papyrium()
+        found = self.where is not None
+        name, hosts, port = self.where or ("Papyrium on this computer", ("localhost",), RAW_PRINTER_PORT)
+        for host in hosts:  # an advertised printer gives every address it has, some unreachable from here
+            try:
+                self.sock = socket.create_connection((host, port), timeout=CONNECT_TIMEOUT)
+                break
+            except OSError as e:
+                why = e
+        else:
+            if self.address or found:
+                if not self.address:
+                    self.where = None  # looked for again next time: it may have moved
+                return f"printer {name} ({', '.join(hosts)}, port {port}): {why}"
+            return f"no Papyrium advertised on the network, nor one on this computer (localhost:{port}: {why})"
+        self.sock.setblocking(False)
+        self.where, self.sent, self.failing = (name, (host,), port), 0, False
+        print(f"rmfe-comms: printing on {name} ({host}:{port})\r", file=sys.stderr)
+        return None
+
+    def hung_up(self):
+        """The printer has closed the connection (it sends nothing otherwise; what it might send is dropped)."""
+        try:
+            if not select.select([self.sock], [], [], 0)[0]:
+                return False
+            return self.sock.recv(4096) == b""
+        except (BlockingIOError, socket.timeout):
+            return False
+        except OSError:
+            return True
+
+    def close(self):
+        if self.sock:
+            self.sock.close()
+            self.sock = None
+            print(f"rmfe-comms: {self.sent} bytes sent to {self.where[0]}\r", file=sys.stderr)
 
 
 def open_port(device):
@@ -857,11 +1022,20 @@ def main():
     sub = ap.add_subparsers(dest="mode", required=True)
     sub.add_parser("term")
     pr = sub.add_parser("print")
-    pr.add_argument("file")
+    pr.add_argument("file", nargs="?", help="append to this file (default: print on Papyrium)")
+    pr.add_argument("--to", metavar="HOST[:PORT]", help="the printer's address (default: a Papyrium found on the "
+                                                         "network, else one on this computer)")
     sub.add_parser("viewdata")
     tc = sub.add_parser("tcp")
     tc.add_argument("address", metavar="HOST:PORT")
     args = ap.parse_args()
+    to = None
+    if args.mode == "print" and args.to:
+        if args.file:
+            ap.error("print: a FILE or --to, not both")
+        to = parse_address(args.to, RAW_PRINTER_PORT)
+        if not to:
+            ap.error(f"print: --to {args.to}: not HOST or HOST:PORT")
 
     rx_baud = tx_baud = 0
     if args.pace:
@@ -881,14 +1055,15 @@ def main():
 
     def note(direction, data):
         if log and data:
-            log.write(f"{time.monotonic() - start:10.3f} {direction} {data.hex(' ')}\n")
+            text = data.decode(errors="replace") if direction == "x" else data.hex(" ")  # x: the port, in words
+            log.write(f"{time.monotonic() - start:10.3f} {direction} {text}\n")
             log.flush()
 
     sel = Events()
     sel.register(port, "port")
     stdin_fd = sys.stdin.fileno()
     saved = None
-    sock = telnet = view = printer = None
+    sock = telnet = view = printer = papyrium = None
     online = None  # in viewdata: the name of the service the 480Z is connected to
     text_screen = None  # and, for a text service, its TextScreen
     last_heard = 0.0  # when the service last sent something, for showing a partial line (a prompt) once it stops
@@ -900,8 +1075,12 @@ def main():
             tty.setraw(stdin_fd)
         sel.register(stdin_fd, "stdin")
         print("rmfe-comms: terminal; Ctrl-] quits\r", file=sys.stderr)
-    elif args.mode == "print":
+    elif args.mode == "print" and args.file:
         printer = open(args.file, "ab")
+    elif args.mode == "print":
+        papyrium = Printer(to)
+        print(f"rmfe-comms: printer; what the 480Z prints goes to "
+              f"{'the printer at ' + args.to if to else 'Papyrium'}\r", file=sys.stderr)
     elif args.mode == "viewdata":
         view = Viewdata(Directory(args.services or default_services_file()))
         print("rmfe-comms: viewdata; waiting for the 480Z to open the line", file=sys.stderr)
@@ -921,6 +1100,8 @@ def main():
             printer.write(data)
             printer.flush()
             os.write(sys.stdout.fileno(), data)
+        elif papyrium:
+            papyrium.add(data)
         elif view and online and text_screen:
             out, line, log_off = text_screen.key(data)
             to_480z.add(out)
@@ -1014,15 +1195,16 @@ def main():
         if n < len(data):
             to_480z.put_back(data[n:], now)
 
-    def reopen():
+    def reopen(why):
         """The port has gone (the unit unplugged or reset, or rejoining the bus after an eject): wait for it."""
         nonlocal port, carrier
+        note("x", str(why).encode())
         sel.unregister(port)
         try:
             port.close()
         except OSError:
             pass
-        print("rmfe-comms: the aux port has gone; waiting for it to come back\r", file=sys.stderr)
+        print(f"rmfe-comms: the aux port has gone ({why}); waiting for it to come back\r", file=sys.stderr)
         if carrier:
             carrier = False
             if view:
@@ -1038,6 +1220,7 @@ def main():
                 except (OSError, ValueError):
                     pass
         sel.register(port, "port")
+        note("x", b"back")
         print(f"rmfe-comms: the aux port is back ({device})\r", file=sys.stderr)
 
     try:
@@ -1053,7 +1236,10 @@ def main():
                 sent = from_480z.due(now)
                 if sent:
                     from_unit(sent)
-                waits = [w for w in (to_480z.wait(now), from_480z.wait(now)) if w is not None]
+                if papyrium:
+                    papyrium.work(now)
+                waits = [w for w in (to_480z.wait(now), from_480z.wait(now), papyrium and papyrium.wait(now))
+                         if w is not None]
                 if text_screen and text_screen.partial:
                     waits.append(max(0.0, last_heard + PROMPT_WAIT - now))
                 for what in sel.select(min(waits + [max(0.0, next_look - now)])):
@@ -1085,13 +1271,17 @@ def main():
                             to_480z.add(telnet.filter(data))
                 if text_screen and text_screen.partial and time.monotonic() - last_heard >= PROMPT_WAIT:
                     to_480z.add(text_screen.flush())
-            except serial.SerialException:
-                reopen()
+            except serial.SerialException as e:
+                reopen(e)
     except KeyboardInterrupt:
         pass
     finally:
         if saved:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved)
+        if papyrium:
+            papyrium.close()
+            if papyrium.waiting:
+                print(f"rmfe-comms: {len(papyrium.waiting)} bytes the 480Z printed were never sent", file=sys.stderr)
         port.close()
 
 

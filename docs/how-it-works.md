@@ -156,7 +156,8 @@ service, it answers with its own pages when the carrier rises, and connects the 
 running on the internet today, such as Telstar, over telnet. It holds the line to Prestel's speeds, since USB
 itself has none, so the 480Z sees pages arrive as fast as Prestel sent them in 1983. Line-by-line services,
 such as the old Micronet game Shades, get a screen of their own, word-wrapped to the 480Z's 40 columns, with what
-you type shown on the bottom row.
+you type shown on the bottom row. As a printer, it hands what the 480Z prints to
+[Papyrium](https://github.com/rob-smallshire/papyrium), a virtual dot-matrix printer that turns it into pages.
 
 ## Where the code lives
 

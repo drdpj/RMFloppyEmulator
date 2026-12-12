@@ -103,7 +103,10 @@ rmfe-comms --pace 1200/75 viewdata
 
 Then start the Prestel software on the 480Z. `rmfe-comms` answers like a viewdata service: its index page comes up,
 and page 6 connects to viewdata services on the internet, such as Telstar, CCl4 and Night Owl. `*90#` comes back.
-It also works as a terminal (`rmfe-comms term`) or a printer (`rmfe-comms print FILE`).
+It also works as a terminal (`rmfe-comms term`) or a printer (`rmfe-comms print`, which prints on
+[Papyrium](https://github.com/rob-smallshire/papyrium), a virtual printer, as PNG and PDF). To print from CP/M
+through it, set the printer to SERIAL 4 with `CONFIG` on your system disc, and boot that disc
+([the steps](../tools/auxprint/README.md#printing-from-cpm-itself)).
 [tools/comms/](../tools/comms/) has everything it does.
 
 ## If it doesn't boot
