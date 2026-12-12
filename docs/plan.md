@@ -27,14 +27,15 @@ The approach is a C reimplementation of the disk unit's command set, with a stag
   formatting and new tracks). `disk_hfe` reads through `src/flux`, and writes by re-encoding the track with
   `flux/ibm_encode` and writing it in place (v1; v3 is read-only). Checked on the real discs; an HFE fully rewritten
   by this code reads back at 730/730 in HxC and Greaseweazle.
-- **Milestone 4** (commands): done, but for `09` and the aux-port commands (below). `0A` upload is implemented exactly.
-  `0B` is reported to the platform and answered `40`: no Z80 unless real software needs it (`docs/protocol.md`,
-  "Implementation decision"). The drive byte and the record mapping are decoded. `01` log in, `02` read, `03`/`04` write
+- **Milestone 4** (commands): done, but for `09`. `0A` upload is implemented exactly. `0B` runs the one routine
+  real software is known to upload (the Prestel software's modem driver, done in C) and reports anything else,
+  answered `40`: no Z80 unless real software needs it (`docs/protocol.md`, "Implementation decision"). The aux-port
+  commands (`12`–`15`, `17`) carry the IDC's channel A over USB serial (2026-12-11, `src/core/idc_aux.c`). The drive byte and the record mapping are decoded. `01` log in, `02` read, `03`/`04` write
   and `08` flush are done (`src/core/idc_disk.c`): one cached track per drive, written back on flush or a track change,
   duplicate IDs chosen by rotational position. The platform supplies the discs through `idc_drives_t`. `idc_t` holds the
   two track caches and the upload RAM (19,556 bytes on the RP2350), so the firmware keeps it in static storage. `06`,
-  `0C`, `0D`, `0E`, `0F` and `10` are done too. Every command is implemented except `09` (not decoded, never seen) and
-  the aux-port commands; see `docs/protocol.md`, "Implementation status".
+  `0C`, `0D`, `0E`, `0F` and `10` are done too. Every command is implemented except `09` (not decoded, never seen); see
+  `docs/protocol.md`, "Implementation status".
 - **Milestone 5** (MAME comparison): done (2026-11-20). `tests/mame/`: scenarios, `make_traces.py` (reference traces
   from MAME), `mamecmp` (replays them into `src/core` and compares every byte) and `compare.py` (also compares the
   discs left behind). The CP/M boot, read, write, disc-full, no-disc and write-protect scenarios match MAME byte for

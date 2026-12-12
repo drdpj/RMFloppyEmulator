@@ -83,6 +83,26 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
       OLED's panel off), and lights again for a disc access, a PC's access or the knob; the turn that lights it
       changes nothing. `display-off-secs = 255` keeps it lit
 
+## The aux port (USB serial)
+
+- [x] With `usb-serial = yes` and the unit on a PC, the PC has a serial port named "RMFloppyEmulator aux port",
+      with `usb-storage` on or off; ejecting the card leaves it (2026-12-11, on the bench: the port came up with
+      `usb-storage` off; with it on, the card mounted, then `udisksctl power-off`, Linux's eject: the port was back
+      in 2 s and the card wasn't lent again)
+- [ ] Telesoftware 3.00's `TERMINAL.BAS` (under `BASICSV.COM`, renamed from `BASICSV4.COM`) against
+      `tools/comms/rmfe_comms.py --pace 1200/75 viewdata`: the frames show, keys reach the PC, and the console shows
+      "aux port: receive 1200 baud, send 75 baud, 7E1". Disc access between frames (saving a frame) still works
+      (2026-12-11, first try: frames and keys both ways, ^C leaves TERMINAL; the index page didn't come at the start,
+      as the service sent it before the 480Z was there: since then it waits for DCD)
+- [x] The index page arrives when TERMINAL starts (DCD up), and again only when TERMINAL is run anew after leaving
+      (2026-12-12: DCD up as TERMINAL started, the index page sent; the line closed for over 10 s and opened again,
+      and the index page came again)
+- [x] Page 6, an online service: its frames show and keys reach it; `*90#` comes back (2026-12-12: Night Owl and
+      Telstar, both logged off with `*90#`; the link read 403003 bytes with no parity errors or overruns. Night Owl
+      reset the first connection; the next worked)
+- [ ] RM Microviewdata's Prestel terminal (`DISPLAY.COM`, option 3 of `VIEWDATA.COM`, from drive A) the same way
+- [ ] A 480Z reset while the Prestel software has the port: the next disc command works
+
 ## Robustness
 
 - [x] 480Z reset in the middle of a transfer: the next command works, with no device reset needed (2026-11-24: RESET

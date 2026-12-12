@@ -347,6 +347,9 @@ gives the PC the card if `usb-storage = yes` (`docs/sd-card.md`).
   PC's or the unit's, never both (`src/core/usb_share.c` decides, `src/pico/menu_host.c` does it); `docs/sd-card.md`,
   "USB storage". The SDK tells the USB controller VBUS is always there, so an unplugged lead looks like a suspend:
   GP24, the board's VBUS sense, tells them apart. The device uses pid.codes' test IDs (`1209:0001`) for now.
+- **USB serial:** `src/pico/usb_serial.c`, a CDC serial port in the same USB device, carrying the IDC's aux port
+  (its SIO channel A) to a program on the PC (`docs/sd-card.md`, "USB serial: the aux port"). The unit has no
+  connector of its own for the aux port.
 - **Images:** each drive presents one track at a time, loaded from the SD card on demand: sectors in rotational
   order, with positions and data. HFE goes through `src/flux` decoding; IMD is parsed and its sectors placed with
   standard IBM gaps; IMG's layout comes from its size, its sectors placed where RM's FORMAT puts them. A whole disc (368 KB of data) doesn't fit twice in 520 KB of RAM.

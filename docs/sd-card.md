@@ -115,6 +115,8 @@ boot-baud = 125000
 display-type = auto
 # usb-storage: yes | no
 usb-storage = no
+# usb-serial: yes | no
+usb-serial = yes
 ```
 
 A `#` starts a comment only at the beginning of a line, because a path may contain one.
@@ -132,6 +134,7 @@ A `#` starts a comment only at the beginning of a line, because a path may conta
 | `display-type` | `auto`, `tft`, `oled-128x64`, `oled-128x32`; an OLED type optionally followed by `-rotate` | `auto` | the display, as FlashFloppy's option (which also has LCDs and more suffixes). `auto`: an OLED if one answers on I2C (at `0x3C` or `0x3D`), taken as 128 x 64, otherwise the TFT; FlashFloppy's `auto` takes an OLED as 128 x 32, so a 128 x 32 panel needs `oled-128x32`. `-rotate` turns an OLED's picture round 180 degrees. If an OLED is asked for and none answers, the TFT is used |
 | `rotary` | `full`, `half`, `quarter`, each optionally followed by `,reverse` | `full` | the knob, as FlashFloppy's option: one step per detent of an encoder with as many detents as pulses (an EC11; `full`), or per half or quarter of a pulse. `,reverse` turns it round, for an encoder that steps the wrong way |
 | `usb-storage` | `yes`, `no` | `no` | ours; FlashFloppy has none. `yes`: a PC on the Pico's USB socket gets the card as a USB drive (below). Off by default, because a PC that powers the unit would otherwise take the card at every start |
+| `usb-serial` | `yes`, `no` | `yes` | ours. `yes`: the Pico's USB socket is also a serial port carrying the unit's aux port, for a program on the PC to play a printer or modem (below). Not in the settings menu, which is full |
 
 ## Settings
 
@@ -167,7 +170,8 @@ says it wasn't saved. When each takes effect:
   first). CP/M learns the drive's type when it logs the disc in, so type ^C afterwards.
 - `fast-baud`, `boot-baud`: at the 480Z's next `00`, which it sends when it resets or boots.
 - `image-on-startup`: at the next start, or when a card goes back in.
-- `show-commands`, `display-off-secs`, `rotary`, `usb-storage`: at once.
+- `show-commands`, `display-off-secs`, `rotary`, `usb-storage`: at once. `usb-serial` (in `RMFE.CFG` only): when the
+  card is next read.
 
 ## USB storage
 
@@ -195,6 +199,41 @@ Eject before unplugging, as with any USB drive: the PC may not have written ever
 A charger or power bank on the USB socket never asks for the card (it doesn't set the device up as a PC does), so
 the unit keeps it. A PC that powers the unit takes it at every start, until ejected; turn `usb-storage` off if the
 unit lives on a PC's USB port.
+
+## USB serial: the aux port
+
+The real disc unit has a second serial port, which the 480Z drives through the unit: the IDC's aux port
+(`docs/protocol.md`, "The aux port"). RM's Prestel software uses it for the modem on a 480Z with a disc unit
+(Telesoftware 3.00's `TERMINAL.BAS`, and RM Microviewdata's Prestel terminal). With `usb-serial = yes` (the
+default), the Pico 2's USB socket is a serial port as well as the card reader, and that port is the aux port: a
+program on the PC plays whatever would be plugged in. It is there while either `usb-serial` or `usb-storage` is
+on; ejecting the card, or turning `usb-storage` off, leaves it. Ejecting on Linux takes the whole USB device off,
+the serial port too, so the unit then leaves the bus and joins it again, and the port is back within a few seconds
+(the card isn't lent again: as after any eject, that needs the lead out and in again). On Linux the port is a
+`/dev/ttyACM` device named "RMFloppyEmulator aux port".
+
+`tools/comms/rmfe_comms.py` (Python 3 with pyserial) plays the device. It is also a package,
+`rmfloppyemulator-comms`, whose command is `rmfe-comms` (`uv tool install ./tools/comms`, or from PyPI once it is
+there; `tools/comms/README.md`):
+
+```
+tools/comms/rmfe_comms.py term                          # your terminal is the device
+tools/comms/rmfe_comms.py print printout.txt            # a printer
+tools/comms/rmfe_comms.py --pace 1200/75 viewdata       # a small Prestel-like service, at Prestel's speeds,
+                                                        # with a directory of viewdata services on the net
+tools/comms/rmfe_comms.py --pace 1200/75 tcp HOST:PORT  # a modem that has dialled a viewdata service on the net
+```
+
+Nothing is sent to the PC while no program has the port open: what the 480Z sends then is lost, as on a line with
+nothing at its other end. The port's DCD is the line's carrier: it rises when the 480Z opens the aux port (the
+Prestel software's routine starting, or the ROM's set-rate command), and falls once the routine has been left for
+10 seconds (the Prestel software leaves it and comes back to save or print a page, which isn't a hang-up).
+`viewdata` answers when DCD rises, with its index page. Its page 6 lists viewdata services on the internet
+(Telstar, CCl4, Night Owl, The Gongpit); keying one's number connects to it, and `*90#` (Prestel's log-off) or
+the service hanging up comes back to the list. From the 480Z, `*7#` connects to an address keyed in, `*8#` adds a
+service to the list and `*9#` removes one; added ones are kept on the PC (`tools/comms/README.md`). The speeds
+the 480Z sets are shown on the unit's console; on USB they make no difference, so `--pace` holds the program to
+them.
 
 ## Writes
 

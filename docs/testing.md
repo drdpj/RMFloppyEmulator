@@ -81,7 +81,8 @@ timeout 900 tests/pico/run_on_target.py build-pico-tests [test_<module> ...] [--
 - **Tests that need `testdata/` can't run on the target.** They call `RMFE_NEEDS_TESTDATA()`
   (`tests/support/testdata.h`) before reading it. On the PC this does nothing, and missing data still fails. On the
   target, Unity reports the test as `IGNORE: needs testdata/: not run on the target`, and the script lists each one
-  by name. There are 10: the `test_real_*` tests in `test_disk`, `test_disk_img`, `test_disk_write` and `test_idc`.
+  by name. There are 12: the `test_real_*` tests in `test_disk`, `test_disk_img`, `test_disk_write`, `test_idc` and
+  `test_idc_aux`.
 - **Tests of `src/pico`** are in `tests/pico/test_<module>.c`, run only there, and are built with the `src/pico` files
   they test. `test_link_uart` checks the 480Z link driver with no wiring. The UART runs in the PL011's internal
   loopback, and the test plays the 480Z's RTS and DTR by driving those input pins. It checks: 8E1; the three baud
@@ -178,6 +179,7 @@ timeout 300 ctest --test-dir build-tests -L mame --output-on-failure
   | `copyfile` | RM's COPYFILE A to B |
   | `dragon_world`, `flowers_of_crystal` | the 4MATION loaders on the repaired images: two sectors 08, found by rotation |
   | `dragon_world_from_scp`, `flowers_of_crystal_rebuilt` | the same, on the images rebuilt from the SCP captures |
+  | `prestel` | RM's Prestel terminal (Telesoftware 3.00) uploads its modem routine (`0A`), runs it (`0B`), opens the aux port and polls it, leaves and runs it again: the routine as we do it, against the real ROM running it. Nothing is sent on the aux port, because MAME's unit doesn't clock its channel A (`docs/protocol.md`). Its link is still busy at the end (`busy-at-end`) |
 
 - **Declared differences from MAME** (`differs` in a scenario) are the only exception to "the discs must
   match", and need the owner's decision and a `docs/protocol.md` entry giving the cause. A `differs` line names
@@ -386,6 +388,9 @@ tests/hil/run_mame_linked.py --restore                              # put the ca
 | Data | Where | Used by |
 |---|---|---|
 | IDC ROMs (`IDC3-1I.ROM`, `IDC5-1J.ROM`) | `testdata/roms/` (copied from `background-docs/`) | levels 2 and 3 |
+| `telesoftware_480z.IMD`: a copy of `VIEWDATA.IMD` with `BASICSV4.COM` copied as `BASICSV.COM` (`cpmdw put`), as its READ.ME says | `testdata/images/` | level 2 (`prestel`) |
+| `480Z_prestel_terminal.IMD`: the CP/M system disc with `BASICSV.COM` and `TERMINAL.BAS` added, which boots and runs the Prestel terminal; master in `background-docs/repaired/` | `testdata/images/` | level 4 |
+| RM's Prestel software, for its IDC routine: `BASICSV4.COM` (Telesoftware 3.00, from `VIEWDATA.IMD`) and `DISPLAY.COM` (Microviewdata 2.0) | `testdata/software/` (extracted from your images with `cpmdw get`) | `test_idc_aux` (level 1) |
 | 480Z disk images | `testdata/images/` (copies of your own) | levels 2–4 |
 | Repaired 4MATION IMDs that boot (`*_both-sector-08.IMD`, made with `tools/imd/add_duplicate_sector.py`); masters in `background-docs/repaired/` | `testdata/images/` | level 2 (MAME boot), level 4 |
 | SCP captures of the 4MATION originals (`480Z_4MATION_*_1985.scp`, read at 360 rpm) | `testdata/images/` (copied from `background-docs/`) | `scp_4mation_*` (level 1, label `realdata`) |

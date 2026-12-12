@@ -21,7 +21,7 @@ Anything without a tag is inference and should be confirmed.
 |---|---|
 | CPU | Z80 @ 4 MHz (8 MHz crystal ÷ 2) [MAME] |
 | ROM | 8 KB at 0000–1FFF: `IDC3-1I.ROM` (IDC 3.1, CRC 39e2cdf0: the double-drive units' ROM, and the one MAME's MQ2 uses) or `IDC5-1J.ROM` (IDC 5.1, CRC d2ac27e2: the single-drive units', owner 2026-11-21) |
-| RAM | 2 KB at E000, mirrored up to FFFF; the firmware addresses it as FExx/FFxx [MAME] |
+| RAM | 2 KB at E000, mirrored up to FFFF; the firmware addresses it as FExx/FFxx [MAME]. Link LK10 takes a 2 KB 6116 or an 8 KB 6264 [IDC sch sheet 3, "LK10 link pins 1 & 2 for 2K, pins 2 & 3 for 8K"]; with 8 KB, E000–FFFF would all be distinct. Which units had which isn't known; we mirror 2 KB |
 | SIO | Z80 SIO, ports E4–E7: E4/E5 = channel A data/control, E6/E7 = channel B data/control. **Channel B is the 480Z link.** [IDC3 0a1f, 0a56] |
 | CTC | Ports E0–E3. Channel 0 is clocked at 2 MHz and generates the channel B baud clock [MAME, IDC3 0116] |
 | FDC | WD1793 at ports 00–03, used for 5.25" SD/DD/QD drives (8" detection exists) [MAME] |
@@ -216,10 +216,10 @@ intercept commands [IDC3 0055, 0a97].
 | `0F` | 0D9D | **Write a physical sector by its ID.** Drive/flags, track, sector ID. The unit sends `n` (blocks), receives `n` × 128 (with parity ack/retry), writes the sector (FDC Write Sector `A0`) [IDC3 02f2], then sends the result | FORMAT, FASTCOPY | IDC3 |
 | `10` | 0D99 | **Write a physical sector by its ID, with verify.** As `0F`, then reads the sector back and compares it byte for byte [IDC3 02c6–02f1]; a mismatch sets bit 1 of the result | not seen | IDC3 |
 | `11` | 0D66 | Version: replies `31` (`'1'`) | not seen | IDC3 |
-| `12` | 0DCF | Aux port: set the baud rate. Parameter: code 0–7 (else `20`). CTC1/CTC2 from the table at 0DF6, SIO A set to 8N2 | not seen | IDC3 |
-| `13` | 0E06 | Aux port: transmit stream. The 480Z sends `10 xx` to output `xx` on channel A, and `16` to finish (reply `00`) | not seen | IDC3 |
-| `14` | 0E42 | Aux port: receive status. Replies `00`, or `FF` if a character is waiting | not seen | IDC3 |
-| `15` | 0E5F | Aux port: wait for a received character and pass it to the 480Z | not seen | IDC3 |
+| `12` | 0DCF | Aux port: set the baud rate. Parameter: code 0–7 (else `20` and nothing set [IDC3 0edd]); otherwise `00` [0ea4]. CTC1/CTC2 from the table at 0DF6, both the same: 110, 300, 600, 1200, 2400, 4800, 9600, 75 baud. SIO A set to 8N2 (WR4 `4C`, WR3 `E1`, WR5 `EA` [IDC3 012d]) | not seen | IDC3 |
+| `13` | 0E06 | Aux port: transmit stream. Every byte the 480Z sends goes out on channel A, except that `10 xx` sends `xx` as it is (so `10` and `16` can be sent) and `16` finishes (reply `00`). While it waits for the 480Z, a character arriving on channel A makes it drop channel A's DTR, to hold the sender off [IDC3 0e0e, 0e6f] | not seen | IDC3 |
+| `14` | 0E42 | Aux port: receive status. Replies `00`, or `FF` if a character is waiting; with none, raises channel A's DTR [IDC3 0e51] | not seen | IDC3 |
+| `15` | 0E5F | Aux port: wait for a received character (DTR raised while it waits, dropped when one comes) and pass it to the 480Z. Only an NMI ends the wait | not seen | IDC3 |
 | `16` | 0A7C | No-op; back to idle | not seen | IDC3 |
 | `17` | 0E37 | Aux port: transmitter status. Replies `00`, or `FF` if ready | not seen | IDC3 |
 
@@ -253,8 +253,10 @@ in by its callers (no `ld a,04` exists in it, yet CP/M sends `04`). Other softwa
 run Z80 code inside the unit, which a C reimplementation can't do. **We need to find out whether anything uses
 them.**
 
-**The aux port:** commands `12`–`15` and `17` make SIO channel A a second serial port, presumably for a printer. In
-our device it could map to a UART or to USB.
+**The aux port:** commands `12`–`15` and `17` make SIO channel A a second serial port, presumably for a printer.
+Channel A isn't set up at reset: only `12` (or the Prestel routine) does it. Our device carries it over USB, as a
+CDC serial port beside the card's mass storage (`src/core/idc_aux.c`, `src/pico/usb_serial.c`; `docs/sd-card.md`,
+"USB serial"). Its DTR flow control isn't reproduced: USB has its own, and nothing is lost.
 
 **The unit's cache:** the unit keeps 512-byte physical sectors (four records each) in a write-back cache
 [IDC3 108f–10b9]. CP/M flushes it with `08` after writes. A delay between a write's reply and the physical write is
@@ -262,9 +264,8 @@ invisible to the 480Z, apart from the result of `08`.
 
 ### Implementation status (2026-11-21)
 
-`src/core/idc.c` and `src/core/idc_disk.c` implement every command except `09` (not decoded, never seen) and the
-aux-port commands `12`–`15` and `17` (the extra serial port; to be mapped to a UART or USB later). `0B` is reported,
-not run. Choices made where the ROM leaves the device free, or where the image stands in for hardware:
+`src/core/idc.c`, `src/core/idc_disk.c` and `src/core/idc_aux.c` implement every command except `09` (not decoded,
+never seen). `0B` runs the Prestel routine, recognised by its fingerprint, and reports anything else, unrun. Choices made where the ROM leaves the device free, or where the image stands in for hardware:
 
 - **Drive type is a setting** (`idc_set_drive_type`), standing in for what the IDC finds out about its drives:
   40-track, 80-track, or (the default) following the image, where more than 42 cylinders makes an 80-track drive.
@@ -505,6 +506,47 @@ do), and the 480Z gets `40` as the result so it doesn't hang. If real software t
 the saved code shows what it does. Then either reimplement that routine in C (recognised by a checksum) or add a Z80
 core with the ROM from the SD card and a WD1793 model on `src/core/disk`.
 
+**Something does use them (2026-12-11): the Prestel software.** CET/RM's Telesoftware package (version 3.00:
+`BASICSV4.COM`, the BASIC that `TERMINAL.BAS` runs under) and RM Microviewdata Release 2.0 (`DISPLAY.COM`) both
+drive the modem through the **IDC's SIO channel A** when the 480Z has a disc unit. Both carry the same 510-byte Z80
+routine for the unit [BASICSV4 4e00; DISPLAY 4881]:
+
+- **Upload:** `0A` to E200, length 01FE, then the data and check (correct: the sum is 0 mod 65536)
+  [BASICSV4 4b68–4b96].
+- **Run:** `0B` E200. The routine doesn't use the FE80 hook. It takes over the link with its own command loop, and the
+  ROM's commands are unavailable until it ends. The 480Z runs it around each of BASIC's comms calls and ends it before
+  anything else, so disc access in between is normal [BASICSV4 469b, 46d7, 3bc6–3dda].
+- **Its commands:** each command byte is acknowledged with `00` (as in the ROM), except where noted.
+
+  | Cmd | Meaning |
+  |---|---|
+  | `17` *t r x* | Must come first. *t* is the interface type (8 = IDC), *r* and *x* the receive and transmit rate codes; then `00`. Sets up channel A, 7E1 (WR4 `47`, WR3 `41`, WR5 `AA`), from the port table ROM service 8 returns (CTC E0, SIO E4) |
+  | `18` | Then a status byte, the SIO's RR0 and RR1 rearranged to 8251 order: bit 0 Tx ready, bit 1 Rx ready, bit 2 Tx empty |
+  | `19` | Then the received character |
+  | `1A` *c* | Transmits *c* (waits for the transmitter). No reply after *c* |
+  | `1B` | Ends: ROM service 9, back to the idle loop with the stack reset |
+  | `1C` | Ends: returns `00`, which the ROM sends as `0B`'s result |
+  | other | Returns `40`, sent as `0B`'s result |
+
+- **Rates:** separate CTC channels for receive (E1) and transmit (E2), so the split **1200/75** that Prestel uses is
+  real. The codes are 0–8 = 110, 300, 600, 1200, 2400, 4800, 9600, 75, 150 baud. The defaults, receive 3 (1200) and
+  transmit 7 (75), are fixed bytes in the program [BASICSV4 3b05–3b06].
+- **The ROM's services** it calls (`RST 30h` then a number) [IDC3 01b6, table at 01e0]: 1 sends `A` on the link, 2
+  receives into `A`, 8 returns IX → the aux port table (E0, E4) [IDC3 01f8], 9 goes back to the idle loop [IDC3 0077].
+
+Which port the software picks is decided at start-up, unless the type byte [BASICSV4 3b07] is patched: on a 480Z, type 8
+(the IDC's channel A, as above) when the ROS shows a disc unit, otherwise type 9: the 480Z's own SIO channel B (the
+SIO/4 socket, which the disc unit would otherwise use) driven directly. Types 4, 6, 7 and 10 are other ports in the same table, apparently for the 380Z (the code is shared with `BASICSV3.COM`).
+Neither package uses the 480Z's other serial socket (SIO/2, a bit-banged port for a printer). With our device as
+things stand, the reply to `17` is `0B`'s result `40`, and the program stops with "Sorry - fatal error using IDC."
+and warm-boots. **Checked against the real ROM in MAME** (2026-12-11, `tests/mame/scenarios/prestel.scn`): the upload,
+`0B E200 → 00`, `17 08 03 07 → 00 00`, `18 → 00 05` with nothing on channel A, and `1B → 00`, byte for byte. MAME's
+unit wires only CTC channel 0 to its SIO (channel B's clock), so channel A never sends there: a `1A` waits for ever
+for the character to go. A real IDC clocks channel A from CTC channels 1 and 2. **Supported (2026-12-11):** `0B` E200 with this routine in RAM (recognised by an FNV-1a fingerprint
+of its 01FE bytes, `src/core/idc_aux.c`) runs the table above in C, with channel A on USB. Its `19` doesn't wait:
+with nothing received it gives the last character again, as reading the SIO's data register would. A 7-bit
+character is sent as 7 bits, and read with its eighth bit clear.
+
 The Pico UART needs: 8E1, live switching between 9600 and 125000 baud, DTR gating done in software (a GPIO, not
 hardware flow control), and an edge interrupt on DCD (the 480Z's RTS) in place of the NMI.
 
@@ -534,8 +576,13 @@ Whether the 480Z ever sends with RTS down is an open question.
       decoded.
 - [x] Trace the utilities (`FORMAT`, `VERIFY`, `FASTCOPY`, `COPYFILE`, `SYSGEN`): done, 2026-11-21 ("Commands seen
       so far"). `03` is used (SYSGEN, FASTCOPY); `07`, `09` and `10` are not.
-- [ ] **Does anything use `0A`/`0B` (code executed inside the unit)?** Not CP/M, the 4MATION loaders, or any of RM's
-      utilities above. Still to check: other software, other protected titles.
+- [x] **Does anything use `0A`/`0B` (code executed inside the unit)?** Not CP/M, the 4MATION loaders, or any of RM's
+      utilities above. **Yes, the Prestel software** (2026-12-11): the Telesoftware 3.00 BASIC and Microviewdata 2.0
+      load a modem driver for channel A ("Implementation decision"). Still to check: other protected titles.
+- [x] **Support the Prestel software's channel-A routine** (the command table under "Implementation decision"):
+      2026-12-11, over USB. Not yet tried on a real 480Z.
+- [ ] **What the IDC's SIO gives as a 7-bit character's eighth bit** (channel A at 7E1, for the Prestel routine).
+      We clear it. If it carries the parity bit, Prestel software that doesn't mask it would see it.
 - [x] **How the IDC finds each drive's type** (40 or 80 tracks): **by stepping the head**, each time a disc is
       logged in. It steps in 45 times, then out 44; if the drive's track-0 sensor isn't on at the end (WD1793
       status bit 2), the drive has more than 44 tracks, and it is marked 80-track: IY+1 bit 4, IY+5 = 50h
