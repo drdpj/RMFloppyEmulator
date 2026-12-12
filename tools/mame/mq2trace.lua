@@ -21,7 +21,8 @@
 -- Environment:
 --   MQ2_KEYS  key sequence, "time:key name;time:key name", e.g. "2.0:b B;2.5:Carriage Return"
 --             (key names are ioport field names; set MQ2_LISTKEYS=1 to print them).
---             "Shift+key name" holds Shift with the key, e.g. "3.0:Shift+- =" types '='.
+--             "Shift+key name" holds Shift with the key, e.g. "3.0:Shift+- =" types '=', and
+--             "Control+key name" holds Control, e.g. "3.0:Control+c C" types ^C.
 --   MQ2_SNAP  comma-separated emulated times at which to save a screen snapshot
 --
 -- Output lines: "<emulated seconds> <EVENT> <hex>". EVENT is one of:
@@ -87,7 +88,7 @@ local snaps = {}
 for t in string.gmatch(os.getenv("MQ2_SNAP") or "", "[%d%.]+") do snaps[#snaps + 1] = tonumber(t) end
 
 -- A shifted key: Shift goes down first and the key SHIFT_LEAD seconds later, so the 480Z's keyboard scan
--- sees Shift held when the key arrives; both are released together.
+-- sees Shift held when the key arrives; both are released together. Control the same.
 local SHIFT_LEAD = 0.05
 local ki, si, held, release_at, pending, press_at = 1, 1, nil, 0, nil, 0
 mq2_frame = emu.add_machine_frame_notifier(function()
@@ -101,14 +102,15 @@ mq2_frame = emu.add_machine_frame_notifier(function()
   end
   local k = keys[ki]
   if not held and k and t > k[1] then
-    local name, shift = k[2], false
-    if name:sub(1, 6) == "Shift+" then name, shift = name:sub(7), true end
+    local name, shift = k[2], nil
+    if name:sub(1, 6) == "Shift+" then name, shift = name:sub(7), "Shift" end
+    if name:sub(1, 8) == "Control+" then name, shift = name:sub(9), "Control" end
     local f = fields[name]
-    if f and (not shift or fields["Shift"]) then
+    if f and (not shift or fields[shift]) then
       print(string.format("%10.6f KEY %s", t, k[2]))
       if shift then
-        fields["Shift"]:set_value(1)
-        held, pending, press_at = { fields["Shift"] }, f, t + SHIFT_LEAD
+        fields[shift]:set_value(1)
+        held, pending, press_at = { fields[shift] }, f, t + SHIFT_LEAD
         release_at = press_at + 0.1
       else
         f:set_value(1); held = { f }; release_at = t + 0.1

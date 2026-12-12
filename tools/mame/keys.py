@@ -17,7 +17,8 @@
 """Turn text into an MQ2_KEYS sequence for mq2trace.lua.
 
 usage: keys.py START_SECONDS 'TEXT' ['TEXT' ...]
-Each TEXT is typed starting at START (later texts follow on); '\\r' or a newline is Return.
+Each TEXT is typed starting at START (later texts follow on); '\\r' or a newline is Return, and '\\cX' is
+Control with the letter X (\\cC is ^C).
 Example: MQ2_KEYS="$(tools/mame/keys.py 12 'SAVE 2 T.COM\\r' 'DIR\\r')"
 
 Letters are typed unshifted (CP/M upper-cases commands anyway); the shifted symbols below are typed
@@ -42,6 +43,10 @@ SHIFTED = {"=": "- =", "*": ": *", "+": "; +", ">": ". >", "<": ", <", "?": "/ ?
 
 
 def key_name(ch):
+    if ch in NAMED:
+        return NAMED[ch]
+    if "\x01" <= ch <= "\x1a":
+        return "Control+" + key_name(chr(ord(ch) + 0x40))
     if ch.isalpha():
         return f"{ch.lower()} {ch.upper()}"
     if ch in DIGITS:
@@ -53,13 +58,29 @@ def key_name(ch):
     raise SystemExit(f"keys.py: no key for {ch!r}")
 
 
+def unescape(text):
+    """A scenario's or the command line's text: \\r is Return, \\cX is Control+X."""
+    out, i = [], 0
+    while i < len(text):
+        if text.startswith("\\r", i):
+            out.append("\r")
+            i += 2
+        elif text.startswith("\\c", i) and i + 2 < len(text) and text[i + 2].isalpha():
+            out.append(chr(ord(text[i + 2].upper()) - 0x40))
+            i += 3
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     t = float(sys.argv[1])
     out = []
     for text in sys.argv[2:]:
-        for ch in text.replace("\\r", "\r"):
+        for ch in unescape(text):
             out.append(f"{t:.2f}:{key_name(ch)}")
             t += STEP
         t += 2.0  # let the command run before the next text

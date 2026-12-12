@@ -32,6 +32,11 @@ material: image names, timings and keystrokes only.
     seconds 30                                                 emulated time to run
     type 2.0 B                                                 text typed from that time; \\r is Return
     type 12 DIR\\r
+    type 40 \\cC                                                Control with a letter: ^C
+    busy-at-end why...                                         the link may still be busy at the end (a program
+                                                               that polls the unit until it is stopped): the
+                                                               trace is cut there, and the replay compares
+                                                               what it has
     snap 20 30                                                 screen snapshots at those times, kept by
                                                                make_traces.py (for writing scenarios)
 
@@ -62,6 +67,7 @@ class Scenario:
         self.snaps = []  # seconds
         self.drops = []  # (drive, cylinder, side, sector ID)
         self.differs = []  # (drive, cylinder, side, first ID, last ID, reason)
+        self.busy_at_end = None  # the reason, if the link may be busy at the end
         for n, line in enumerate(self.path.read_text().splitlines(), 1):
             line = line.strip()
             if not line or line.startswith("#"):
@@ -87,13 +93,17 @@ class Scenario:
                         raise ValueError("differs: drive must be A or B")
                     self.differs.append((letter, int(cyl), int(side), int(first, 16), int(last or first, 16),
                                          reason))
+                elif word == "busy-at-end":
+                    if not rest.strip():
+                        raise ValueError("busy-at-end needs a reason")
+                    self.busy_at_end = rest.strip()
                 elif word == "snap":
                     self.snaps += [float(x) for x in rest.split()]
                 elif word == "seconds":
                     self.seconds = float(rest)
                 elif word == "type":
                     t, text = rest.split(" ", 1)
-                    self.typing.append((float(t), text.replace("\\r", "\r")))
+                    self.typing.append((float(t), _load("keys", REPO / "tools" / "mame" / "keys.py").unescape(text)))
                 else:
                     raise ValueError(f"unknown keyword {word!r}")
             except ValueError as e:

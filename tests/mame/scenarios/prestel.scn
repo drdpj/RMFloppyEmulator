@@ -1,0 +1,15 @@
+# RM's Prestel software (Telesoftware 3.00) on a 480Z with a disc unit: TERMINAL.BAS under BASICSV.COM uploads its
+# modem routine into the unit (0A, 01FE bytes at E200), runs it (0B E200), opens the aux port (17 08 03 07) and
+# polls it (18) until a key ends the call (1B), then runs it again. MAME's unit gives its SIO channel A no clock,
+# so nothing is sent on it here (a 1A would wait for ever in MAME); with nothing plugged in, 18 answers 05.
+# Drive B: VIEWDATA.IMD with BASICSV4.COM copied as BASICSV.COM, as its READ.ME says (docs/testing.md section 5).
+drive A 480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd
+drive B telesoftware_480z.IMD
+seconds 50
+busy-at-end TERMINAL polls the aux port (18) until it is stopped; ^C leaves the routine (1B) and runs it again
+type 2.0 B
+type 12 B:\r
+type 14 BASICSV\r
+type 24 LOAD "TERMINAL"\r
+type 30 RUN\r
+type 40 \cC

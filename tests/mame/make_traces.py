@@ -76,7 +76,7 @@ def run(s, mame, roms, testdata, explore=None):
         last = last_link_time(trace)
         if last is None and not explore:
             raise SystemExit(f"{s.name}: no link traffic in the trace")
-        if not explore and last > s.seconds - QUIET_SECONDS:
+        if not explore and not s.busy_at_end and last > s.seconds - QUIET_SECONDS:
             raise SystemExit(f"{s.name}: the link was still busy at {last:.3f} s of {s.seconds:g} s: "
                              "make the scenario longer")
         header = f"# MAME reference trace for tests/mame/scenarios/{s.path.name} (make_traces.py)\n"
