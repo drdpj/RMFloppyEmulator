@@ -66,6 +66,17 @@ typedef struct {
 } sample_t;
 static volatile sample_t ring[64];
 static volatile uint32_t ring_head, ring_tail, ring_dropped;
+static volatile uint32_t ring_peak; /* the most samples ever waiting: written by enc_irq(), read by report() */
+static uint32_t pass_max_us;        /* the loop's longest pass, which the ring must outlast: core 1's alone */
+static uint32_t knob_moves, knob_cw, knob_ccw, knob_rests_without_step; /* what the knob did: core 1's alone */
+/* The knob's last contact changes, to see what it really does (G on the console): core 1's alone. */
+#define KNOB_TRACE 128u
+static struct {
+    uint32_t us;
+    uint8_t ab;    /* the contacts after the change: bit 1 A, bit 0 B, 1 = open */
+    uint8_t steps; /* what the change gave: 0 none, 1 clockwise, 2 counter-clockwise */
+} knob_trace[KNOB_TRACE];
+static uint32_t knob_trace_n;
 
 static const config_t *settings;
 static ui_t ui;
@@ -114,6 +125,7 @@ static void enc_irq(void) {
         ring_dropped++;
         return;
     }
+    if (h - ring_tail + 1u > ring_peak) ring_peak = h - ring_tail + 1u;
     ring[h % (sizeof ring / sizeof ring[0])].pins = gpio_get_all();
     ring[h % (sizeof ring / sizeof ring[0])].ms = now_ms();
     __compiler_memory_barrier();
@@ -138,9 +150,28 @@ static void feed(uint32_t pins, uint32_t ms) {
     unsigned ab = ((pins >> PIN_ENC_A) & 1u) << 1 | ((pins >> PIN_ENC_B) & 1u);
     bool pressed = !((pins >> PIN_ENC_SW) & 1u);
     rotary_event_t ev[ROTARY_MAX_EVENTS];
+    unsigned was = knob.ab;
     unsigned n = rotary_update(&knob, ab, pressed, ms, ev);
-    for (unsigned i = 0; i < n; i++)
+    uint8_t stepped = 0; /* as knob_trace's steps */
+    for (unsigned i = 0; i < n; i++) {
+        if (ev[i] == ROTARY_CW) {
+            knob_cw++;
+            stepped = 1u;
+        }
+        if (ev[i] == ROTARY_CCW) {
+            knob_ccw++;
+            stepped = 2u;
+        }
         ui_event(&ui, ev[i], ms);
+    }
+    if (ab != was) {
+        knob_trace[knob_trace_n % KNOB_TRACE].us = time_us_32();
+        knob_trace[knob_trace_n % KNOB_TRACE].ab = (uint8_t)ab;
+        knob_trace[knob_trace_n % KNOB_TRACE].steps = stepped;
+        knob_trace_n++;
+        knob_moves++;
+        if (ab == ROTARY_AB_REST && stepped == 0u) knob_rests_without_step++;
+    }
 }
 
 static void report(void) {
@@ -154,7 +185,43 @@ static void report(void) {
     } else {
         printf("tft_khz=%lu ", (unsigned long)(tft_hz / 1000u));
     }
-    printf("knob_missed=%lu knob_dropped=%lu\n", (unsigned long)knob.missed, (unsigned long)ring_dropped);
+    printf("knob_missed=%lu knob_dropped=%lu knob_peak=%lu/%u core1_pass_max_us=%lu\n", (unsigned long)knob.missed,
+           (unsigned long)ring_dropped, (unsigned long)ring_peak, (unsigned)(sizeof ring / sizeof ring[0]),
+           (unsigned long)pass_max_us);
+    printf("KNOB: moves=%lu cw=%lu ccw=%lu rests_without_step=%lu\n", (unsigned long)knob_moves, (unsigned long)knob_cw,
+           (unsigned long)knob_ccw, (unsigned long)knob_rests_without_step);
+}
+
+/* The knob's pins as the chip has them: level, function, pad (input enable, pull-up, pull-down, output disable)
+ * and core 1's interrupt enables, to see whether a contact really changes (g on the console). */
+static void report_knob_pins(void) {
+    static const unsigned pins[] = {PIN_ENC_A, PIN_ENC_B, PIN_ENC_SW};
+    uint32_t all = gpio_get_all();
+    printf("PINS:");
+    for (unsigned i = 0; i < sizeof pins / sizeof pins[0]; i++) {
+        unsigned p = pins[i];
+        uint32_t pad = pads_bank0_hw->io[p];
+        uint32_t inte = io_bank0_hw->proc1_irq_ctrl.inte[p / 8u] >> (4u * (p % 8u)) & 0xFu;
+        printf(" GP%u=%lu fn=%u ie=%u pu=%u pd=%u od=%u inte=%lx", p, (unsigned long)(all >> p & 1u),
+               (unsigned)gpio_get_function(p), (unsigned)!!(pad & PADS_BANK0_GPIO0_IE_BITS),
+               (unsigned)!!(pad & PADS_BANK0_GPIO0_PUE_BITS), (unsigned)!!(pad & PADS_BANK0_GPIO0_PDE_BITS),
+               (unsigned)!!(pad & PADS_BANK0_GPIO0_OD_BITS), (unsigned long)inte);
+    }
+    printf(" ab=%u\n", knob.ab);
+}
+
+static void report_knob_trace(void) {
+    static const char *const ab_names[] = {"00", "01", "10", "11"};
+    static const char *const step_names[] = {"", " CW", " CCW"};
+    uint32_t first = knob_trace_n > KNOB_TRACE ? knob_trace_n - KNOB_TRACE : 0u;
+    uint32_t prev = 0;
+    for (uint32_t i = first; i < knob_trace_n; i++) {
+        unsigned k = i % KNOB_TRACE;
+        printf("KT %lu %s +%lu us%s\n", (unsigned long)i, ab_names[knob_trace[k].ab & 3u],
+               (unsigned long)(i == first ? 0u : knob_trace[k].us - prev), step_names[knob_trace[k].steps % 3u]);
+        prev = knob_trace[k].us;
+    }
+    report_knob_pins();
 }
 
 static void console_key(uint32_t ms) {
@@ -177,6 +244,12 @@ static void console_key(uint32_t ms) {
             break;
         case 's':
             report();
+            break;
+        case 'g':
+            report_knob_pins();
+            break;
+        case 'G':
+            report_knob_trace();
             break;
         case 'k': /* the link's last exchanges */
             link_uart_print_log();
@@ -362,7 +435,11 @@ static void core1_main(void) {
     if (!on_oled) tft_backlight(100);
     lit = true;
     uint32_t last_tick = ms;
+    uint32_t pass_start = time_us_32();
     for (;;) {
+        uint32_t t = time_us_32();
+        if (t - pass_start > pass_max_us) pass_max_us = t - pass_start;
+        pass_start = t;
         while (ring_tail != ring_head) {
             __compiler_memory_barrier();
             sample_t s = ring[ring_tail % (sizeof ring / sizeof ring[0])];

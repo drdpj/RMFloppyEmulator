@@ -33,7 +33,10 @@ On a unit wired from modules, the same signals are the Pico 2's SWD pins and GP0
 
 The console is 115200 8N1 on the probe's USB serial port. It reports what the unit is doing with the card, the
 images and the link. A few keys work it: `k` prints the link's last exchanges, `t` its last 512 bytes with their
-times, `s` the unit's statistics, and `+`, `-`, `p` and `l` turn the knob, press it and long-press it.
+times, `s` the unit's statistics, and `+`, `-`, `p` and `l` turn the knob, press it and long-press it. For a
+knob that misbehaves, `s` also counts its contact changes and steps, `g` shows its pins, and `G` lists its last 128
+contact changes with their timings: a good detent goes `11 10 00 01 11` (or the reverse), and one contact changing
+alone means the other isn't making contact.
 
 ### Flashing through the probe
 
