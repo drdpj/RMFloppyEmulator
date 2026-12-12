@@ -1,5 +1,6 @@
 # Publishes tools/comms (rmfloppyemulator-comms) to PyPI when a tag comms-vX.Y.Z is pushed, by PyPI's trusted
 # publishing: PyPI trusts this workflow, so no token is kept anywhere. The tag must match pyproject.toml's version.
+# PyPA's action also signs and uploads attestations (PEP 740), which PyPI shows as each file's provenance.
 name: Publish rmfloppyemulator-comms
 
 on:
@@ -20,4 +21,4 @@ jobs:
           version=$(grep -m1 '^version = ' tools/comms/pyproject.toml | cut -d'"' -f2)
           test "comms-v$version" = "$GITHUB_REF_NAME"
       - run: uv build tools/comms --out-dir dist
-      - run: uv publish dist/*
+      - uses: pypa/gh-action-pypi-publish@release/v1
