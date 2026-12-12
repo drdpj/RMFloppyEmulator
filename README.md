@@ -8,6 +8,8 @@ A replacement for the MD1 disc unit of the Research Machines **LINK 480Z**, buil
 It plugs into the 480Z's serial port as the MD1 did and serves its two drives from disc images on an SD card, so
 the 480Z boots CP/M and runs its software as it always did.
 
+<p align="center"><img src="docs/images/unit.jpg" width="600" alt="The unit in its 3D-printed case: a colour display showing the images in drives A and B, a knob, and an SD card in the front"></p>
+
 ## What it does
 
 - **Two drives from an SD card:** IMD, HFE and raw IMG images; single, double and quad density, one- or
