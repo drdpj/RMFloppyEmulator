@@ -53,6 +53,7 @@ USB_NAME = "RMFloppyEmulator aux port"
 BITS_PER_CHAR = 10  # start, 7 data, parity, stop (Prestel); 8N2 has 11, near enough
 
 # Prestel's control codes (BT's Prestel terminal specification): what the viewdata mode sends.
+BLOCKED_RETRY = 0.05  # seconds before trying again when the port can take no more
 CARRIER_POLL = 0.25  # seconds between looks at DCD, which the firmware raises while the 480Z has the line open
 
 # Viewdata (Prestel) control codes: the screen is 40 x 24, and a colour or other change takes a cell of its own.
@@ -61,7 +62,7 @@ COLOURS = ("red", "green", "yellow", "blue", "magenta", "cyan", "white")
 COLS, ROWS = 40, 24
 LOG_OFF = b"*90#"  # Prestel's log-off: back from an online service to the directory
 
-# Viewdata services on the internet, all answering on 2026-12-11. Addresses change: the community's lists (the
+# Viewdata services on the internet, all answering on 2026-12-11 (Shades on 2026-12-12). Addresses change: the community's lists (the
 # Telstar pages at glasstty.com, telnetbbsguide.com) have the latest. Services added from the 480Z (page *8#) are
 # kept in the services file (Directory).
 SERVICES = (
@@ -69,6 +70,7 @@ SERVICES = (
     ("CCl4", "fish.ccl4.org", 23, "\"Solvent Abuse\""),
     ("Night Owl", "nightowlbbs.ddns.net", 6400, "BBC Master BBS"),
     ("The Gongpit", "bbs.gongpit.com", 2323, "Micronet-style"),
+    ("Shades", "games.world.co.uk", 23, "Micronet's MUD"),  # answering 2026-12-12; shades.thestrongs.org
 )
 MAX_SERVICES = 9  # keyed 1-9 on the directory page
 TELNET_PORT = 23
@@ -179,6 +181,11 @@ class Pacer:
 
     def wait(self, now):
         return max(0.0, self.next - now) if self.queue else None
+
+    def put_back(self, data, now):
+        """Takes back what couldn't be sent, to try again a little later."""
+        self.queue[:0] = data
+        self.next = now + BLOCKED_RETRY
 
 
 class Telnet:
@@ -328,7 +335,7 @@ class Viewdata:
         return rows, self.footer(" Key a number, or *page#")
 
     def about(self):
-        text = ("These frames come from rmfe_comms.py on",
+        text = ("These frames come from rmfe-comms on",
                 "the PC. They reach the 480Z through",
                 "the unit's USB serial port, which is",
                 "the disc unit's aux port: SIO channel",
@@ -725,6 +732,19 @@ def main():
                 to_480z.next = now + 0.5  # as a host answering
                 to_480z.add(view.start())
 
+    def send_to_unit(data, now):
+        """Writes without blocking: when nothing on the unit reads the port (the 480Z reset in the middle of a
+        call, say), a blocking write would stop everything, the carrier's watch with it. What doesn't fit waits."""
+        try:
+            n = os.write(port.fd, data)
+        except BlockingIOError:
+            n = 0
+        except OSError as e:
+            raise serial.SerialException(str(e)) from e
+        note("<", data[:n])
+        if n < len(data):
+            to_480z.put_back(data[n:], now)
+
     def reopen():
         """The port has gone (the unit unplugged or reset, or rejoining the bus after an eject): wait for it."""
         nonlocal port, carrier
@@ -760,8 +780,7 @@ def main():
                     next_look = now + CARRIER_POLL
                 out = to_480z.due(now)
                 if out:
-                    note("<", out)
-                    port.write(out)
+                    send_to_unit(out, now)
                 sent = from_480z.due(now)
                 if sent:
                     from_unit(sent)

@@ -108,6 +108,12 @@ add_test(NAME flux_cxx_check COMMAND flux_cxx_check)
 add_test(NAME flux_self_contained
          COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_LIST_DIR}/check_flux_self_contained.py ${RMFE_ROOT}/src/flux)
 
+# tools/comms (rmfe-comms): its frames fit the screen, its services file, and it keeps working when nothing reads the
+# port. Needs pyserial.
+add_test(NAME comms_check
+         COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_LIST_DIR}/check_comms.py ${RMFE_ROOT}/tools/comms/rmfe_comms.py)
+set_tests_properties(comms_check PROPERTIES TIMEOUT 120)
+
 # Real-data checks: src/flux's decode of each HFE must match the IMD of the same disc, read by an
 # independent Python parser. They need testdata/ (docs/testing.md section 5) and fail without it.
 foreach(disc 480Z_4MATION_Dragon_World_1985 480Z_4MATION_Flowers_of_Crystal_1985)
