@@ -7,9 +7,10 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
 
 - [x] Firmware git hash and IDC ROM revision (IDC3 or IDC5) recorded (2026-11-24: 998e1f2, IDC3.1; in the results)
 - [x] 480Z ROS version (sign-on message) recorded (2026-11-24: "RML 80 Character LINK 480Z V 1.2D")
-- [ ] Device connected to the SIO/4 port with the production cable; the real MD1 disconnected (2026-11-24: not
-      yet. The runs so far used a breadboard, two MAX3232 modules on 3V3, and RM's own MD1 lead, with the MD1
-      disconnected. Tick this with the production board and cable)
+- [x] Device connected to the SIO/4 port with the production cable; the real MD1 disconnected (2026-12-12: the
+      production board, [RMFloppyEmulator-Hardware](https://github.com/drdpj/RMFloppyEmulator-Hardware), on the MD1
+      cable. Until 2026-11-24 the runs used a breadboard, two MAX3232 modules on 3V3, and RM's own MD1 lead, with the
+      MD1 disconnected)
 - [x] SD card set up as `docs/sd-card.md` says: its `RMFE.CFG`, the images in A and B, and the IDC ROM recorded
       (2026-11-24: exFAT. `RMFE.CFG` holds the defaults but `show-commands = yes`, so `fast-baud` 125000 and
       `boot-baud` 62500. `IDC.ROM` is IDC 3.1I. Drive A: RM's CP/M 2.2F system disc. Drive B: the image each test
@@ -79,9 +80,10 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
       and `RMFE.CFG` says `usb-storage = no` (2026-11-26, on the bench: the drive went from the PC, the unit
       re-read the card and put both images back)
 - [x] A USB charger on the socket: the unit keeps the card (2026-11-26)
-- [ ] The display goes dark a minute after the 480Z, the PC and the knob last did anything (TFT backlight off; an
+- [x] The display goes dark a minute after the 480Z, the PC and the knob last did anything (TFT backlight off; an
       OLED's panel off), and lights again for a disc access, a PC's access or the knob; the turn that lights it
-      changes nothing. `display-off-secs = 255` keeps it lit
+      changes nothing. `display-off-secs = 255` keeps it lit (2026-12-12, the TFT on the production board, as
+      required; from the console, the first key after it went dark only lit it, "UI: display lit")
 
 ## The aux port (USB serial)
 
@@ -89,11 +91,15 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
       with `usb-storage` on or off; ejecting the card leaves it (2026-12-11, on the bench: the port came up with
       `usb-storage` off; with it on, the card mounted, then `udisksctl power-off`, Linux's eject: the port was back
       in 2 s and the card wasn't lent again)
-- [ ] Telesoftware 3.00's `TERMINAL.BAS` (under `BASICSV.COM`, renamed from `BASICSV4.COM`) against
+- [x] Telesoftware 3.00's `TERMINAL.BAS` (under `BASICSV.COM`, renamed from `BASICSV4.COM`) against
       `tools/comms/rmfe_comms.py --pace 1200/75 viewdata`: the frames show, keys reach the PC, and the console shows
       "aux port: receive 1200 baud, send 75 baud, 7E1". Disc access between frames (saving a frame) still works
       (2026-12-11, first try: frames and keys both ways, ^C leaves TERMINAL; the index page didn't come at the start,
-      as the service sent it before the 480Z was there: since then it waits for DCD)
+      as the service sent it before the 480Z was there: since then it waits for DCD. 2026-12-12, firmware 1.1.2,
+      rmfe-comms (0.2.0's code, run from the repo): the console showed "aux port: receive 1200 baud, send 75 baud, 7E1"
+      as TERMINAL started; Ctrl+S saved `99.A` on drive A, the line open throughout, as the save took less than the
+      10 s carrier hold; `DIR 99.*` listed it. Microviewdata's jotter also saved a frame, `JOTTER00.FRM`, read
+      back on a PC. On a disc with too little room TERMINAL says ">> NO SPACE ON DISC", as it should)
 - [x] The index page arrives when TERMINAL starts (DCD up), and again only when TERMINAL is run anew after leaving
       (2026-12-12: DCD up as TERMINAL started, the index page sent; the line closed for over 10 s and opened again,
       and the index page came again)
@@ -108,6 +114,11 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
       unit dropped DCD as it should, but rmfe-comms 0.1.0 had blocked writing to the port, which nothing read any
       more, and never saw it: 0.1.1 writes without blocking, and the unit now discards what the PC sends while the
       line is down)
+
+- [x] With the Prestel software holding the port, the knob opens a drive's list at once and changes its image, and
+      the call carries on (2026-12-12, the fix for 1.1.3: during a TERMINAL call, drive A's list came within the
+      second, A went to another image and back, and the line stayed open. In 1.1.2 the list waited until TERMINAL
+      was left)
 
 ## Robustness
 
@@ -129,3 +140,4 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
 | 2026-11-23 | 998e1f2 (defaults: `boot-baud` 62500, `fast-baud` 125000) | IDC3.1 | 1.2 | owner | The ROS's boot block at 62500 and everything after it at 125000: `B` boots CP/M 2.2F to `A>`, and `DIR` and `TYPE` run at 125000 (with a test build of the same rule). Modules on 3V3: `PIP B:=A:*.*[V]` to a blank image, no errors; swapping images from the knob at `A>`; FORMAT and VERIFY of drive B (an IMD); 4MATION's Flowers of Crystal and Dragon World boot, Dragon World also from its rebuilt HFE; FORMAT and VERIFY of an HFE in B, and both formatted images read back on a PC; a 24 KB PIP copy read back on a PC byte for byte; `X` boots from B; both power-on orders boot; `TYPE` of a 24 KB file; single, double and quad density, one- and two-sided, read and written (2026-11-24); `DIR` on A:, B:, C: and D:; all at 125000 with no parity errors on the link. The rest of the checklist is still to do |
 | 2026-11-24 | 998e1f2 (later commits are docs only; defaults: `boot-baud` 62500, `fast-baud` 125000) | IDC3.1 | 1.2 | owner | Every format (SD, DD, QD; one and two sides), `ERA` and a full disc, write protection, an empty drive, a power cycle and power off during a write, a 480Z reset in mid-transfer, and a long session: all pass, checked on a PC where the card can show it. ROS sign-on "V 1.2D". Every item passes but the production cable, still to come (the breadboard and RM's own lead were used) |
 | 2026-11-24 | 30b331c: the boot block paced (defaults: `boot-baud` and `fast-baud` 125000) | IDC3.1 | 1.2D | owner | The ROS's boot block at 125000, two bytes per DTR pulse (1049 bytes, 525 pulses, 0.93 s), then `B` boots CP/M 2.2F to `A>`, all at 125000 with no parity errors (`docs/protocol.md`, "Framing and baud rate"). Unpaced, the same firmware lost a byte at 125000 ("Disc Error") |
+| 2026-12-12 | 1.1.2 (v1.1.2) | IDC3.1 | 1.2D | owner | The production board on the MD1 cable. The aux port with the Prestel software: TERMINAL.BAS and Microviewdata against rmfe-comms, frames saved to disc mid-call, the online services, a 480Z reset in a call; the display going dark and lighting again. Every item passes. Found: choosing an image from the knob waited until the Prestel software left its routine; fixed in 1.1.3 (the routine's waits count as idle) and checked here with that build. A slow knob turned out to be its encoder's B contact, cured with contact cleaner |
