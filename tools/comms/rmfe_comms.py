@@ -38,6 +38,7 @@ line: --pace 1200/75 (the 480Z receives at 1200 and sends at 75 baud, 10 bits a 
 import argparse
 import json
 import os
+import re
 import selectors
 import socket
 import sys
@@ -53,6 +54,7 @@ USB_NAME = "RMFloppyEmulator aux port"
 BITS_PER_CHAR = 10  # start, 7 data, parity, stop (Prestel); 8N2 has 11, near enough
 
 # Prestel's control codes (BT's Prestel terminal specification): what the viewdata mode sends.
+PROMPT_WAIT = 0.3  # a text service's partial line is shown once it has sent nothing for this long
 BLOCKED_RETRY = 0.05  # seconds before trying again when the port can take no more
 CARRIER_POLL = 0.25  # seconds between looks at DCD, which the firmware raises while the 480Z has the line open
 
@@ -60,17 +62,23 @@ CARRIER_POLL = 0.25  # seconds between looks at DCD, which the firmware raises w
 CLS, HOME, CR, LF, CURSOR_ON, CURSOR_OFF, ESC = 0x0C, 0x1E, 0x0D, 0x0A, 0x11, 0x14, 0x1B
 COLOURS = ("red", "green", "yellow", "blue", "magenta", "cyan", "white")
 COLS, ROWS = 40, 24
+# Viewdata's character set differs from ASCII at a few codes: 23 is the pound sign, and # is at 5F (where ASCII has
+# the underline). Text is sent through this; mosaic graphics, where those codes are blocks, aren't.
+VIEWDATA_CHARS = str.maketrans({"#": "\x5f", "\u00a3": "\x23"})
 LOG_OFF = b"*90#"  # Prestel's log-off: back from an online service to the directory
 
 # Viewdata services on the internet, all answering on 2026-12-11 (Shades on 2026-12-12). Addresses change: the community's lists (the
 # Telstar pages at glasstty.com, telnetbbsguide.com) have the latest. Services added from the 480Z (page *8#) are
 # kept in the services file (Directory).
+# A service is viewdata (its frames go to the 480Z as they come) or text (a line-by-line service, such as a MUD,
+# shown through TextScreen).
+VIEWDATA, TEXT = "viewdata", "text"
 SERVICES = (
-    ("Telstar", "glasstty.com", 6502, "Prestel-like"),
-    ("CCl4", "fish.ccl4.org", 23, "\"Solvent Abuse\""),
-    ("Night Owl", "nightowlbbs.ddns.net", 6400, "BBC Master BBS"),
-    ("The Gongpit", "bbs.gongpit.com", 2323, "Micronet-style"),
-    ("Shades", "games.world.co.uk", 23, "Micronet's MUD"),  # answering 2026-12-12; shades.thestrongs.org
+    ("Telstar", "glasstty.com", 6502, "Prestel-like", VIEWDATA),
+    ("CCl4", "fish.ccl4.org", 23, "\"Solvent Abuse\"", VIEWDATA),
+    ("Night Owl", "nightowlbbs.ddns.net", 6400, "BBC Master BBS", VIEWDATA),
+    ("The Gongpit", "bbs.gongpit.com", 2323, "Micronet-style", VIEWDATA),
+    ("Shades", "games.world.co.uk", 23, "Micronet's MUD", TEXT),  # answering 2026-12-12; shades.thestrongs.org
 )
 MAX_SERVICES = 9  # keyed 1-9 on the directory page
 TELNET_PORT = 23
@@ -112,7 +120,8 @@ class Directory:
         self.added = []
         try:
             for e in json.loads(self.path.read_text()):
-                self.added.append((str(e["name"]), str(e["host"]), int(e["port"]), str(e.get("about", ""))))
+                kind = TEXT if e.get("kind") == TEXT else VIEWDATA
+                self.added.append((str(e["name"]), str(e["host"]), int(e["port"]), str(e.get("about", "")), kind))
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -127,12 +136,12 @@ class Directory:
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps([{"name": n, "host": h, "port": p, "about": a} for n, h, p, a in self.added],
-                                  indent=2) + "\n")
+        tmp.write_text(json.dumps([{"name": n, "host": h, "port": p, "about": a, "kind": k}
+                                   for n, h, p, a, k in self.added], indent=2) + "\n")
         tmp.replace(self.path)
 
-    def add(self, name, host, port, about):
-        self.added.append((name, host, port, about))
+    def add(self, name, host, port, about, kind=VIEWDATA):
+        self.added.append((name, host, port, about, kind))
         self.save()
 
     def remove(self, n):
@@ -300,20 +309,20 @@ class Viewdata:
         self.page = 0
         self.history = []
         self.entry = None
-        self.dial = None  # (name, host, port) the 480Z has chosen, for the caller to connect to
+        self.dial = None  # (name, host, port, kind) the 480Z has chosen, for the caller to connect to
         self.form = None  # on pages 7-9: the fields still to key, and what has been keyed
         self.note = None  # a line for the directory page: what has just happened
 
     # ---- the frames ----
 
     def header(self, page):
-        left = alpha("white") + self.NAME.encode()
-        right = alpha("cyan") + f"{page}a".encode() + alpha("white") + b"  0p"
+        left = alpha("white") + self.NAME.translate(VIEWDATA_CHARS).encode("ascii", "replace")
+        right = alpha("cyan") + f"{page}a".translate(VIEWDATA_CHARS).encode("ascii", "replace") + alpha("white") + b"  0p"
         return left + b" " * (COLS - 1 - cells(left) - cells(right)) + right
 
     @staticmethod
     def footer(text):
-        return background("blue") + alpha("yellow") + text.encode()
+        return background("blue") + alpha("yellow") + text.translate(VIEWDATA_CHARS).encode("ascii", "replace")
 
     @staticmethod
     def rainbow():
@@ -330,8 +339,8 @@ class Viewdata:
                                              ("green", "Characters"), ("green", "Colours and graphics"),
                                              ("magenta", "Test card"), ("cyan", "Online services")), start=1):
             dots = b"." * (26 - len(title))
-            rows.append(alpha("white") + f"  {n}".encode() + alpha(colour) + title.encode() + alpha("blue") + dots
-                        + alpha("white") + f"{n}".encode())
+            rows.append(alpha("white") + f"  {n}".translate(VIEWDATA_CHARS).encode("ascii", "replace") + alpha(colour) + title.translate(VIEWDATA_CHARS).encode("ascii", "replace") + alpha("blue") + dots
+                        + alpha("white") + f"{n}".translate(VIEWDATA_CHARS).encode("ascii", "replace"))
         return rows, self.footer(" Key a number, or *page#")
 
     def about(self):
@@ -346,12 +355,12 @@ class Viewdata:
                 "from the 480Z, 1200 to it, as on a",
                 "real Prestel line.")
         rows = [b"", alpha("yellow") + DOUBLE + b"About this service", b""]
-        rows += [b" " + t.encode() for t in text]
+        rows += [b" " + t.translate(VIEWDATA_CHARS).encode("ascii", "replace") for t in text]
         return rows, self.footer(" 0 Index  2 The disc unit  # Next")
 
     def disc_unit(self):
         rows = [b"", alpha("yellow") + DOUBLE + b"The disc unit", b""]
-        rows += [b" " + t.encode() for t in (
+        rows += [b" " + t.translate(VIEWDATA_CHARS).encode("ascii", "replace") for t in (
             "The 480Z reaches its MD1 disc unit",
             "over a serial link. RMFloppyEmulator",
             "is the disc unit: it answers the",
@@ -391,7 +400,7 @@ class Viewdata:
     def colours(self):
         rows = [b"", alpha("green") + DOUBLE + b"Colours and graphics", b""]
         for c in COLOURS:
-            rows.append(alpha(c) + c.ljust(8).encode() + mosaic(c) + BLOCK * 12 + SEPARATED + BLOCK * 12)
+            rows.append(alpha(c) + c.ljust(8).translate(VIEWDATA_CHARS).encode("ascii", "replace") + mosaic(c) + BLOCK * 12 + SEPARATED + BLOCK * 12)
         rows += [b"", alpha("white") + b"Text " + FLASH + b"flashes" + STEADY + b" or is steady,",
                  alpha("yellow") + DOUBLE + b"is double height,", b"",
                  background("red") + alpha("yellow") + b"or sits on a background colour."]
@@ -410,25 +419,25 @@ class Viewdata:
     def services(self):
         title = self.note or "Online services"
         self.note = None
-        rows = [b"", alpha("cyan") + DOUBLE + title[:COLS - 3].encode(), b"",
+        rows = [b"", alpha("cyan") + DOUBLE + title[:COLS - 3].translate(VIEWDATA_CHARS).encode("ascii", "replace"), b"",
                 alpha("white") + b" Viewdata on the internet, reached", alpha("white") + b" through the PC.", b""]
-        for n, (name, _, _, about) in enumerate(self.directory.all(), start=1):
-            row = alpha("white") + f" {n}".encode() + alpha("yellow") + name[:16].ljust(16).encode() + alpha("cyan")
-            rows.append(row + about[:COLS - 2 - cells(row)].encode())
-        rows += [b"", alpha("green") + b" Key " + alpha("white") + b"*90#" + alpha("green") + b"there to come back.",
-                 b"", alpha("white") + b" *7#" + alpha("cyan") + b"connect to an address",
-                 alpha("white") + b" *8#" + alpha("cyan") + b"add a service   " + alpha("white") + b"*9#"
+        for n, (name, _, _, about, _) in enumerate(self.directory.all(), start=1):
+            row = alpha("white") + f" {n}".translate(VIEWDATA_CHARS).encode("ascii", "replace") + alpha("yellow") + name[:16].ljust(16).translate(VIEWDATA_CHARS).encode("ascii", "replace") + alpha("cyan")
+            rows.append(row + about[:COLS - 2 - cells(row)].translate(VIEWDATA_CHARS).encode("ascii", "replace"))
+        rows += [b"", alpha("green") + b" Key " + alpha("white") + b"*90\x5f" + alpha("green") + b"there to come back.",
+                 b"", alpha("white") + b" *7\x5f" + alpha("cyan") + b"connect to an address",
+                 alpha("white") + b" *8\x5f" + alpha("cyan") + b"add a service   " + alpha("white") + b"*9\x5f"
                  + alpha("cyan") + b"remove one"]
         return rows, self.footer(" Key a number to connect  0 Index")
 
     def calling(self, name, host, port):
-        rows = [b"", b"", alpha("yellow") + DOUBLE + f" Connecting to {name}"[:COLS - 3].encode(), b"",
-                alpha("cyan") + f" {host} port {port}"[:COLS - 2].encode()]
+        rows = [b"", b"", alpha("yellow") + DOUBLE + f" Connecting to {name}"[:COLS - 3].translate(VIEWDATA_CHARS).encode("ascii", "replace"), b"",
+                alpha("cyan") + f" {host} port {port}"[:COLS - 2].translate(VIEWDATA_CHARS).encode("ascii", "replace")]
         return self.page_bytes(6, rows, self.footer(" Please wait"))
 
     def failed(self, name, why):
-        rows = [b"", b"", alpha("red") + DOUBLE + f" {name} didn't answer"[:COLS - 3].encode(), b"",
-                alpha("white") + f" {why}"[:COLS - 2].encode()]
+        rows = [b"", b"", alpha("red") + DOUBLE + f" {name} didn't answer"[:COLS - 3].translate(VIEWDATA_CHARS).encode("ascii", "replace"), b"",
+                alpha("white") + f" {why}"[:COLS - 2].translate(VIEWDATA_CHARS).encode("ascii", "replace")]
         return self.page_bytes(6, rows, self.footer(" Key a number to try again  0 Index"))
 
     def back(self, name):
@@ -444,9 +453,10 @@ class Viewdata:
         7: ("Connect to an address", ["Address"],
             ["Key the address: a host, or host:port", "(telnet's port, 23, if none). Then #.",
              "", "Viewdata services speak raw TCP or", "telnet; either will do."]),
-        8: ("Add a service", ["Name", "Address", "About"],
-            ["Key its name, then its address (host", "or host:port), then a few words about",
-             "it, each followed by #. It is kept on", "the PC, for next time."]),
+        8: ("Add a service", ["Name", "Address", "About", "V or T"],
+            ["Key its name, its address (host or", "host:port), a few words about it, and",
+             "V for viewdata or T for text (a MUD,", "say), each followed by #. It is kept",
+             "on the PC, for next time."]),
         9: ("Remove a service", ["Number"],
             ["Key the number of a service you added,", "then #. The built-in ones stay."]),
     }
@@ -454,10 +464,10 @@ class Viewdata:
 
     def form_frame(self, page):
         title, fields, text = self.FORMS[page]
-        rows = [b"", alpha("cyan") + DOUBLE + title.encode(), b""] + [b" " + t.encode() for t in text]
+        rows = [b"", alpha("cyan") + DOUBLE + title.translate(VIEWDATA_CHARS).encode("ascii", "replace"), b""] + [b" " + t.translate(VIEWDATA_CHARS).encode("ascii", "replace") for t in text]
         rows += [b""] * (self.FIELD_ROW - 1 - len(rows))
         for f in fields:
-            rows += [alpha("yellow") + f"{f}:".encode(), b""]
+            rows += [alpha("yellow") + f"{f}:".translate(VIEWDATA_CHARS).encode("ascii", "replace"), b""]
         self.form = {"page": page, "fields": list(fields), "values": []}
         return rows, self.footer(" Key * to leave  ")
 
@@ -477,7 +487,7 @@ class Viewdata:
                 return self.form_prompt()
             n = len(form["values"])
             form["values"].append(value)
-            shown = self.at(self.FIELD_ROW + 2 * n, 1 + len(form["fields"][n]) + 2) + alpha("white") + value.encode()
+            shown = self.at(self.FIELD_ROW + 2 * n, 1 + len(form["fields"][n]) + 2) + alpha("white") + value.translate(VIEWDATA_CHARS).encode("ascii", "replace")
             if len(form["values"]) < len(form["fields"]):
                 return shown + self.form_prompt()
             self.form = None
@@ -493,7 +503,7 @@ class Viewdata:
             return self.bottom_row("*")
         if " " <= c <= "~" and len(value) < COLS - 12:
             form["value"] = value + c
-            return c.encode()
+            return c.translate(VIEWDATA_CHARS).encode("ascii", "replace")
         return b""
 
     def form_done(self, page, values):
@@ -502,8 +512,8 @@ class Viewdata:
             if not address:
                 self.note = "Not an address"
                 return self.go(6)
-            self.dial = (f"{address[0]}", *address)
-            return self.calling(*self.dial)
+            self.dial = (f"{address[0]}", *address, VIEWDATA)
+            return self.calling(*self.dial[:3])
         if page == 8:
             address = parse_address(values[1])
             if not address:
@@ -511,7 +521,8 @@ class Viewdata:
             elif self.directory.full():
                 self.note = "The list is full"
             else:
-                self.directory.add(values[0], *address, values[2])
+                kind = TEXT if values[3].strip().upper().startswith("T") else VIEWDATA
+                self.directory.add(values[0], *address, values[2], kind)
                 self.note = f"Added {values[0]}"
             return self.go(6)
         n = int(values[0]) if values[0].isdigit() else 0
@@ -520,7 +531,7 @@ class Viewdata:
         return self.go(6)
 
     def missing(self, page):
-        rows = [b"", b"", alpha("red") + DOUBLE + f" Page {page} not found".encode(), b"",
+        rows = [b"", b"", alpha("red") + DOUBLE + f" Page {page} not found".translate(VIEWDATA_CHARS).encode("ascii", "replace"), b"",
                 alpha("white") + b" Key 0 for the index."]
         return rows, self.footer(" 0 Index")
 
@@ -548,7 +559,7 @@ class Viewdata:
 
     def bottom_row(self, text):
         """Writes text on the bottom row, as Prestel shows what is keyed, and leaves the cursor after it."""
-        return bytes([HOME]) + bytes([LF]) * (ROWS - 1) + alpha("white") + text.encode() + b" " * (
+        return bytes([HOME]) + bytes([LF]) * (ROWS - 1) + alpha("white") + text.translate(VIEWDATA_CHARS).encode("ascii", "replace") + b" " * (
             COLS - 2 - len(text)) + bytes([CR]) + b"\x09" * (1 + len(text))
 
     def go(self, page, remember=True):
@@ -588,14 +599,135 @@ class Viewdata:
                 n = int(c)
                 services = self.directory.all()
                 if self.page == 6 and 1 <= n <= len(services):
-                    self.dial = services[n - 1][:3]
-                    out += self.calling(*self.dial)
+                    name, host, port, _, kind = services[n - 1]
+                    self.dial = (name, host, port, kind)
+                    out += self.calling(name, host, port)
                     break
                 if n == 0 or (self.page == 0 and n in self.PAGES):
                     out += self.go(n)
                 elif self.page != 0 and n in self.PAGES:
                     out += self.go(n)
         return bytes(out)
+
+
+class TextScreen:
+    """A line-by-line text service (a MUD, say) on the 480Z's viewdata screen, which has 40 columns, no scrolling and
+    no line editing. Row 0 is a title, rows 1-22 the service's text, word-wrapped and started again from the top
+    (with the last lines kept) when full, and row 23 the line being keyed: shown as it is keyed, with backspace, and
+    sent on Return or _ (the viewdata keyboard's #)."""
+
+    WIDTH = COLS - 1  # never the last column, which would wrap the cursor
+    FIRST, LAST, INPUT = 1, ROWS - 2, ROWS - 1
+    KEEP = 2  # lines carried over when the screen starts again
+    PROMPT = alpha("yellow") + b">"
+    MAX_LINE = 120
+    # Viewdata's character set puts other characters at these codes (the pound sign at 23, # at 5F, and so on).
+    CHARS = str.maketrans({"#": "\x5f", "\u00a3": "\x23", "_": "-", "[": "(", "]": ")", "{": "(", "}": ")", "|": "!", "\\": "/",
+                           "~": "-", "`": "'", "^": "\x5e"})
+    ENTER = (CR, LF, 0x5F)  # Return, or the viewdata # (_ on the 480Z's keyboard)
+    ERASE = (0x08, 0x7F)
+
+    def __init__(self, name):
+        self.name = name
+        self.row = self.FIRST  # the next row to write
+        self.shown = []  # the lines on the screen now
+        self.partial = ""  # text received without its end of line yet
+        self.line = ""  # what is being keyed
+
+    def title(self):
+        right = b"*90\x5f leaves "
+        left = background("blue") + alpha("yellow") + self.name[:24].translate(self.CHARS).encode("ascii", "replace")
+        return left + b" " * (COLS - 1 - cells(left) - len(right)) + right
+
+    def input_room(self):
+        return self.WIDTH - cells(self.PROMPT) - 1
+
+    def input_row(self):
+        """Row 23 redrawn: the prompt and the end of the line being keyed, the cursor after it."""
+        shown = self.line[-self.input_room():].translate(self.CHARS).encode("ascii", "replace")
+        return (bytes([HOME]) + bytes([LF]) * self.INPUT + self.PROMPT + b" " + shown
+                + b" " * (self.input_room() - len(shown)) + bytes([CR]) + b"\x09" * (cells(self.PROMPT) + 1 + len(shown)))
+
+    def start(self):
+        self.row, self.shown = self.FIRST, []
+        return bytes([CLS, CURSOR_ON]) + self.title() + self.input_row()
+
+    @staticmethod
+    def clean(text):
+        """The service's text without its terminal codes (ANSI's ESC [ ... and others), tabs as spaces."""
+        text = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-_]", "", text)
+        text = text.replace("\r\n", "\n").replace("\n\r", "\n").replace("\r", "\n").expandtabs(8)
+        return "".join(c for c in text if c == "\n" or " " <= c <= "~" or c == "\u00a3")
+
+    @classmethod
+    def wrap(cls, line):
+        """A line as rows of at most WIDTH, broken at spaces where it can be."""
+        rows = []
+        while len(line) > cls.WIDTH:
+            cut = line.rfind(" ", 0, cls.WIDTH + 1)
+            if cut <= 0:
+                cut = cls.WIDTH
+            rows.append(line[:cut].rstrip())
+            line = line[cut:].lstrip()
+        rows.append(line)
+        return rows
+
+    def show(self, lines):
+        """The rows to write for these lines, starting the screen again when it fills."""
+        out = bytearray()
+        for line in lines:
+            for row in self.wrap(line):
+                if self.row > self.LAST:
+                    kept = self.shown[-self.KEEP:]
+                    out += bytes([CLS]) + self.title()
+                    self.row, self.shown = self.FIRST, []
+                    for k in kept:
+                        out += bytes([HOME]) + bytes([LF]) * self.row + alpha("cyan") + k
+                        self.shown.append(k)
+                        self.row += 1
+                text = row.translate(self.CHARS).encode("ascii", "replace")
+                out += bytes([HOME]) + bytes([LF]) * self.row + text
+                self.shown.append(text)
+                self.row += 1
+        return bytes(out)
+
+    def feed(self, data):
+        """Text from the service: the screen's bytes for its complete lines (a partial one waits for flush())."""
+        text = self.partial + self.clean(data.decode("latin-1"))
+        *lines, self.partial = text.split("\n")
+        if not lines:
+            return b""
+        return self.show(lines) + self.input_row()
+
+    def flush(self):
+        """A partial line shown as it is (a prompt waiting for an answer, say)."""
+        if not self.partial:
+            return b""
+        line, self.partial = self.partial, ""
+        return self.show([line]) + self.input_row()
+
+    def key(self, data):
+        """Keys from the 480Z: (bytes for its screen, a line for the service or None, whether it logs off)."""
+        out, send = bytearray(), None
+        for b in data:
+            b &= 0x7F
+            if b in self.ENTER:
+                line, self.line = self.line, ""
+                if line.strip() == LOG_OFF[:-1].decode():
+                    return bytes(out), None, True
+                send = (send or "") + line + "\r\n"
+                out += self.input_row()
+            elif b in self.ERASE:
+                if self.line:
+                    self.line = self.line[:-1]
+                    out += self.input_row() if len(self.line) >= self.input_room() else b"\x08 \x08"
+            elif 0x20 <= b < 0x7F and len(self.line) < self.MAX_LINE:
+                self.line += chr(b)
+                if len(self.line) > self.input_room():
+                    out += self.input_row()
+                else:
+                    out += chr(b).translate(self.CHARS).encode("ascii", "replace")
+        return bytes(out), send, False
 
 
 def main():
@@ -641,6 +773,8 @@ def main():
     saved = None
     sock = telnet = view = printer = None
     online = None  # in viewdata: the name of the service the 480Z is connected to
+    text_screen = None  # and, for a text service, its TextScreen
+    last_heard = 0.0  # when the service last sent something, for showing a partial line (a prompt) once it stops
     keyed = bytearray()  # what the 480Z keyed while online, for spotting the log-off
 
     if args.mode == "term":
@@ -670,11 +804,18 @@ def main():
             printer.write(data)
             printer.flush()
             os.write(sys.stdout.fileno(), data)
+        elif view and online and text_screen:
+            out, line, log_off = text_screen.key(data)
+            to_480z.add(out)
+            if line:
+                sock.sendall(Telnet.escape(line.encode("latin-1")))
+            if log_off:
+                hang_up("logged off")
         elif view and online:
             sock.sendall(Telnet.escape(data))
             keyed.extend(data)
             del keyed[:-len(LOG_OFF)]
-            if bytes(b & 0x7F for b in keyed) == LOG_OFF:
+            if bytes(b & 0x7F for b in keyed).replace(b"\x5f", b"#") == LOG_OFF:  # # is 23 or 5F
                 hang_up("logged off")
         elif view:
             to_480z.add(view.key(data))
@@ -685,9 +826,9 @@ def main():
 
     def dial(target):
         """Connects to an online service, for viewdata."""
-        nonlocal sock, telnet, online
+        nonlocal sock, telnet, online, text_screen
         view.dial = None
-        name, host, p = target
+        name, host, p, kind = target
         print(f"rmfe-comms: connecting to {name}, {host}:{p}\r", file=sys.stderr)
         try:
             sock = socket.create_connection((host, p), timeout=15)
@@ -700,10 +841,14 @@ def main():
         sel.register(sock, selectors.EVENT_READ, "tcp")
         online = name
         keyed.clear()
+        if kind == TEXT:
+            text_screen = TextScreen(name)
+            to_480z.add(text_screen.start())
 
     def hang_up(why):
         """Leaves an online service, for viewdata: back to the directory unless the line has gone."""
-        nonlocal sock, online
+        nonlocal sock, online, text_screen
+        text_screen = None
         if not online:
             return
         print(f"rmfe-comms: {online}: {why}\r", file=sys.stderr)
@@ -785,6 +930,8 @@ def main():
                 if sent:
                     from_unit(sent)
                 waits = [w for w in (to_480z.wait(now), from_480z.wait(now)) if w is not None]
+                if text_screen and text_screen.partial:
+                    waits.append(max(0.0, last_heard + PROMPT_WAIT - now))
                 for key, _ in sel.select(min(waits + [max(0.0, next_look - now)])):
                     if key.data == "port":
                         data = port.read(4096)
@@ -807,7 +954,13 @@ def main():
                         if not data:
                             print("\r\nrmfe-comms: the service hung up\r", file=sys.stderr)
                             return
-                        to_480z.add(telnet.filter(data))
+                        if text_screen:
+                            to_480z.add(text_screen.feed(telnet.filter(data)))
+                            last_heard = time.monotonic()
+                        else:
+                            to_480z.add(telnet.filter(data))
+                if text_screen and text_screen.partial and time.monotonic() - last_heard >= PROMPT_WAIT:
+                    to_480z.add(text_screen.flush())
             except serial.SerialException:
                 reopen()
     except KeyboardInterrupt:

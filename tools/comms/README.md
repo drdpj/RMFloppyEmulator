@@ -27,9 +27,16 @@ back.
 
 Page 6 lists viewdata services on the internet; keying a number connects to it, and `*90#` (Prestel's log-off) or
 the service hanging up comes back. From the 480Z, `*7#` connects to an address you key (`host` or `host:port`),
-`*8#` adds a service to the list and `*9#` removes one you added. Added services are kept in
-`rmfe-comms/services.json` in your config folder (`~/.config` on Linux, `%APPDATA%` on Windows), or the file
-`--services` or `$RMFE_COMMS_SERVICES` names: a JSON list of `{"name", "host", "port", "about"}`.
+`*8#` adds a service to the list and `*9#` removes one you added.
+
+Added services are kept in `rmfe-comms/services.json` in your config folder (`~/.config` on Linux, `%APPDATA%` on
+Windows), or the file `--services` or `$RMFE_COMMS_SERVICES` names: a JSON list of
+`{"name", "host", "port", "about", "kind"}`, where `kind` is `viewdata` or `text`.
+
+A service is viewdata (its frames go straight to the 480Z) or text: a line-by-line service such as Shades, the
+Micronet game. A text service gets a screen of its own on the 480Z: a title bar, its text wrapped to 40 columns
+and started again from the top when the screen is full, and a line at the bottom where what you key shows as you
+key it (with backspace), sent on Return or `_` (the viewdata `#`). `*90` and Return leaves it.
 
 ## Licence
 

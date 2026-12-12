@@ -232,6 +232,8 @@ Prestel software's routine starting, or the ROM's set-rate command), and falls o
 (Telstar, CCl4, Night Owl, The Gongpit, Shades); keying one's number connects to it, and `*90#` (Prestel's
 log-off) or the service hanging up comes back to the list. From the 480Z, `*7#` connects to an address keyed in,
 `*8#` adds a service to the list and `*9#` removes one; added ones are kept on the PC (`tools/comms/README.md`).
+A line-by-line text service such as Shades gets a 40-column screen of its own, with the line being keyed shown on
+the bottom row and sent on Return or `_`.
 The speeds the 480Z sets are shown on the unit's console; on USB they make no difference, so `--pace` holds the
 program to them.
 

@@ -57,6 +57,21 @@ class Frames(unittest.TestCase):
                 self.assertLessEqual(len(screen_rows(data)), rc.ROWS)
                 self.assertIn(f"{page}a".encode(), data[:60])
 
+    def test_text_never_sends_23_which_viewdata_shows_as_a_pound_sign(self):
+        """# is 5F in viewdata; 23 may appear only as a mosaic (graphics) character. Page 3 shows every code."""
+        for page in [p for p in range(0, 10) if p != 3]:
+            data = self.view.frame(page)
+            graphics = False
+            for i, b in enumerate(data):
+                if b in (rc.CLS, rc.CR, rc.LF, rc.HOME):
+                    graphics = False
+                elif i and data[i - 1] == rc.ESC:
+                    graphics = 0x50 <= b <= 0x57 or (graphics and b not in range(0x40, 0x48))
+                elif b == 0x23 and (i == 0 or data[i - 1] != rc.ESC):
+                    self.assertTrue(graphics, f"page {page}: 23 as text at byte {i}")
+        self.assertIn(b"*90\x5f", self.view.frame(6))
+        self.assertIn(b"*page\x5f", self.view.frame(0))
+
     def test_a_full_directory_and_long_names_fit(self):
         for n in range(rc.MAX_SERVICES):
             self.view.directory.add("A very long service name indeed", "host.example", 23, "x" * 60)
@@ -76,22 +91,130 @@ class Frames(unittest.TestCase):
     def test_a_number_on_the_directory_dials(self):
         self.view.key(b"*6#")
         self.view.key(b"1")
-        self.assertEqual(self.view.dial, rc.SERVICES[0][:3])
+        name, host, port, _, kind = rc.SERVICES[0]
+        self.assertEqual(self.view.dial, (name, host, port, kind))
 
     def test_keyed_address_dials(self):
         self.view.key(b"*7#")
         self.view.key(b"bbs.example:6502#")
-        self.assertEqual(self.view.dial, ("bbs.example", "bbs.example", 6502))
+        self.assertEqual(self.view.dial, ("bbs.example", "bbs.example", 6502, rc.VIEWDATA))
 
     def test_added_services_are_kept_and_only_those_removed(self):
         path = Path(self.tmp.name) / "services.json"
         self.view.key(b"*8#")
-        self.view.key(b"Mine#bbs.example#a test#")
+        self.view.key(b"Mine#bbs.example#a test#T#")
         again = rc.Directory(path)
-        self.assertEqual(again.added, [("Mine", "bbs.example", 23, "a test")])
+        self.assertEqual(again.added, [("Mine", "bbs.example", 23, "a test", rc.TEXT)])
         self.assertIsNone(again.remove(1))  # built in
         self.assertEqual(again.remove(len(rc.SERVICES) + 1), "Mine")
         self.assertEqual(rc.Directory(path).added, [])
+
+
+def visible_rows(screen_bytes):
+    """What a viewdata screen shows after these bytes, row by row (a small model of the terminal: CLS, HOME, CR, LF,
+    TAB, BS, ESC and a letter taking a cell, wrapping at 40)."""
+    rows = [[" "] * rc.COLS for _ in range(rc.ROWS)]
+    x = y = 0
+    esc = False
+    for b in screen_bytes:
+        if esc:
+            rows[y][x], esc, x = "^", False, x + 1
+        elif b == rc.ESC:
+            esc = True
+            continue
+        elif b == rc.CLS:
+            rows, x, y = [[" "] * rc.COLS for _ in range(rc.ROWS)], 0, 0
+            continue
+        elif b == rc.HOME:
+            x = y = 0
+            continue
+        elif b == rc.CR:
+            x = 0
+            continue
+        elif b == rc.LF:
+            y = (y + 1) % rc.ROWS
+            continue
+        elif b == 0x09:
+            x += 1
+        elif b == 0x08:
+            x -= 1
+            continue
+        elif b < 0x20:
+            continue
+        else:
+            rows[y][x], x = chr(b), x + 1
+        if x >= rc.COLS:
+            x, y = 0, (y + 1) % rc.ROWS
+    return ["".join(r) for r in rows], (x, y)
+
+
+class Text(unittest.TestCase):
+    """TextScreen: a line-by-line service (Shades) on the viewdata screen."""
+
+    def setUp(self):
+        self.t = rc.TextScreen("Shades")
+        self.screen = bytearray(self.t.start())
+
+    def rows(self):
+        return visible_rows(bytes(self.screen))
+
+    def test_long_lines_wrap_at_spaces_and_never_reach_the_last_column(self):
+        line = "You need to create an account before you can play Shades, and to enable us to register you"
+        self.screen += self.t.feed(line.encode() + b"\r\n")
+        rows, _ = self.rows()
+        self.assertEqual(rows[1].rstrip(), "You need to create an account before")
+        self.assertEqual(rows[2].rstrip(), "you can play Shades, and to enable us")  # 40 with "to": too long
+        self.assertEqual(rows[3].rstrip(), "to register you")
+        for row in rows[1:-1]:
+            self.assertEqual(row[-1], " ")
+
+    def test_a_full_screen_starts_again_keeping_the_last_lines(self):
+        for n in range(30):
+            self.screen += self.t.feed(f"line {n}\r\n".encode())
+        rows, _ = self.rows()
+        self.assertEqual([r.strip("^ ") for r in rows[1:4]], ["line 20", "line 21", "line 22"])
+        self.assertIn("line 29", rows[10])
+        self.assertIn("*90\x5f leaves", rows[0])  # viewdata's #, not 23 (its pound sign)
+
+    def test_terminal_codes_are_stripped_and_viewdata_characters_mapped(self):
+        self.screen += self.t.feed(b"\x1b[1;33mGold\x1b[0m #1 [x]\tend\r\n")
+        rows, _ = self.rows()
+        self.assertEqual(rows[1].rstrip(), "Gold \x5f1 (x)     end")  # the tab to column 16
+
+    def test_a_partial_line_waits_for_flush(self):
+        self.assertEqual(self.t.feed(b"1) Your real name: "), b"")
+        self.screen += self.t.flush()
+        rows, _ = self.rows()
+        self.assertEqual(rows[1].rstrip(), "1) Your real name:")
+
+    def test_keys_show_at_once_and_a_line_goes_on_return_or_underscore(self):
+        out, line, off = self.t.key(b"NONX")
+        self.screen += out
+        out, line, off = self.t.key(b"\x7fE")
+        self.screen += out
+        rows, cursor = self.rows()
+        self.assertEqual(rows[rc.ROWS - 1][:8], "^> NONE ")
+        self.assertEqual(cursor, (7, rc.ROWS - 1))
+        out, line, off = self.t.key(b"\r")
+        self.assertEqual((line, off), ("NONE\r\n", False))
+        out, line, off = self.t.key(b"look_")
+        self.assertEqual(line, "look\r\n")
+
+    def test_a_long_line_being_keyed_shows_its_end(self):
+        out, _, _ = self.t.key(b"x" * 50 + b"END")
+        self.screen += out
+        rows, cursor = self.rows()
+        self.assertTrue(rows[rc.ROWS - 1].rstrip().endswith("END"))
+        self.assertLess(cursor[0], rc.COLS)
+
+    def test_the_pound_sign_and_hash_are_viewdata_s(self):
+        self.screen += self.t.feed("£5 or #5\r\n".encode("latin-1"))
+        self.assertIn(b"\x235 or \x5f5", bytes(self.screen))
+        self.assertIn(b"*90\x5f leaves", self.t.title())
+
+    def test_star_90_logs_off_without_going_to_the_service(self):
+        out, line, off = self.t.key(b"*90_")
+        self.assertEqual((line, off), (None, True))
 
 
 class Addresses(unittest.TestCase):
