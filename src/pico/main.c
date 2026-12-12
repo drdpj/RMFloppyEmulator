@@ -45,13 +45,14 @@
 #include "pico/sd_store.h"
 #include "pico/stack_meter.h"
 #include "pico/stdlib.h"
+#include "pico/usb_serial.h"
 
 /* Static, never on the 4 KB stack (docs/plan.md): idc_t is 19.5 KB (two track caches). */
 static idc_t idc;
 static config_t cfg;
 static uint8_t rom[SD_STORE_ROM_MAX];
 
-/* Command 0B: the uploaded code isn't run (docs/protocol.md, "Implementation decision"). Saving it to the
+/* Command 0B with code we don't know: it isn't run (docs/protocol.md, "Implementation decision"). Saving it to the
  * SD card is still to come. */
 static void report_exec(void *ctx, uint16_t address, const uint8_t ram[IDC_RAM_BYTES]) {
     (void)ctx;
@@ -102,11 +103,13 @@ int main(void) {
 
     idc_init(&idc, link_uart_io(), boot, boot_len);
     idc.exec_hook = report_exec;
+    idc_set_aux(&idc, usb_serial_aux()); /* the IDC's channel A, on USB */
     idc_set_drives(&idc, sd_store_drives());
     apply_settings();
 
     mailbox_init();
-    menu_host_init(&idc, boot != NULL, &cfg, card_back, apply_settings); /* starts USB if usb-storage is on */
+    menu_host_init(&idc, boot != NULL, &cfg, card_back,
+                   apply_settings); /* starts USB if usb-storage or usb-serial is on */
     idc.idle_hook = menu_host_idle;
     idc.activity_hook = mailbox_note_activity;
     link_uart_set_idle(menu_host_poll);

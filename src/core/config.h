@@ -54,6 +54,9 @@
  *   usb-storage = yes | no                    (default no; ours, FlashFloppy has none)
  *       yes: a PC on the Pico's USB socket gets the card as a USB drive, taking it from the 480Z until the PC
  *       ejects it (core/usb_share.h).
+ *   usb-serial = yes | no                     (default yes; ours)
+ *       yes: the Pico's USB socket is also a serial port, carrying the unit's aux port (core/aux_port.h) to a PC.
+ *       The USB device is on the bus while either this or usb-storage is on. Not in the settings menu, which is full.
  *
  * The settings menu (core/ui.h) changes the options that are a choice from a list (config_item_t), and writes each
  * change into RMFE.CFG (config_set_line), keeping the rest of the file as it was.
@@ -107,6 +110,7 @@ typedef struct {
     config_display_t display;
     bool display_rotate; /* an OLED turned 180 degrees */
     bool usb_storage;
+    bool usb_serial;
     uint8_t display_off_secs; /* CONFIG_DISPLAY_OFF_NEVER: never */
 } config_t;
 

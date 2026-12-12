@@ -53,6 +53,10 @@ void link_uart_init(void);
 /* The link_io_t for core/link.h and core/idc.h. Its recv() and send() wait as long as they need to. */
 const link_io_t *link_uart_io(void);
 
+/* Whether the 480Z has reset the unit and the link hasn't yet taken it (its next recv(), send() or drain() will).
+ * For waits outside the link, such as the aux port's (pico/usb_serial.c). Core 0 only. */
+bool link_uart_reset_pending(void);
+
 /* fn is called over and over while recv() waits for a byte and none has come, with the 480Z's CTS asserted.
  * NULL: nothing. It must return quickly: a byte arriving meanwhile waits in the FIFO until it does. The firmware
  * uses it to do the menu's work on the SD card between commands (src/pico/main.c). Core 0 only. */

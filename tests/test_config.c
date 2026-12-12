@@ -351,6 +351,17 @@ static void test_usb_storage_is_off_by_default_and_takes_yes_or_no(void) {
     TEST_ASSERT_FALSE(c.usb_storage);
 }
 
+static void test_usb_serial_is_on_by_default_and_takes_yes_or_no(void) {
+    TEST_ASSERT_TRUE(c.usb_serial);
+    parse("usb-serial = no\n");
+    TEST_ASSERT_FALSE(c.usb_serial);
+    parse("usb-serial = sometimes\n");
+    TEST_ASSERT_FALSE(c.usb_serial);
+    TEST_ASSERT_EQUAL_UINT(1, nwarn);
+    parse("USB-Serial = YES\n");
+    TEST_ASSERT_TRUE(c.usb_serial);
+}
+
 /* The menu's options and their values, by hand from docs/sd-card.md's table. */
 static void test_the_menus_options_are_the_list_options_with_their_values_in_the_files_words(void) {
     static const struct {
@@ -559,6 +570,7 @@ int main(void) {
     RUN_TEST(test_listed_images_are_imd_and_hfe_not_dot_names_or_hidden);
     RUN_TEST(test_names_sort_ignoring_case_then_by_bytes);
     RUN_TEST(test_usb_storage_is_off_by_default_and_takes_yes_or_no);
+    RUN_TEST(test_usb_serial_is_on_by_default_and_takes_yes_or_no);
     RUN_TEST(test_the_menus_options_are_the_list_options_with_their_values_in_the_files_words);
     RUN_TEST(test_each_choice_sets_what_its_line_would_and_reads_back);
     RUN_TEST(test_the_defaults_read_as_the_first_choice_but_auto_drives_and_no_usb_or_commands);

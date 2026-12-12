@@ -20,14 +20,18 @@
  * The SD card as a USB drive for a PC (docs/sd-card.md, "USB storage"): a TinyUSB mass-storage device whose
  * sectors are the card's, read and written through the SD driver underneath FatFs. Only while the card is lent
  * (core/usb_share.h decides; pico/menu_host.c does it) is the medium there; otherwise the PC sees a card reader with
- * no card in it. Only core 0 calls this, and TinyUSB's callbacks run inside usb_disk_poll(), on core 0 too, so the
- * card is never used by two at once.
+ * no card in it. The same device has a serial port, the unit's aux port (pico/usb_serial.c). Only core 0 calls this,
+ * and TinyUSB's callbacks run inside usb_disk_poll(), on core 0 too, so the card is never used by two at once.
  */
 #ifndef RMFE_PICO_USB_DISK_H
 #define RMFE_PICO_USB_DISK_H
 
 #include <stdbool.h>
 #include <stdint.h>
+
+/* The serial port's control interface and its notification endpoint, for pico/usb_serial.c. */
+#define USB_DISK_ITF_CDC       1u
+#define USB_DISK_EP_CDC_NOTIFY 0x82u
 
 /* Shows the device to a PC (on: starting TinyUSB the first time), or takes it off the bus. Only while the card
  * isn't lent. */

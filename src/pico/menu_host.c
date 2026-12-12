@@ -23,6 +23,7 @@
 #include "pico/mailbox.h"
 #include "pico/sd_store.h"
 #include "pico/usb_disk.h"
+#include "pico/usb_serial.h"
 
 #include <stdio.h>
 
@@ -62,10 +63,11 @@ static void post_unit(void) {
     mailbox_post_unit(&u);
 }
 
-/* usb-storage is as the settings say: on the bus or not. */
+/* usb-storage and usb-serial are as the settings say: the device is on the bus while either is on, so ejecting the
+ * card or turning usb-storage off leaves the serial port as it was. */
 static void follow_usb_setting(void) {
     usb_share_set_enabled(&share, settings->usb_storage);
-    if (!share.lent) usb_disk_set_connected(settings->usb_storage);
+    if (!share.lent) usb_disk_set_connected(settings->usb_storage || settings->usb_serial);
 }
 
 void menu_host_init(idc_t *idc, bool rom, config_t *c, bool (*card_back)(void), void (*apply)(void)) {
@@ -310,6 +312,7 @@ void menu_host_poll(void) {
     if (!between_commands) return;
     uint64_t t0 = time_us_64();
     usb_disk_poll();
+    usb_serial_poll();
     step();
     uint32_t took = (uint32_t)(time_us_64() - t0);
     if (took > longest_us) longest_us = took;

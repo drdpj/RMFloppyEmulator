@@ -91,6 +91,7 @@ void config_defaults(config_t *c) {
     c->display = CONFIG_DISPLAY_AUTO;
     c->display_rotate = false;
     c->usb_storage = false; /* a PC powering the unit would otherwise take the card at every start */
+    c->usb_serial = true;   /* a serial port lends nothing: the card stays the unit's */
     c->display_off_secs = CONFIG_DISPLAY_OFF_DEFAULT;
 }
 
@@ -234,6 +235,14 @@ static const char *parse_option(config_t *c, span_t key, span_t v) {
             c->usb_storage = false;
         } else {
             return "usb-storage must be yes or no";
+        }
+    } else if (is(key, "usb-serial")) {
+        if (is(v, "yes")) {
+            c->usb_serial = true;
+        } else if (is(v, "no")) {
+            c->usb_serial = false;
+        } else {
+            return "usb-serial must be yes or no";
         }
     } else if (is(key, "display-off-secs")) {
         unsigned secs;

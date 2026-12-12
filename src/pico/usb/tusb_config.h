@@ -17,8 +17,9 @@
  */
 
 /*
- * TinyUSB's configuration for the firmware (pico/usb_disk.c): a full-speed device with one mass-storage
- * interface and nothing else. The console stays on UART0, through the probe, so there is no CDC.
+ * TinyUSB's configuration for the firmware (pico/usb_disk.c): a full-speed device with a mass-storage interface (the
+ * card) and a CDC serial port (the unit's aux port, pico/usb_serial.c). The console stays on UART0, through the
+ * probe.
  */
 #ifndef RMFE_PICO_USB_TUSB_CONFIG_H
 #define RMFE_PICO_USB_TUSB_CONFIG_H
@@ -27,7 +28,7 @@
 #define CFG_TUD_ENABLED        1
 #define CFG_TUD_ENDPOINT0_SIZE 64
 
-#define CFG_TUD_CDC    0
+#define CFG_TUD_CDC    1
 #define CFG_TUD_MSC    1
 #define CFG_TUD_HID    0
 #define CFG_TUD_MIDI   0
@@ -35,5 +36,10 @@
 
 /* Eight sectors a transfer: each READ10/WRITE10 callback moves this much to or from the card at once. */
 #define CFG_TUD_MSC_EP_BUFSIZE 4096
+
+/* The aux port's traffic is a few characters at a time, at modem and printer speeds. */
+#define CFG_TUD_CDC_RX_BUFSIZE 256
+#define CFG_TUD_CDC_TX_BUFSIZE 256
+#define CFG_TUD_CDC_EP_BUFSIZE 64
 
 #endif

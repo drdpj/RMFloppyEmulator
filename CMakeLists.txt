@@ -56,6 +56,7 @@ set(RMFE_PICO_SOURCES
     src/pico/stack_meter.c
     src/pico/tft.c
     src/pico/usb_disk.c
+    src/pico/usb_serial.c
 )
 
 add_executable(rmfloppyemulator ${RMFE_PICO_SOURCES})

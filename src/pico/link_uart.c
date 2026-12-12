@@ -242,6 +242,10 @@ static link_status_t __not_in_flash_func(lu_recv)(void *ctx, uint8_t *byte, bool
     }
 }
 
+bool link_uart_reset_pending(void) {
+    return reset_pending;
+}
+
 void link_uart_set_idle(void (*fn)(void)) {
     idle_fn = fn;
 }
