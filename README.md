@@ -17,6 +17,11 @@ FlashFloppy-style raw IMG) from an SD card. There is no flux or drive-timing emu
   each drive's image and show each drive's activity and, optionally, each command. The card can be changed while it
   runs. Also tested through a USB serial adapter playing the 480Z, and with MAME's emulated 480Z using the real unit
   as its disc unit.
+- **The aux port** (1.1.0): the real unit's second serial port, which RM's Prestel software uses for its modem, is
+  carried over the Pico 2's USB socket as a serial port. `rmfe-comms` (`tools/comms/`, on PyPI as
+  `rmfloppyemulator-comms`) plays what is plugged in: a small viewdata service and a gateway to viewdata services
+  on the internet (Telstar, CCl4, Night Owl, The Gongpit), a terminal or a printer. Telesoftware 3.00's
+  `TERMINAL.BAS` has run on a real 480Z through it (`docs/sd-card.md`, "USB serial: the aux port").
 - **To come:** a board and its cable (`docs/hardware.md`, "For a board"); a clean-room boot block, so the IDC ROM
   becomes optional (`docs/plan.md`).
 
@@ -61,7 +66,7 @@ Pi fork):
 
 ```
 openocd -f interface/cmsis-dap.cfg -f target/rp2350.cfg -c "adapter speed 5000" -c init -c halt \
-        -c "program rmfloppyemulator-1.0.0.elf verify" \
+        -c "program rmfloppyemulator-1.1.0.elf verify" \
         -c "catch {mww 0x40018008 0x01fffff3; mww 0x400d801c 0; mww 0x400d8000 0x80000000}" -c exit
 ```
 
@@ -103,6 +108,7 @@ without them.
 - [docs/coding.md](docs/coding.md) and [docs/testing.md](docs/testing.md): how the code is written and tested
 - [docs/acceptance.md](docs/acceptance.md): the release checklist for a real 480Z
 - [docs/disk-survey.md](docs/disk-survey.md): what the disc images on hand contain, and how to capture more
+- [tools/comms/](tools/comms/): `rmfe-comms`, the PC side of the aux port (viewdata, terminal, printer)
 - [tools/mame/](tools/mame/): MAME scripts for tracing the link, and the bridge connecting MAME's 480Z to the
   real unit
 - [tools/imd/](tools/imd/): blank RM-format images, and repairing protected ones; [tools/hfedump/](tools/hfedump/) and

@@ -23,7 +23,7 @@
 #ifndef RMFE_CORE_VERSION_H
 #define RMFE_CORE_VERSION_H
 
-#define RMFE_VERSION   "1.0.0"
+#define RMFE_VERSION   "1.1.0"
 #define RMFE_YEARS     "2026"
 #define RMFE_AUTHOR    "Daniel Jameson"
 #define RMFE_LICENCE   "GPL-3.0-or-later"

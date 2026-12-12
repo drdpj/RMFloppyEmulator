@@ -209,7 +209,7 @@ intercept commands [IDC3 0055, 0a97].
 | `08` | 0C8C | **Flush the write cache.** Parameter: drive byte. Bit 3 set: flush the dirty buffers of **all** drives (FE9E = FF skips the per-drive check at 1067). Clear: flush only this drive's. Replies: parameter status, then the result once the physical writes (and verifies) are done; an error has bit 0 added (`41` for a write-protected disc) | yes, after writes (`20`) | trace + IDC3 |
 | `09` | 0CA3 | **Not implemented** (answered as an unknown command): the 7 bytes are the IDC's internal drive table, not yet decoded, and nothing traced uses `09`. Get drive parameters. Parameter: drive 0–7 (else `20`). Replies: status, then 7 bytes from the drive table (IY+8 … IY+14) | not seen | IDC3 |
 | `0A` | 0CC0 | **Upload to unit RAM.** Address and length (2 bytes each, low byte first), then status `00` or `20`. On `20` (address below E000, or address + length past FFFF) one more byte follows, from `A`: `20` on overflow, otherwise the length's high byte, and the command ends. On `00`: the data, then a 16-bit check, where the data's byte sum plus the check must be 0 mod 65536; reply `00`, or `10` if not [IDC3 0cc0, 0ef6, 0ee3, 0e78]. The 2 KB RAM is mirrored through E000–FFFF. Implemented exactly (`src/core/idc.c`) | not seen | IDC3 |
-| `0B` | 0CF0 | **Execute code in unit RAM.** Address (2 bytes, low byte first). Below E000 the IDC returns to its idle loop with no reply. Otherwise it replies `00`, `CALL`s the address, and sends whatever the code leaves in `A` [IDC3 0cf0, 0ce7]. **Our device can't run the code** (see "Implementation decision"): it replies `00`, reports it on the console (address only; saving the 2 KB RAM to the card is still to do), and sends `40` as the result | not seen | IDC3 |
+| `0B` | 0CF0 | **Execute code in unit RAM.** Address (2 bytes, low byte first). Below E000 the IDC returns to its idle loop with no reply. Otherwise it replies `00`, `CALL`s the address, and sends whatever the code leaves in `A` [IDC3 0cf0, 0ce7]. **Our device can't run Z80 code** (see "Implementation decision"): it replies `00`; RM's Prestel modem routine, recognised by its fingerprint, is then done in C; anything else is reported on the console (address only; saving the 2 KB RAM to the card is still to do) and gets `40` as the result | Prestel software | IDC3 |
 | `0C` | 0D01 | **Format track.** Drive, track, `n` (must equal the format's sector count, else `20`), then `n` bytes into E400: the sector numbers in the order they are laid on the track (the interleave). Builds the track and writes it with FDC Write Track (`F4`) [IDC3 0317, 0363–03b7]; then re-initialises the drive tables | FORMAT, FASTCOPY | IDC3 |
 | `0D` | 0D35 | **Verify track.** The same parameters as `0C` (drive, track, `n`, `n` sector numbers). Reads each listed sector in turn and stops at the first error [IDC3 04e8–0507] | FORMAT | IDC3 |
 | `0E` | 0D6B | **Read a physical sector by its ID.** Drive/flags, track, **sector ID** (the ID as recorded, any value, not a record number). Reads that one sector (FDC Read Sector `80`) [IDC3 02a1], then sends the result, `n` (= 128-byte blocks in the sector: `04` for 512 bytes) and `n` × (128 bytes + ack). Seen: `<0E >00 <20 01 05 >00 >00 04 [4 × (128 <00)]`. This is how software reaches non-standard sector IDs | 4MATION games, VERIFY, FASTCOPY, SYSGEN | trace + IDC3 |
@@ -256,7 +256,10 @@ them.**
 **The aux port:** commands `12`–`15` and `17` make SIO channel A a second serial port, presumably for a printer.
 Channel A isn't set up at reset: only `12` (or the Prestel routine) does it. Our device carries it over USB, as a
 CDC serial port beside the card's mass storage (`src/core/idc_aux.c`, `src/pico/usb_serial.c`; `docs/sd-card.md`,
-"USB serial"). Its DTR flow control isn't reproduced: USB has its own, and nothing is lost.
+"USB serial"). Its DTR flow control isn't reproduced: USB has its own, and nothing is lost. A modem's carrier has
+no counterpart in the real unit (nothing reports it to the 480Z), but the PC is told one: the USB port's DCD is up
+while the 480Z has the line open (the Prestel routine from its `17`, or after `12`), dropping 10 s after the routine
+is left, so a program on the PC knows when a call starts and ends.
 
 **The unit's cache:** the unit keeps 512-byte physical sectors (four records each) in a write-back cache
 [IDC3 108f–10b9]. CP/M flushes it with `08` after writes. A delay between a write's reply and the physical write is
@@ -542,10 +545,15 @@ things stand, the reply to `17` is `0B`'s result `40`, and the program stops wit
 and warm-boots. **Checked against the real ROM in MAME** (2026-12-11, `tests/mame/scenarios/prestel.scn`): the upload,
 `0B E200 → 00`, `17 08 03 07 → 00 00`, `18 → 00 05` with nothing on channel A, and `1B → 00`, byte for byte. MAME's
 unit wires only CTC channel 0 to its SIO (channel B's clock), so channel A never sends there: a `1A` waits for ever
-for the character to go. A real IDC clocks channel A from CTC channels 1 and 2. **Supported (2026-12-11):** `0B` E200 with this routine in RAM (recognised by an FNV-1a fingerprint
-of its 01FE bytes, `src/core/idc_aux.c`) runs the table above in C, with channel A on USB. Its `19` doesn't wait:
+for the character to go. A real IDC clocks channel A from CTC channels 1 and 2. **Supported (2026-12-11):** `0B`
+E200 with this routine in RAM (recognised by an FNV-1a fingerprint of its 01FE bytes, `src/core/idc_aux.c`) runs
+the table above in C, with channel A on USB. Its `19` doesn't wait:
 with nothing received it gives the last character again, as reading the SIO's data register would. A 7-bit
-character is sent as 7 bits, and read with its eighth bit clear.
+character is sent as 7 bits, and read with its eighth bit clear. **On a real 480Z** (2026-12-12, our unit, the
+PC playing the modem through `rmfe-comms`): TERMINAL ran through it at 1200/75, frames both ways, including online
+services, with no parity errors or overruns on the link. There ^C left TERMINAL for BASIC; in MAME the same key
+gave `1B` and then TERMINAL ran the routine again, so the difference is the 480Z's side, not the unit's (not looked
+into).
 
 The Pico UART needs: 8E1, live switching between 9600 and 125000 baud, DTR gating done in software (a GPIO, not
 hardware flow control), and an edge interrupt on DCD (the 480Z's RTS) in place of the NMI.
