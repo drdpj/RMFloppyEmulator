@@ -18,9 +18,10 @@
 
 /*
  * Core 0's half of the menu: it does what the menu on core 1 asks (src/pico/mailbox.h) on the SD card, a short step
- * at a time, only while the unit waits for a 480Z command (idc_t.idle_hook), so a command is never held up for
- * longer than one step, and a disc changes only between commands (docs/protocol.md has no disc-change signal; an
- * image change is instant, owner 2026-11-21). It also does TinyUSB's work (pico/usb_disk.h) at the same times.
+ * at a time, only while the unit waits for a 480Z command or the Prestel routine's next call (idc_t.idle_hook), so
+ * a command is never held up for longer than one step, and a disc changes only between commands (docs/protocol.md
+ * has no disc-change signal; an image change is instant, owner 2026-11-21). It also does TinyUSB's work
+ * (pico/usb_disk.h) at the same times.
  */
 #ifndef RMFE_PICO_MENU_HOST_H
 #define RMFE_PICO_MENU_HOST_H

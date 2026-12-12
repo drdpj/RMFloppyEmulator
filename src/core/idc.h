@@ -192,7 +192,8 @@ typedef struct {
     idc_activity_t activity;
     /* Optional: told true just before the unit waits for a command byte, and false as soon as that wait ends.
      * Between the two the unit is idle, with nothing in progress: the platform may change a disc then
-     * (idc_change_disc), or do other work in short steps while it waits (docs/plan.md, milestone 6). */
+     * (idc_change_disc), or do other work in short steps while it waits (docs/plan.md, milestone 6). The same
+     * while the Prestel routine waits for its next call (core/idc_aux.h), which touches no disc. */
     void (*idle_hook)(void *ctx, bool idle);
     void *idle_ctx;
     const idc_drives_t *drives; /* NULL: no drives (every disc command answers not ready) */

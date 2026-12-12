@@ -283,6 +283,39 @@ static void test_routine_closes_the_line_when_left_by_1c_an_unknown_command_or_a
     TEST_ASSERT_EQUAL_STRING("oc", a.lines);
 }
 
+static struct {
+    bool idle;
+    size_t pos; /* script items the 480Z had sent by then */
+} idle_calls[16];
+static unsigned n_idle;
+
+static void record_idle(void *ctx, bool idle) {
+    (void)ctx;
+    TEST_ASSERT_TRUE(n_idle < sizeof idle_calls / sizeof idle_calls[0]);
+    idle_calls[n_idle].idle = idle;
+    idle_calls[n_idle++].pos = f.pos;
+}
+
+/* Between the routine's calls the unit is idle, so the menu can work on the card during a whole Prestel session;
+ * not while it waits for 17's parameters or 1A's character. */
+static void test_routine_is_idle_only_while_it_waits_for_its_next_call(void) {
+    static const fake_in_t s[] = {OPEN, FB(0x18), FB(0x1A), FB('x'), FB(0x1B)};
+    fake480z_init(&f, s, sizeof s / sizeof s[0]);
+    idc_init(&d, &f.io, NULL, 0);
+    idc_set_aux(&d, &aux_io);
+    n_idle = 0;
+    d.idle_hook = record_idle;
+    (void)idc_routine_prestel(&d, &result, &has_result);
+    const bool want_idle[] = {true, false, true, false, true, false};
+    const size_t want_pos[] = {4, 5, 5, 6, 7, 8};
+    TEST_ASSERT_EQUAL_UINT(6, n_idle);
+    for (unsigned i = 0; i < 6; i++) {
+        TEST_ASSERT_EQUAL(want_idle[i], idle_calls[i].idle);
+        TEST_ASSERT_EQUAL_UINT(want_pos[i], idle_calls[i].pos);
+    }
+    TEST_ASSERT_FALSE(has_result);
+}
+
 static void test_routine_without_17_never_opens_the_line(void) {
     ROUTINE(FB(0x18));
     TEST_ASSERT_EQUAL_STRING("", a.lines);
@@ -375,6 +408,7 @@ int main(void) {
     RUN_TEST(test_routine_ends_on_a_reset_and_the_next_command_is_served);
     RUN_TEST(test_routine_opens_the_line_at_17_and_closes_it_at_1b);
     RUN_TEST(test_routine_closes_the_line_when_left_by_1c_an_unknown_command_or_a_reset);
+    RUN_TEST(test_routine_is_idle_only_while_it_waits_for_its_next_call);
     RUN_TEST(test_routine_without_17_never_opens_the_line);
     RUN_TEST(test_set_rate_opens_the_line);
     RUN_TEST(test_unknown_code_is_not_taken_for_the_routine);

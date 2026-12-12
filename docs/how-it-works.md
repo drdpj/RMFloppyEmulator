@@ -102,7 +102,9 @@ They pass messages through a small shared "mailbox". Core 0 posts what's in each
 display can show a drive's light and the track being read). Core 1 posts the menu's requests ("list this folder",
 "put this image in drive B"). The SD card belongs to core 0 alone, so it does those jobs itself, a small step at a
 time in the gaps between the 480Z's commands. A step is short enough that a command arriving meanwhile never waits
-long. An image only ever changes between commands, never halfway through one.
+long. An image only ever changes between commands, never halfway through one. The same goes for the gaps while
+the Prestel software holds the aux port (below): it calls the unit every few milliseconds but touches no disc
+until it leaves, so the menu and USB storage carry on during a call.
 
 ## The front panel
 

@@ -182,12 +182,22 @@ static link_status_t prestel_open(idc_t *d) {
     return LINK_OK;
 }
 
+/* Waits for the routine's next call. The unit is idle then, as between commands (idc_t.idle_hook): the 480Z runs
+ * the Prestel software, which leaves the routine before it touches a disc, so the platform may change a disc or
+ * lend the card meanwhile. Otherwise the menu would wait for the whole call, minutes or hours. */
+static link_status_t prestel_next_call(idc_t *d, uint8_t *c) {
+    if (d->idle_hook) d->idle_hook(d->idle_ctx, true);
+    link_status_t st = link_get(&d->link, c);
+    if (d->idle_hook) d->idle_hook(d->idle_ctx, false);
+    return st;
+}
+
 /* The routine after its 17, until it is left. */
 static link_status_t prestel_serve(idc_t *d, uint8_t *result, bool *has_result) {
     uint8_t c;
     link_status_t st = LINK_OK;
     while (st == LINK_OK) {
-        st = link_get(&d->link, &c);
+        st = prestel_next_call(d, &c);
         if (st != LINK_OK) break;
         switch (c) {
             case PRESTEL_STATUS:
