@@ -67,7 +67,7 @@ Pi fork):
 
 ```
 openocd -f interface/cmsis-dap.cfg -f target/rp2350.cfg -c "adapter speed 5000" -c init -c halt \
-        -c "program rmfloppyemulator-1.1.0.elf verify" \
+        -c "program rmfloppyemulator-1.1.1.elf verify" \
         -c "catch {mww 0x40018008 0x01fffff3; mww 0x400d801c 0; mww 0x400d8000 0x80000000}" -c exit
 ```
 
