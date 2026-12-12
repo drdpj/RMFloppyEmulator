@@ -22,6 +22,8 @@ include(pico_sdk_import.cmake)
 
 # The version is kept in src/core/version.h alone; the release binaries are named from it.
 file(STRINGS src/core/version.h RMFE_VERSION_LINE REGEX "^#define RMFE_VERSION ")
+# Configure again when it changes, or picotool's version record keeps the old one while the code has the new.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/core/version.h)
 string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" RMFE_VERSION "${RMFE_VERSION_LINE}")
 project(rmfloppyemulator VERSION ${RMFE_VERSION} LANGUAGES C CXX ASM)
 set(CMAKE_C_STANDARD 11)
