@@ -1,0 +1,40 @@
+# Builds the user manual, one indexed PDF made from the project's documents (tools/manual/build.py), with the same
+# pandoc and typst as the bench. A link inside the manual that lands on no heading fails the job. The PDF is kept
+# with the run, to attach to a release.
+name: Manual
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["**.md", "docs/**", "tools/manual/**", "src/core/version.h", ".github/workflows/manual.yml"]
+  pull_request:
+    paths: ["**.md", "docs/**", "tools/manual/**", "src/core/version.h", ".github/workflows/manual.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: pandoc 3.7.0.2 and typst 0.15.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download 3.7.0.2 -R jgm/pandoc -p "pandoc-3.7.0.2-1-amd64.deb"
+          sudo dpkg -i pandoc-3.7.0.2-1-amd64.deb
+          gh release download v0.15.1 -R typst/typst -p "typst-x86_64-unknown-linux-musl.tar.xz"
+          tar xf typst-x86_64-unknown-linux-musl.tar.xz
+          sudo install -m755 typst-x86_64-unknown-linux-musl/typst /usr/local/bin/typst
+          pandoc --version | head -1
+          typst --version
+      - name: Manual
+        run: |
+          ref="${GITHUB_SHA}"
+          version=$(grep -m1 'define RMFE_VERSION' src/core/version.h | cut -d'"' -f2)
+          python3 tools/manual/build.py "rmfloppyemulator-manual-${version}.pdf" --ref "$ref"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rmfloppyemulator-manual-${{ github.sha }}
+          path: rmfloppyemulator-manual-*.pdf

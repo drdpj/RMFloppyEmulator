@@ -48,6 +48,8 @@ from it. RM's ROMs and disc images are copyright and are not distributed with th
 
 Using it:
 
+- [The manual](https://github.com/drdpj/RMFloppyEmulator/releases/latest): the documents below for using it and how
+  it works, as one indexed PDF, with each release
 - [Quickstart](docs/quickstart.md): from parts to a booting 480Z
 - [The SD card](docs/sd-card.md): its files, choosing images, every setting, USB storage and the aux port
 - [Installing and updating the firmware](docs/firmware.md), including the debug header
@@ -77,5 +79,9 @@ Inside it:
 
 ## Licence
 
-GPL-3.0-or-later; see [LICENSE](LICENSE). Third-party code, and what to pass on with a built firmware, is in
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The firmware and tools are GPL-3.0-or-later; see [LICENSE](LICENSE). Third-party code, and what to pass on with a
+built firmware, is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+The documentation (the Markdown files, the pictures in `docs/images/`, and the manual made from them) is licensed
+under [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/)
+(CC BY-SA 4.0); see [LICENSE-docs](LICENSE-docs).

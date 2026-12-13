@@ -49,3 +49,17 @@ On the Pico 2, flash and restart it as `tests/pico/run_on_target.py` does, never
 [coding.md](coding.md) has the rules: the hardware-independent core never touches the Pico SDK and is
 deterministic, so it can be tested on a PC; `src/flux` is a self-contained library; `src/pico` is kept thin.
 [how-it-works.md](how-it-works.md) explains the design in plain terms.
+
+## The manual
+
+The PDF manual is made from the documents for using the unit and how it works (`tools/manual/build.py`, which
+lists them, and `tools/manual/template.typ`, its layout). It needs [pandoc](https://pandoc.org) 3.1.2 or later and
+[Typst](https://typst.app):
+
+```
+tools/manual/build.py rmfloppyemulator-manual.pdf
+```
+
+Links between the documents become links inside the PDF, and links to anything else go to GitHub; a link into the
+manual that lands on no heading stops the build. GitHub's CI builds it (`.github/workflows/manual.yml`) whenever a
+document changes, and a release attaches that PDF.
