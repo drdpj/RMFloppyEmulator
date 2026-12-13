@@ -1,24 +1,21 @@
 # Hardware
 
-Status (2026-12-01): working on a breadboard; two boards (a full one and a Lite) are being designed, with the
-SD card fitted differently on each ("Wiring the SD card"). Two MAX3232 modules drive the link, and the
-real 480Z boots CP/M through them and runs everything at 125000, the ROS's boot block included ("Wiring two MAX3232
-modules"; `docs/acceptance.md`); a USB serial adapter on the link pins was the stand-in before (`docs/testing.md`,
-level 3). The display is the 2.8" TFT or a small I2C OLED ("An OLED instead of the TFT"). The SD card is a separate micro-SD breakout on SPI0, not the TFT module's slot.
-The SD card's SPI clock is 15 MHz: with a level-shifting breakout on jumper wires, 25 MHz failed to mount and
-18.75 MHz worked (`src/pico/sd_hw_config.c`). The TFT is an ILI9341 (its ID4 reads `00 93 41`). On
-jumper wires its SPI1 writes were clean at 37.5 MHz and below, and garbled at 75 MHz (67 of 100 strips, window
-commands included; `tests/hil/run_display_probe.py`). 37.5 MHz fills the screen in 36 ms. Clockwise on the encoder,
-as wired below, is B changing before A.
+How to wire a unit for the firmware from modules, enough to put one together on a breadboard: which pin does what,
+the link to the 480Z, and why. The unit's own board (PCB, parts list, build guide and case) is in
+[RMFloppyEmulator-Hardware](https://github.com/drdpj/RMFloppyEmulator-Hardware). It uses the same pins, so the same
+firmware runs on either.
+
+Measured on the bench (a breadboard, with the SD card on a separate micro-SD breakout): the card's SPI clock is
+15 MHz, because with a level-shifting breakout on jumper wires 25 MHz failed to mount and 18.75 MHz worked
+(`src/pico/sd_hw_config.c`). The TFT is an ILI9341 (its ID4 reads `00 93 41`). On jumper wires its SPI1 writes were
+clean at 37.5 MHz and below, and garbled at 75 MHz (67 of 100 strips, window commands included;
+`tests/hil/run_display_probe.py`). 37.5 MHz fills the screen in 36 ms. Clockwise on the encoder, as wired below, is
+B changing before A.
 
 ## Decisions
 
 - **Two drives**, as the MD1/MQ2 dual unit (and MAME's `rm_mq2`). Each side of a disc is a CP/M drive: the first
   drive holds A: and C:, the second B: and D: (`docs/protocol.md`, "The drive byte").
-- **Two boards.** The full board uses the TFT module's own SD slot, so the card goes with the display. The Lite
-  will have just the OLED display (no TFT), a micro-SD socket of its own and the rotary encoder (on the board or
-  off a header: undecided). Both put the card on SPI0 (GP16 to GP19), so the firmware is the same
-  (owner, 2026-12-01).
 - **Images on an SD card**, IMD, HFE and raw IMG (RM's formats, as FlashFloppy serves them), chosen per drive on the display with a rotary encoder.
 - **Writes supported for every format, safely.** An IMD is rewritten to a temporary file and renamed into place. An
   IMG has the sectors written in place. An HFE has the written track re-encoded in place, which needs a C FM/MFM encoder in `src/flux` (useful to Disk
@@ -32,8 +29,8 @@ as wired below, is B changing before A.
   the module. These almost always carry an **ILI9341**; the bring-up firmware reads the ID to be sure, and the
   driver keeps ST7789 possible. The module also has an SD slot on its own pins and an XPT2046 touch controller
   (`T_` pins). **The touch controller is not used** (owner, 2026-11-21): the knob is the only input, and its own chip select
-  keeps it off the bus. Its pins stay unconnected. **The SD slot is not used on the bench**, where the card is on a
-  separate breakout, but the full board does use it ("Wiring the SD card").
+  keeps it off the bus. Its pins stay unconnected. The module's SD slot can hold the card, or a separate socket can
+  ("Wiring the SD card").
   Or instead, a small I2C OLED, 128 x 64 or 128 x 32 (below, "An OLED instead of the TFT").
 - **Backlight:** the module switches its own. Its `LED` pin goes through a 1 kΩ resistor (R6) to the base of an
   S8050 (Q1, marked `J3Y`), which switches the LEDs' cathodes through 10 Ω (R5). The anodes are fed from the
@@ -43,14 +40,17 @@ as wired below, is B changing before A.
 
 ## Parts
 
+For a unit from modules, as on the bench (the board's parts are in the hardware repository's
+[BOM](https://github.com/drdpj/RMFloppyEmulator-Hardware/blob/main/BOM.md)):
+
 | Part | Notes |
 |---|---|
 | Raspberry Pi Pico 2 | target |
 | Raspberry Pi Pico running debugprobe | SWD and console during development; powers the target (VBUS → Schottky → VSYS) |
-| 2.8" SPI TFT 240×320 V1.2 (ILI9341, probably) | the display. Its SD slot and touch controller aren't used |
-| micro-SD breakout (SPI) | the SD card on the bench, on SPI0. The full board uses the TFT module's slot instead, and the Lite, which has only the OLED, a micro-SD socket |
+| 2.8" SPI TFT 240×320 V1.2 (ILI9341, probably) | the display. Its touch controller isn't used; its SD slot can hold the card |
+| micro-SD breakout (SPI) | the SD card, on SPI0; or use the TFT module's own slot ("Wiring the SD card") |
 | Rotary encoder with push switch (EC11 type) | A/B/switch to ground (common `C` and one switch pin to GND), internal pull-ups on the Pico |
-| Two **MAX3232** RS-232 modules (2 drivers + 2 receivers each) | the link's 3 drivers and 3 receivers (wiring below). They run the 480Z at 125000; for a board, see "For a board" below |
+| Two **MAX3232** RS-232 modules (2 drivers + 2 receivers each) | the link's 3 drivers and 3 receivers (wiring below). They run the 480Z at 125000; for other parts, see "Other transceivers" below |
 | Plug for the 480Z's SIO/4 DIN socket | or reuse an MD1 cable |
 | micro-SD card, FAT32 or exFAT: in a micro-SD-to-SD adapter for the TFT module's full-size slot (or a full-size SD card), as it is in a breakout | images in the root or in folders (`docs/sd-card.md`). exFAT because cards over 32 GB come formatted that way |
 
@@ -80,36 +80,32 @@ the key at the bottom, and beside it the unit's own socket (below), laid out the
 <p align="center"><img src="images/link-sockets.svg" width="900" alt="The 480Z's SERIAL I/O 4 socket and the unit's J5, each seen from the panel with the key at the bottom: pin 2 at the top, 4 and 5 upper left and right, 1, 8 and 3 across the middle, 6 and 7 lower left and right. On the 480Z, 1 RTS, 2 DTR and 3 TxD are outputs, 5 CTS, 7 DCD and 8 RxD inputs, 4 signal earth, 6 not connected. On the unit, 1 CTS (GP6), 2 DCD (GP7) and 3 RxD (GP4) are outputs, 5 RTS (GP8), 7 DTR (GP9) and 8 TxD (GP5) inputs, 4 GND, 6 not connected."></p>
 
 A plug, seen from its pins, is the mirror image of a socket, and some published drawings show the mirror image of
-this too (the socket from behind), so go by the numbers moulded on the connectors, and check with a meter before connecting: with the 480Z on and nothing plugged in, pin 4 is earth (about
-10 Ω to the 480Z's 0 V, through R10), pins 5 and 7 sit a few volts positive (their pull-ups), pin 3 (TxD, idle) at
-about −10 V, and pin 6 is not connected.
+this too (the socket from behind), so go by the numbers moulded on the connectors, and check with a meter before
+connecting: with the 480Z on and nothing plugged in, pin 4 is earth (about 10 Ω to the 480Z's 0 V, through R10),
+pins 5 and 7 sit a few volts positive (their pull-ups), pin 3 (TxD, idle) at about −10 V, and pin 6 is not
+connected.
 
-### Wiring two MAX3232 modules
+### The unit's socket and the lead
 
-A MAX3232 has two drivers and two receivers; the link needs three of each, so two modules. The data lines and the
-480Z's RTS (the reset) share the first. TIN/ROUT are the logic side (to the Pico), TOUT/RIN the RS-232 side (to the
-480Z). Take the handshake lines from the modules' pins, not their DB9s, which often carry only TXD and RXD.
-
-**The cable.** RM's disc unit interface lead (480Z Serial I/O 4 to the MD1's "480Z" socket) is a symmetric null
+**The lead.** RM's disc unit interface lead (480Z Serial I/O 4 to the MD1's "480Z" socket) is a symmetric null
 modem: 1–5, 2–7, 3–8 and 4–4, the same lead either way round (checked on an original, 2026-11-22). The MD1's socket
 therefore has the 480Z's own layout, outputs on 1, 2 and 3 and inputs on 5, 7 and 8, and the lead crosses each
-output to the other end's input. The unit's 8-pin DIN socket is wired the MD1's way, so it takes RM's lead:
+output to the other end's input. The unit's 8-pin DIN socket is wired the MD1's way, so it takes
+RM's lead, or any lead wired the same way between two 8-pin DIN plugs (parts in the hardware repository's
+[BOM](https://github.com/drdpj/RMFloppyEmulator-Hardware/blob/main/BOM.md#cable)):
 
 <p align="center"><img src="images/link-cable.svg" width="900" alt="The lead between two 8-pin DIN plugs, the plug faces seen from their pins (the mirror image of the sockets): unit pin 1 (CTS out, GP6) to 480Z pin 5 (CTS), 2 (DCD out, GP7) to 7 (DCD), 3 (RxD out, GP4) to 8 (RxD), 4 to 4 (signal earth), 5 (RTS in, GP8) to 1 (RTS), 7 (DTR in, GP9) to 2 (DTR), 8 (TxD in, GP5) to 3 (TxD); pin 6 not connected at either end."></p>
 
-| Socket pin | Direction | Module | Pico 2 | Lead takes it to 480Z J5 | 480Z signal |
-|---|---|---|---|---|---|
-| 1 | out | 1: T2IN ← GP6 (pin 9), T2OUT → socket | GP6 | 5 | CTS (480Z input) |
-| 2 | out | 2: T1IN ← GP7 (pin 10), T1OUT → socket | GP7 | 7 | DCD (480Z input) |
-| 3 | out | 1: T1IN ← GP4 (pin 6), T1OUT → socket | GP4, UART1 TX | 8 | RxD (480Z input) |
-| 4 | | both GNDs | GND (pin 8) | 4 | signal earth |
-| 5 | in | 1: R2IN ← socket, R2OUT → GP8 (pin 11) | GP8 | 1 | RTS (480Z output) |
-| 6 | | not connected | | | |
-| 7 | in | 2: R1IN ← socket, R1OUT → GP9 (pin 12) | GP9 | 2 | DTR (480Z output) |
-| 8 | in | 1: R1IN ← socket, R1OUT → GP5 (pin 7) | GP5, UART1 RX | 3 | TxD (480Z output) |
-
-Module 2's T2IN goes to GND (a floating CMOS input can oscillate), and its R2OUT is not connected. The transceivers
-invert as the firmware expects (`LINK_UART_ASSERTED_LEVEL`), as the FT232R's active-low handshake pins did.
+| Unit socket pin | Direction | Pico 2 | Lead takes it to 480Z J5 | 480Z signal |
+|---|---|---|---|---|
+| 1 | out | GP6 | 5 | CTS (480Z input) |
+| 2 | out | GP7 | 7 | DCD (480Z input) |
+| 3 | out | GP4, UART1 TX | 8 | RxD (480Z input) |
+| 4 | | GND | 4 | signal earth |
+| 5 | in | GP8 | 1 | RTS (480Z output) |
+| 6 | | not connected | | |
+| 7 | in | GP9 | 2 | DTR (480Z output) |
+| 8 | in | GP5, UART1 RX | 3 | TxD (480Z output) |
 
 **Checking it**, before the 480Z is connected: with the Pico running, at the far end of RM's lead, pin 4 is 0 V,
 pins 5 and 7 (CTS and DCD, both asserted while the unit waits for a command) are positive, and pin 8 (our TxD,
@@ -117,17 +113,17 @@ idle at mark) is negative.
 
 ### Two ways to connect it
 
-- **A DIN socket, wired as the back of the MD1** (the table above). It takes a crossover lead: RM's own, or any lead
-  wired 1–5, 2–7, 3–8, 4–4 between two 8-pin DIN plugs. This is what the breadboard uses and what was tested on
-  the real 480Z.
+Either works; if a unit has both, wired in parallel, connect only one lead at a time.
+
+- **A DIN socket, wired as the back of the MD1** (the table above), taking the crossover lead. This is what was
+  tested on the real 480Z.
 - **A 7-pin header** (one row, 2.54 mm), which feeds a lead ending in an 8-pin DIN plug that goes straight into the
-  480Z's SIO/4, with no other lead. The crossing is done on the board, so the header is numbered from the 480Z's
+  480Z's SIO/4, with no other lead. The crossing is done in the unit's wiring, so the header is numbered from the 480Z's
   side and the lead is straight through: header pins 1–5 go to plug pins 1–5, header 6 to plug 7 and header 7 to
   plug 8 (the 480Z's pin 6 is not connected). The 480Z's outputs then arrive on 1–3, ground on 4 and its inputs
   on 5–7.
 
-The signal names are the IDC's own [D12794 sheet 2; `docs/protocol.md`, "Physical layer"]; the module wiring is
-as in the table above.
+The signal names are the IDC's own [D12794 sheet 2; `docs/protocol.md`, "Physical layer"].
 
 | Header pin | Plug pin (480Z J5) | 480Z signal | Direction (ours) | Pico 2 | Our signal (IDC name) |
 |---|---|---|---|---|---|
@@ -146,6 +142,27 @@ With nothing connected, the IDC's inputs read asserted (it pulls them up on the 
 (an RS-232 receiver's input pulls down to mark, and the Pico's pull-ups on GP8 and GP9 do the same with no
 transceiver). This only matters with no 480Z connected, because a connected 480Z drives both lines.
 
+### Wiring two MAX3232 modules
+
+A MAX3232 has two drivers and two receivers; the link needs three of each, so two modules. The data lines and the
+480Z's RTS (the reset) share the first. TIN/ROUT are the logic side (to the Pico), TOUT/RIN the RS-232 side (to the
+480Z). Take the handshake lines from the modules' pins, not their DB9s, which often carry only TXD and RXD.
+
+The modules' wiring, from the Pico 2 to the unit's socket (the table above):
+
+| Module | Logic side (Pico 2) | RS-232 side (unit socket pin) |
+|---|---|---|
+| 1 | T1IN ← GP4 (pin 6), UART1 TX | T1OUT → 3 (RxD to the 480Z) |
+| 1 | T2IN ← GP6 (pin 9) | T2OUT → 1 (CTS to the 480Z) |
+| 1 | R1OUT → GP5 (pin 7), UART1 RX | R1IN ← 8 (TxD from the 480Z) |
+| 1 | R2OUT → GP8 (pin 11) | R2IN ← 5 (RTS from the 480Z) |
+| 2 | T1IN ← GP7 (pin 10) | T1OUT → 2 (DCD to the 480Z) |
+| 2 | R1OUT → GP9 (pin 12) | R1IN ← 7 (DTR from the 480Z) |
+| both | GND (pin 8) | GND → 4 (signal earth) |
+
+Module 2's T2IN goes to GND (a floating CMOS input can oscillate), and its R2OUT is not connected. The transceivers
+invert as the firmware expects (`LINK_UART_ASSERTED_LEVEL`), as the FT232R's active-low handshake pins did.
+
 **Power: 3V3 (pin 36).** That is enough for the 480Z at 125000 (below), and keeps 5 V off the Pico's pins. The
 drivers then give about ±5.5 V. VSYS (pin 39) works too: the RP2350's GPIOs are 5 V tolerant while the chip is
 powered (not the ADC pins, GP26–GP29, which the link doesn't use), unlike the RP2040's, so 5 V on GP5, GP8 and GP9
@@ -162,11 +179,11 @@ modules' own capacitors V+ was +8.5 V but V− only −4.2 V; 910 nF ceramics ac
 the 480Z's socket the data line then rose in 0.76 us and fell in 1.2 us, swinging about +8.7 V to −6 V; a lone bit
 was within 0.5 us of its 8 us.
 
-### For a board
+### Other transceivers
 
-- **Two TI MAX3232s, as the boards use:** from 3V3, with the datasheet's 0.1 µF capacitors for 3.3 V, and 250 kbps
+- **Two bare TI MAX3232s** (MAX3232CD, SOIC-16) instead of the modules: from 3V3, with the datasheet's 0.1 µF capacitors for 3.3 V, and 250 kbps
   guaranteed, which covers 125000 baud with margin. The V− sag measured above was in the cheap modules, not in this
-  part. 0.1 µF ceramics lose some capacitance under bias, so on the first board check that V− is about −5 V or lower.
+  part. 0.1 µF ceramics lose some capacitance under bias, so check that V− is about −5 V or lower.
 - **TI MAX3243E (or TRS3243E):** 3 drivers and 5 receivers in one chip from 3.3 V, guaranteed 250 kbps into 3 kΩ ‖
   1000 pF, ±15 kV ESD. Not Maxim's MAX3243, guaranteed only 120 kbps. Tie FORCEON and FORCEOFF high so it never
   powers down. Use capacitors that keep their value under bias (X7R or X5R, ≥ 0.47 µF): the modules' own let V−
@@ -199,9 +216,8 @@ and 38).
 | GP26 | 31 | rotary encoder push switch |
 
 Free: GP10, GP11 (14, 15), GP27, GP28 (32, 34). GP10/GP11 are I2C1's SDA and SCL, for an OLED (below). GP27/GP28 were for the touch controller, which isn't used. The SWD
-pins are on the Pico 2's own debug header, so no GPIOs go to debugging. On the boards, those and the console (GP0/GP1)
-come out on a 6-pin `DEBUG` header for a debugprobe: `GND`, `SWDIO`, `SWCLK`, `RX` (GP1), `TX` (GP0) and `+5V`
-(into the board's 5 V through a diode). Its wiring to the probe is in `docs/firmware.md`, "The debug header".
+pins are on the Pico 2's own debug header, so no GPIOs go to debugging. A debugprobe takes those and the console
+(GP0/GP1): `docs/firmware.md`, "The debug header".
 
 Checked against the RP2350 datasheet's function table (2026-11-21): GP12–15 are SPI1 RX, CSn, SCK and TX, and
 GP16–19 are SPI0's, so each bus is on its own pins with no overlap with the console (GP0/1), the link (GP4–9) or the
@@ -258,10 +274,9 @@ the bus can't go above it. Unplug the probe's USB before changing modules.
 
 The card is on SPI0 by itself (`src/pico/sd_hw_config.c`), at 15 MHz, with no card-detect pin: the firmware
 checks every few seconds whether the card answers. It runs from 3.3 V. There are three ways to fit it, all on the
-same four GPIOs, so the firmware doesn't change; fit only one at a time. The bench uses a breakout, the full board
-the TFT module's slot, and the Lite a bare socket.
+same four GPIOs, so the firmware doesn't change; fit only one at a time.
 
-**A micro-SD breakout** (on the bench now). Most have their own 3.3 V regulator and a level shifter, and are meant
+**A micro-SD breakout**, as on the bench. Most have their own 3.3 V regulator and a level shifter, and are meant
 for 5 V: give one of those VSYS (pin 39, about 4.7 V), as on the bench, because from 3.3 V its regulator leaves the
 card below 3 V. A breakout with no regulator goes on 3V3(OUT) (pin 36) instead.
 
@@ -274,7 +289,7 @@ card below 3 V. A breakout with no regulator goes on 3V3(OUT) (pin 36) instead.
 | breakout `SCK` (`CLK`) | | 24 | GP18 (SPI0 SCK) |
 | breakout `MOSI` (`DI`) | | 25 | GP19 (SPI0 TX) |
 
-**A bare micro-SD socket**, for the Lite board. The card's pins in SPI mode (SD Physical Layer Simplified Specification):
+**A bare micro-SD socket.** The card's pins in SPI mode (SD Physical Layer Simplified Specification):
 note that **VDD is the supply, +3.3 V, and VSS is ground**.
 
 | Card pin | Name | SPI role | To |
@@ -292,7 +307,7 @@ The pull-ups hold the lines the card samples at power-up and while CS is high; 1
 about 10 µF from VDD to VSS at the socket: a card draws its current in bursts while it writes. A socket's own
 card-detect switch, if it has one, needn't be wired.
 
-**The MSP2806's own SD slot** (the TFT module's; the full board): its `SD_CS`, `SD_MOSI`, `SD_MISO` and `SD_SCK` go to GP17, GP19,
+**The TFT module's own SD slot:** its `SD_CS`, `SD_MOSI`, `SD_MISO` and `SD_SCK` go to GP17, GP19,
 GP16 and GP18 as above. The slot is powered from the module's own supply, so it needs no wire of its own, but
 then the card is on the TFT module and leaves with it.
 
@@ -316,7 +331,7 @@ other way. Never feed 5 V into VBUS from elsewhere while the socket goes to a PC
 whole unit draws a few hundred mA at most with the TFT lit, within what a USB port gives. On a PC, the same lead
 gives the PC the card if `usb-storage = yes` (`docs/sd-card.md`).
 
-## Software pieces this needs (milestone 6 in docs/plan.md)
+## The firmware's pieces for this hardware
 
 - **SD/FAT:** FatFs, with exFAT enabled as well as FAT32, through carlk3's `no-OS-FatFS-SD-SDIO-SPI-RPi-Pico` (Apache-2.0, and FatFs's BSD-style licence:
   both compatible with GPL-3.0). Vendored in `third_party/` and listed in `THIRD-PARTY-NOTICES.md`.
@@ -342,7 +357,7 @@ gives the PC the card if `usb-storage = yes` (`docs/sd-card.md`).
   socket, whose sectors are the SD card's, read and written through the SD driver under FatFs. The card is the
   PC's or the unit's, never both (`src/core/usb_share.c` decides, `src/pico/menu_host.c` does it); `docs/sd-card.md`,
   "USB storage". The SDK tells the USB controller VBUS is always there, so an unplugged lead looks like a suspend:
-  GP24, the board's VBUS sense, tells them apart. The device uses pid.codes' test IDs (`1209:0001`) for now.
+  GP24, the Pico 2's VBUS sense, tells them apart. The device uses pid.codes' test IDs (`1209:0001`) for now.
 - **USB serial:** `src/pico/usb_serial.c`, a CDC serial port in the same USB device, carrying the IDC's aux port
   (its SIO channel A) to a program on the PC (`docs/sd-card.md`, "USB serial: the aux port"). The unit has no
   connector of its own for the aux port.

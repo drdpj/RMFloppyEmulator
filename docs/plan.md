@@ -168,7 +168,7 @@ The approach is a C reimplementation of the disk unit's command set, with a stag
 - **Milestone 7** (interface hardware): working on a breadboard (2026-11-22 to 24). The real 480Z boots CP/M, all at
   125000, and passes `docs/acceptance.md` but for the production cable; the board and its cable are still to come.
   - Two MAX3232 modules on the link pins, an 8-pin DIN socket wired the MD1's way, and RM's own disc unit lead,
-    which is a symmetric null modem (1–5, 2–7, 3–8, 4–4; `docs/hardware.md`, "Wiring two MAX3232 modules").
+    which is a symmetric null modem (1–5, 2–7, 3–8, 4–4; `docs/hardware.md`, "The unit's socket and the lead").
   - On the real 480Z (ROS 1.2), at 125000 the boot block went out whole and correctly paced by DTR, but the 480Z lost
     bytes and showed "Disc Error". Found from the ROS: the third byte of the go-fast reply is the time constant the
     480Z loads into its CTC0, so the unit sets the 480Z's fast rate (`docs/protocol.md`, "Framing and baud rate").
@@ -182,7 +182,7 @@ The approach is a C reimplementation of the disk unit's command set, with a stag
     until 2026-11-24 (below). Decided (owner, 2026-11-23): keep the split, as a setting, and find the cause later.
   - With the modules back on 3V3 (about ±5.5 V), `PIP B:=A:*.*[V]` copied the whole system disc to a blank image
     and verified it at 125000, with no errors: 550 KB across the link, no parity errors, no resets. So a ±5.4 V
-    transceiver from 3.3 V (the TI MAX3243E) is enough for the board (`docs/hardware.md`, "For a board").
+    transceiver from 3.3 V (the TI MAX3243E) is enough for the board (`docs/hardware.md`, "Other transceivers").
   - Also passed on the 480Z (2026-11-23): swapping images from the knob at `A>`, RM's FORMAT and VERIFY of an IMD in
     drive B, and the 4MATION games with their own loaders: Flowers of Crystal from the repaired IMD, and Dragon World
     from its IMD and from the HFE rebuilt from its flux capture, the first HFE on the real machine. Then FORMAT and
