@@ -75,18 +75,12 @@ one place (`src/pico/link_uart.c`). GP5, GP8 and GP9 have the Pico's pull-ups on
 idles at mark and RTS and DTR read deasserted. A floating RX would read as breaks, which come in as `00` bytes.
 J5 pin numbers are from the 480Z main board schematic, and RM's LINK 480Z Information File ("Peripheral Interfaces",
 SERIAL I/O 4) gives the same list. The socket is an 8-pin DIN with pin 8 in the centre. Seen from the back panel, with
-the key at the bottom:
+the key at the bottom, and beside it the unit's own socket (below), laid out the same way:
 
-```
-        2
-    4       5
-  1     8     3
-    6       7
-       key
-```
+<p align="center"><img src="images/link-sockets.svg" width="900" alt="The 480Z's SERIAL I/O 4 socket and the unit's J5, each seen from the panel with the key at the bottom: pin 2 at the top, 4 and 5 upper left and right, 1, 8 and 3 across the middle, 6 and 7 lower left and right. On the 480Z, 1 RTS, 2 DTR and 3 TxD are outputs, 5 CTS, 7 DCD and 8 RxD inputs, 4 signal earth, 6 not connected. On the unit, 1 CTS (GP6), 2 DCD (GP7) and 3 RxD (GP4) are outputs, 5 RTS (GP8), 7 DTR (GP9) and 8 TxD (GP5) inputs, 4 GND, 6 not connected."></p>
 
-Some published drawings show the mirror image of this (the socket from behind), so go by the numbers moulded on the
-connectors, and check with a meter before connecting: with the 480Z on and nothing plugged in, pin 4 is earth (about
+A plug, seen from its pins, is the mirror image of a socket, and some published drawings show the mirror image of
+this too (the socket from behind), so go by the numbers moulded on the connectors, and check with a meter before connecting: with the 480Z on and nothing plugged in, pin 4 is earth (about
 10 Ω to the 480Z's 0 V, through R10), pins 5 and 7 sit a few volts positive (their pull-ups), pin 3 (TxD, idle) at
 about −10 V, and pin 6 is not connected.
 
@@ -100,6 +94,8 @@ A MAX3232 has two drivers and two receivers; the link needs three of each, so tw
 modem: 1–5, 2–7, 3–8 and 4–4, the same lead either way round (checked on an original, 2026-11-22). The MD1's socket
 therefore has the 480Z's own layout, outputs on 1, 2 and 3 and inputs on 5, 7 and 8, and the lead crosses each
 output to the other end's input. The unit's 8-pin DIN socket is wired the MD1's way, so it takes RM's lead:
+
+<p align="center"><img src="images/link-cable.svg" width="900" alt="The lead between two 8-pin DIN plugs, the plug faces seen from their pins (the mirror image of the sockets): unit pin 1 (CTS out, GP6) to 480Z pin 5 (CTS), 2 (DCD out, GP7) to 7 (DCD), 3 (RxD out, GP4) to 8 (RxD), 4 to 4 (signal earth), 5 (RTS in, GP8) to 1 (RTS), 7 (DTR in, GP9) to 2 (DTR), 8 (TxD in, GP5) to 3 (TxD); pin 6 not connected at either end."></p>
 
 | Socket pin | Direction | Module | Pico 2 | Lead takes it to 480Z J5 | 480Z signal |
 |---|---|---|---|---|---|

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" font-family="sans-serif" font-size="14">
+<rect width="1000" height="420" fill="#fff"/>
+<text x="500" y="30" text-anchor="middle" font-size="19" font-weight="bold">The link's 8-pin DIN sockets, seen from the panel</text>
+<text x="500" y="52" text-anchor="middle" fill="#444">Key at the bottom, pin 8 in the centre. A plug, seen from its pins, is the mirror image.</text>
+<text x="150" y="92" text-anchor="middle" font-weight="bold">480Z: SERIAL I/O 4 (J5)</text>
+<text x="150" y="110" text-anchor="middle" fill="#444" font-size="12">on the 480Z's back panel</text>
+<circle cx="150" cy="230" r="92" fill="#e8e8e8" stroke="#555" stroke-width="3"/>
+<circle cx="150" cy="230" r="78" fill="#fafafa" stroke="#888" stroke-width="1.5"/>
+<rect x="141" y="296" width="18" height="18" fill="#555"/>
+<circle cx="98.0" cy="230.0" r="12" fill="#2471a3"/><text x="98.0" y="235.0" text-anchor="middle" fill="#fff" font-weight="bold">1</text>
+<circle cx="150.0" cy="178.0" r="12" fill="#8e44ad"/><text x="150.0" y="183.0" text-anchor="middle" fill="#fff" font-weight="bold">2</text>
+<circle cx="202.0" cy="230.0" r="12" fill="#17a589"/><text x="202.0" y="235.0" text-anchor="middle" fill="#fff" font-weight="bold">3</text>
+<circle cx="113.2" cy="193.2" r="12" fill="#222"/><text x="113.2" y="198.2" text-anchor="middle" fill="#fff" font-weight="bold">4</text>
+<circle cx="186.8" cy="193.2" r="12" fill="#c0392b"/><text x="186.8" y="198.2" text-anchor="middle" fill="#fff" font-weight="bold">5</text>
+<circle cx="113.2" cy="266.8" r="12" fill="#aaa"/><text x="113.2" y="271.8" text-anchor="middle" fill="#fff" font-weight="bold">6</text>
+<circle cx="186.8" cy="266.8" r="12" fill="#d68910"/><text x="186.8" y="271.8" text-anchor="middle" fill="#fff" font-weight="bold">7</text>
+<circle cx="150.0" cy="230.0" r="12" fill="#27ae60"/><text x="150.0" y="235.0" text-anchor="middle" fill="#fff" font-weight="bold">8</text>
+<circle cx="270" cy="135" r="11" fill="#2471a3"/><text x="270" y="140" text-anchor="middle" fill="#fff" font-weight="bold">1</text>
+<text x="288" y="140">RTS (out)</text>
+<text x="395" y="140" fill="#666" font-size="12">resets the unit to 9600 baud</text>
+<circle cx="270" cy="161" r="11" fill="#8e44ad"/><text x="270" y="166" text-anchor="middle" fill="#fff" font-weight="bold">2</text>
+<text x="288" y="166">DTR (out)</text>
+<text x="395" y="166" fill="#666" font-size="12">the unit may send</text>
+<circle cx="270" cy="187" r="11" fill="#17a589"/><text x="270" y="192" text-anchor="middle" fill="#fff" font-weight="bold">3</text>
+<text x="288" y="192">TxD (out)</text>
+<text x="395" y="192" fill="#666" font-size="12">data to the unit</text>
+<circle cx="270" cy="213" r="11" fill="#222"/><text x="270" y="218" text-anchor="middle" fill="#fff" font-weight="bold">4</text>
+<text x="288" y="218">signal earth</text>
+<circle cx="270" cy="239" r="11" fill="#c0392b"/><text x="270" y="244" text-anchor="middle" fill="#fff" font-weight="bold">5</text>
+<text x="288" y="244">CTS (in)</text>
+<text x="395" y="244" fill="#666" font-size="12">the unit wants a byte</text>
+<circle cx="270" cy="265" r="11" fill="#aaa"/><text x="270" y="270" text-anchor="middle" fill="#fff" font-weight="bold">6</text>
+<text x="288" y="270" fill="#999">not connected</text>
+<circle cx="270" cy="291" r="11" fill="#d68910"/><text x="270" y="296" text-anchor="middle" fill="#fff" font-weight="bold">7</text>
+<text x="288" y="296">DCD (in)</text>
+<text x="395" y="296" fill="#666" font-size="12">held asserted</text>
+<circle cx="270" cy="317" r="11" fill="#27ae60"/><text x="270" y="322" text-anchor="middle" fill="#fff" font-weight="bold">8</text>
+<text x="288" y="322">RxD (in)</text>
+<text x="395" y="322" fill="#666" font-size="12">data from the unit</text>
+<text x="650" y="92" text-anchor="middle" font-weight="bold">The unit: J5</text>
+<text x="650" y="110" text-anchor="middle" fill="#444" font-size="12">wired as the back of the MD1</text>
+<circle cx="650" cy="230" r="92" fill="#e8e8e8" stroke="#555" stroke-width="3"/>
+<circle cx="650" cy="230" r="78" fill="#fafafa" stroke="#888" stroke-width="1.5"/>
+<rect x="641" y="296" width="18" height="18" fill="#555"/>
+<circle cx="598.0" cy="230.0" r="12" fill="#c0392b"/><text x="598.0" y="235.0" text-anchor="middle" fill="#fff" font-weight="bold">1</text>
+<circle cx="650.0" cy="178.0" r="12" fill="#d68910"/><text x="650.0" y="183.0" text-anchor="middle" fill="#fff" font-weight="bold">2</text>
+<circle cx="702.0" cy="230.0" r="12" fill="#27ae60"/><text x="702.0" y="235.0" text-anchor="middle" fill="#fff" font-weight="bold">3</text>
+<circle cx="613.2" cy="193.2" r="12" fill="#222"/><text x="613.2" y="198.2" text-anchor="middle" fill="#fff" font-weight="bold">4</text>
+<circle cx="686.8" cy="193.2" r="12" fill="#2471a3"/><text x="686.8" y="198.2" text-anchor="middle" fill="#fff" font-weight="bold">5</text>
+<circle cx="613.2" cy="266.8" r="12" fill="#aaa"/><text x="613.2" y="271.8" text-anchor="middle" fill="#fff" font-weight="bold">6</text>
+<circle cx="686.8" cy="266.8" r="12" fill="#8e44ad"/><text x="686.8" y="271.8" text-anchor="middle" fill="#fff" font-weight="bold">7</text>
+<circle cx="650.0" cy="230.0" r="12" fill="#17a589"/><text x="650.0" y="235.0" text-anchor="middle" fill="#fff" font-weight="bold">8</text>
+<circle cx="770" cy="135" r="11" fill="#c0392b"/><text x="770" y="140" text-anchor="middle" fill="#fff" font-weight="bold">1</text>
+<text x="788" y="140">CTS out</text>
+<text x="895" y="140" fill="#666" font-size="12">GP6</text>
+<circle cx="770" cy="161" r="11" fill="#d68910"/><text x="770" y="166" text-anchor="middle" fill="#fff" font-weight="bold">2</text>
+<text x="788" y="166">DCD out</text>
+<text x="895" y="166" fill="#666" font-size="12">GP7</text>
+<circle cx="770" cy="187" r="11" fill="#27ae60"/><text x="770" y="192" text-anchor="middle" fill="#fff" font-weight="bold">3</text>
+<text x="788" y="192">RxD out</text>
+<text x="895" y="192" fill="#666" font-size="12">GP4 (TX)</text>
+<circle cx="770" cy="213" r="11" fill="#222"/><text x="770" y="218" text-anchor="middle" fill="#fff" font-weight="bold">4</text>
+<text x="788" y="218">signal earth</text>
+<text x="895" y="218" fill="#666" font-size="12">GND</text>
+<circle cx="770" cy="239" r="11" fill="#2471a3"/><text x="770" y="244" text-anchor="middle" fill="#fff" font-weight="bold">5</text>
+<text x="788" y="244">RTS in</text>
+<text x="895" y="244" fill="#666" font-size="12">GP8</text>
+<circle cx="770" cy="265" r="11" fill="#aaa"/><text x="770" y="270" text-anchor="middle" fill="#fff" font-weight="bold">6</text>
+<text x="788" y="270" fill="#999">not connected</text>
+<circle cx="770" cy="291" r="11" fill="#8e44ad"/><text x="770" y="296" text-anchor="middle" fill="#fff" font-weight="bold">7</text>
+<text x="788" y="296">DTR in</text>
+<text x="895" y="296" fill="#666" font-size="12">GP9</text>
+<circle cx="770" cy="317" r="11" fill="#17a589"/><text x="770" y="322" text-anchor="middle" fill="#fff" font-weight="bold">8</text>
+<text x="788" y="322">TxD in</text>
+<text x="895" y="322" fill="#666" font-size="12">GP5 (RX)</text>
+<text x="500" y="380" text-anchor="middle" fill="#444" font-size="12">Each wire keeps its colour across the lead: the unit's pin 1 (red) reaches the 480Z's pin 5. In and out are each end's own.</text>
+<text x="500" y="400" text-anchor="middle" fill="#444" font-size="12">Go by the numbers moulded on the connectors, and check with a meter before connecting.</text>
+</svg>
