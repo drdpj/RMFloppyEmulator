@@ -82,6 +82,7 @@ typedef struct {
     uint32_t fast_baud;     /* the rate command 00 switches to: LINK_BAUD_FAST or LINK_BAUD_HALF */
     uint32_t boot_baud;     /* the same, when that 00 came from the 480Z's ROS (link_set_boot_baud) */
     bool last_parity_error; /* the last byte link_get() returned had a parity error */
+    bool record_acks;       /* each 128-byte record is acknowledged (00, or FF to send it again) */
 } link_t;
 
 /* Starts the link at 9600 baud, going fast at 125000 every time, as the IDC does. */
@@ -116,6 +117,14 @@ link_status_t link_put(link_t *l, uint8_t byte);
  * control"]. On for the boot block (command FF) only: the boot code and the CP/M BIOS hold DTR up through a record.
  */
 void link_set_paced(link_t *l, bool paced);
+
+/*
+ * Record acknowledgements on (the default: the 480Z's serial link) or off. The RM 380Z's IDC port has none: its
+ * ROM takes a record with INIR and reads the result at once, and sends one with OTIR and reads the result at once
+ * (380Z Network Boot ROM 2.1A, F2A2-F2BC and F324-F34E), and its IDC sends and takes a record with neither
+ * (IDC 1.0L 0D14, 0D25).
+ */
+void link_set_record_acks(link_t *l, bool on);
 
 /* Command 00: replies 5A 00 and the fast rate's time constant (01 for 125000), waits for it to leave, then
  * switches to the fast rate: the boot rate if the 00 (the last byte link_get() returned) had a parity error. */

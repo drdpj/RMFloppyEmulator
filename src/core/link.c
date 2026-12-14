@@ -36,6 +36,7 @@ void link_init(link_t *l, const link_io_t *io) {
     l->fast_baud = LINK_BAUD_FAST;
     l->boot_baud = LINK_BAUD_FAST;
     l->last_parity_error = false;
+    l->record_acks = true;
     io->set_baud(io->ctx, LINK_BAUD_SLOW);
 }
 
@@ -47,6 +48,11 @@ void link_set_boot_baud(link_t *l, uint32_t baud) {
 void link_set_fast_baud(link_t *l, uint32_t baud) {
     RMFE_ASSERT(l && (baud == LINK_BAUD_FAST || baud == LINK_BAUD_HALF));
     l->fast_baud = baud;
+}
+
+void link_set_record_acks(link_t *l, bool on) {
+    RMFE_ASSERT(l);
+    l->record_acks = on;
 }
 
 void link_set_paced(link_t *l, bool paced) {
@@ -90,6 +96,7 @@ link_status_t link_send_record(link_t *l, const uint8_t record[LINK_RECORD]) {
             link_status_t st = link_put(l, record[i]);
             if (st != LINK_OK) return st;
         }
+        if (!l->record_acks) return LINK_OK;
         uint8_t ack;
         link_status_t st = link_get(l, &ack);
         if (st != LINK_OK) return st;
@@ -106,6 +113,7 @@ link_status_t link_recv_record(link_t *l, uint8_t record[LINK_RECORD]) {
             if (st != LINK_OK) return st;
             any_parity = any_parity || pe;
         }
+        if (!l->record_acks) return LINK_OK;
         link_status_t st = link_put(l, any_parity ? LINK_BLOCK_RETRY : LINK_BLOCK_OK);
         if (st != LINK_OK) return st;
         if (!any_parity) return LINK_OK;

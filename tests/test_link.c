@@ -219,6 +219,27 @@ static void test_recv_record_with_a_parity_error_asks_again_with_ff(void) {
     TEST_ASSERT_EQUAL_HEX8_ARRAY(want, f.out, 2);
 }
 
+static void test_without_record_acks_a_record_is_sent_once_and_no_ack_is_read(void) {
+    script[0] = (fake_in_t)FB(0xFF); /* left unread: it is the host's next byte, not an acknowledgement */
+    start(1);
+    link_set_record_acks(&l, false);
+    TEST_ASSERT_EQUAL(LINK_OK, link_send_record(&l, rec));
+    TEST_ASSERT_EQUAL_size_t(LINK_RECORD, f.nout);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(rec, f.out, LINK_RECORD);
+    uint8_t b;
+    TEST_ASSERT_EQUAL(LINK_OK, link_get(&l, &b));
+    TEST_ASSERT_EQUAL_HEX8(0xFF, b);
+}
+
+static void test_without_record_acks_a_received_record_is_not_acknowledged(void) {
+    size_t n = fake_bytes(script, 0, rec, LINK_RECORD);
+    start(n);
+    link_set_record_acks(&l, false);
+    TEST_ASSERT_EQUAL(LINK_OK, link_recv_record(&l, got));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(rec, got, LINK_RECORD);
+    TEST_ASSERT_EQUAL_size_t(0, f.nout);
+}
+
 static void test_reset_in_the_middle_of_a_record_abandons_it(void) {
     size_t n = fake_bytes(script, 0, rec, 40);
     script[n++] = (fake_in_t)FRESET;
@@ -249,6 +270,8 @@ int main(void) {
     RUN_TEST(test_send_record_repeats_until_acknowledged_with_00);
     RUN_TEST(test_recv_record_clean_is_acknowledged_00);
     RUN_TEST(test_recv_record_with_a_parity_error_asks_again_with_ff);
+    RUN_TEST(test_without_record_acks_a_record_is_sent_once_and_no_ack_is_read);
+    RUN_TEST(test_without_record_acks_a_received_record_is_not_acknowledged);
     RUN_TEST(test_reset_in_the_middle_of_a_record_abandons_it);
     return UNITY_END();
 }
