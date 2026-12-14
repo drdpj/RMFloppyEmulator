@@ -203,6 +203,7 @@ timeout 300 ctest --test-dir build-tests -L mame --output-on-failure
   | `copyfile` | RM's COPYFILE A to B |
   | `dragon_world`, `flowers_of_crystal` | the 4MATION loaders on the repaired images: two sectors 08, found by rotation |
   | `dragon_world_from_scp`, `flowers_of_crystal_rebuilt` | the same, on the images rebuilt from the SCP captures |
+  | `doc` | RM's IDC diagnostic, DOC 1.0b, reads the error log (`09`) after a missing sector read by `0E` and by `02`, and a write to a write-protected disc (`0F`), and after a log-in (`01`) clears it |
   | `prestel` | RM's Prestel terminal (Telesoftware 3.00) uploads its modem routine (`0A`), runs it (`0B`), opens the aux port and polls it, leaves and runs it again: the routine as we do it, against the real ROM running it. Nothing is sent on the aux port, because MAME's unit doesn't clock its channel A (`docs/protocol.md`). Its link is still busy at the end (`busy-at-end`) |
 
 - **Declared differences from MAME** (`differs` in a scenario) are the only exception to "the discs must
@@ -416,6 +417,7 @@ tests/hil/run_mame_linked.py --restore                              # put the ca
 | `480Z_viewdata_QD.IMD`: the QD system disc with both Prestel programs: `BASICSV.COM`, `TERMINAL.BAS` and Microviewdata's programs on side 0, and side 1 of `MVIEWDTA.IMD` (its demo database, `DEMO.DBF`/`DEMO.IDX`, which Microviewdata's `STARTUP.CFG` names as `C:DEMO`) on side 1 (`cpmdw --vol=side1 put`); master in `background-docs/repaired/` | `testdata/images/` | level 4 |
 | `480Z_prestel_terminal.IMD`: the CP/M system disc with `BASICSV.COM` and `TERMINAL.BAS` added, which boots and runs the Prestel terminal; master in `background-docs/repaired/` | `testdata/images/` | level 4 |
 | RM's Prestel software, for its IDC routine: `BASICSV4.COM` (Telesoftware 3.00, from `VIEWDATA.IMD`) and `DISPLAY.COM` (Microviewdata 2.0) | `testdata/software/` (extracted from your images with `cpmdw get`) | `test_idc_aux` (level 1) |
+| `doc_480z.IMD`: the CP/M system disc with RM's IDC diagnostic `DOC.COM` added (`cpmdw put`, from `testdata/software/doc.com`); master in `background-docs/repaired/` | `testdata/images/` | level 2 (`doc`) |
 | 480Z disk images | `testdata/images/` (copies of your own) | levels 2–4 |
 | Repaired 4MATION IMDs that boot (`*_both-sector-08.IMD`, made with `tools/imd/add_duplicate_sector.py`); masters in `background-docs/repaired/` | `testdata/images/` | level 2 (MAME boot), level 4 |
 | SCP captures of the 4MATION originals (`480Z_4MATION_*_1985.scp`, read at 360 rpm) | `testdata/images/` (copied from `background-docs/`) | `scp_4mation_*` (level 1, label `realdata`) |

@@ -207,7 +207,7 @@ intercept commands [IDC3 0055, 0a97].
 | `06` | 0BB5 | **Probe disk format.** Parameter: drive byte. Reads address marks on track max(IY+7 & FE, 4), trying both densities. Replies: parameter status; then, once an ID has been read, the status again [IDC3 0c52] and a **format byte**: bits 0–1 = (IY+1)&3, bit 2 = side flag (FE91 bit 6), bit 3 = (IY+1) bit 4. Seen: `00 00 0A`. If no ID can be read, one byte instead: the error status \| type bits [IDC3 0bf9] | boot | trace + IDC3 |
 | `07` | 0C7C | Set the retry count: parameter `n` < 10h (else `20`), FE9D = n + 1 | not seen | IDC3 |
 | `08` | 0C8C | **Flush the write cache.** Parameter: drive byte. Bit 3 set: flush the dirty buffers of **all** drives (FE9E = FF skips the per-drive check at 1067). Clear: flush only this drive's. Replies: parameter status, then the result once the physical writes (and verifies) are done; an error has bit 0 added (`41` for a write-protected disc) | yes, after writes (`20`) | trace + IDC3 |
-| `09` | 0CA3 | **Not implemented** (answered as an unknown command): the 7 bytes are the IDC's internal drive table, not yet decoded, and nothing traced uses `09`. Get drive parameters. Parameter: drive 0–7 (else `20`). Replies: status, then 7 bytes from the drive table (IY+8 … IY+14) | not seen | IDC3 |
+| `09` | 0CA3 | **Read the error log.** Parameter: drive byte; after the parity swap, `AND 1F` must be below 8 (else `20`). Replies: status, then 7 bytes, the counters of that logical drive (through the drive map) [IDC3 0ca3, 0527]: total errors (2 bytes, low first), seek/record-not-found errors (WD1793 status bit 4), CRC errors (bit 3), verify errors (bit 1), then retries used on operations that succeeded (2 bytes) [IDC3 0814–0832, 07f5–0811]. A failed physical operation (after its retries, where it has them) adds 1 to the total and to the counter for each of those bits; `80` or `40` add to the total only. They are counted by record I/O and cache write-back (07aa), `0E`, `0F`/`10`, `0C`/`0D`, and a failed `06`. `01` clears both sides of the drive it logs in [IDC3 0210], `05` with bit 3 clear clears every drive [IDC3 0b8d, FEAD–FF2C]. DOC 1.0b's "Error log" shows them as Total, Seek, CRC, Verify, Retries [DOC 0b6a, MAME 2026-12-14: `<09 >00 <00 >00 00 00 00 00 00 00 00`]. Implemented (`src/core/idc.c`; what we count: "Implementation status") | DOC | IDC3, trace |
 | `0A` | 0CC0 | **Upload to unit RAM.** Address and length (2 bytes each, low byte first), then status `00` or `20`. On `20` (address below E000, or address + length past FFFF) one more byte follows, from `A`: `20` on overflow, otherwise the length's high byte, and the command ends. On `00`: the data, then a 16-bit check, where the data's byte sum plus the check must be 0 mod 65536; reply `00`, or `10` if not [IDC3 0cc0, 0ef6, 0ee3, 0e78]. The 2 KB RAM is mirrored through E000–FFFF. Implemented exactly (`src/core/idc.c`) | not seen | IDC3 |
 | `0B` | 0CF0 | **Execute code in unit RAM.** Address (2 bytes, low byte first). Below E000 the IDC returns to its idle loop with no reply. Otherwise it replies `00`, `CALL`s the address, and sends whatever the code leaves in `A` [IDC3 0cf0, 0ce7]. **Our device can't run Z80 code** (see "Implementation decision"): it replies `00`; RM's Prestel modem routine, recognised by its fingerprint, is then done in C; anything else is reported on the console (address only; saving the 2 KB RAM to the card is still to do) and gets `40` as the result | Prestel software | IDC3 |
 | `0C` | 0D01 | **Format track.** Drive, track, `n` (must equal the format's sector count, else `20`), then `n` bytes into E400: the sector numbers in the order they are laid on the track (the interleave). Builds the track and writes it with FDC Write Track (`F4`) [IDC3 0317, 0363–03b7]; then re-initialises the drive tables | FORMAT, FASTCOPY | IDC3 |
@@ -242,6 +242,18 @@ sides, reformatting) uses `06`, `0E`/`0F` and `0C` for the FM track 0, then `0C`
 with `08` after each side. **SYSGEN 4.0D** uses `0E` (track 0) and `03`. **COPYFILE 4.0C** uses `02`, `04` and `08`.
 FORMAT 4.0E in quad density formats 80 tracks on each side (`0C`/`0D` for tracks up to `4F`; scenario
 `format_qd`).
+
+**DOC 1.0b** ("Intelligent Disc Controller DOC", 12/7/83: RM's IDC diagnostic, traced in MAME 2026-12-14) reaches
+the unit through the boot block's driver, ROS calls `40`–`4A` [IDC3 boot block E053, the table copied to FECD]: `40`
+→ `05` (with its parameter byte; `05 0F` at start-up, `05 n8` to set the retries), `41` → `0E`, `42` → `0F`, `43` →
+`10`, `44` → `02`, `45` → `03`, `46` → `04`, `47` → `08`, `48` → `06`, `49` → `0C`, `4A` → `0D`. Its "Error log"
+sends `09` itself, through `FA`/`FB` [DOC 0b6a]. Its "Set jitter" (wobble 0–15) writes the 480Z's own port 1D and
+never reaches the link [DOC 12a6]. If its start-up check of the ROS (call `33`) sets a flag, it reads `09`'s bytes
+from port EC instead, presumably another machine's interface; on MAME's 480Z it uses the link. Replayed into our
+command layer, its reads, physical writes, check-readable and flush match MAME byte for byte; so does `09`, read
+after a missing sector by `0E` and by `02`, after a write-protected `0F`, and after `01` clears it (MAME comparison
+scenario `doc`). **On a real 480Z** (2026-12-14, our unit, the same discs and keys as the scenario): DOC showed the
+same counts at every step.
 
 **`0A`/`0B` (code run inside the unit) have not been seen**: not in CP/M, the 4MATION loaders, FORMAT, VERIFY,
 FASTCOPY, COPYFILE or SYSGEN. They can't be ruled out by reading the boot block either: it sends command bytes passed
@@ -285,8 +297,7 @@ invisible to the 480Z, apart from the result of `08`.
 
 ### Implementation status (2026-11-21)
 
-`src/core/idc.c`, `src/core/idc_disk.c` and `src/core/idc_aux.c` implement every command except `09` (not decoded,
-never seen). `0B` runs the Prestel routine, recognised by its fingerprint, and reports anything else, unrun. Choices made where the ROM leaves the device free, or where the image stands in for hardware:
+`src/core/idc.c`, `src/core/idc_disk.c` and `src/core/idc_aux.c` implement every command. `0B` runs the Prestel routine, recognised by its fingerprint, and reports anything else, unrun. Choices made where the ROM leaves the device free, or where the image stands in for hardware:
 
 - **Drive type is a setting** (`idc_set_drive_type`), standing in for what the IDC finds out about its drives:
   40-track, 80-track, or (the default) following the image, where more than 42 cylinders makes an 80-track drive.
@@ -322,6 +333,12 @@ never seen). `0B` runs the Prestel routine, recognised by its fingerprint, and r
     MFM 26 × 256 (gap 3 60 × 4E) [03c0, 0457]: 8-inch layouts, too long for a 5¼-inch track.
   - We always format the cylinder asked for. The IDC can miss it after a drive switches from double to quad
     density (an IDC bug we don't reproduce: "Switching a drive from double to quad density", below).
+- **The error log (`09`)** counts one failure for each physical read or write the IDC would have made and
+  failed: a sector by its ID (`0E`, `0F`, `10`), a record's buffer filled (`02`) or written back (each part-written
+  buffer in an `08`, a completed buffer at once), a track formatted or verified, a probe finding no ID. An image
+  gives the same answer on every try, so a read that fails fails all its retries, and the retries count stays 0.
+  Where our track cache and the IDC's two buffers write at different moments (above), the count lands with the
+  same command as the error does. A card that fails to load a track counts as not ready.
 - **Changing a disc** (the menu, `docs/sd-card.md`; owner, 2026-11-21: instant). The protocol has no disc-change
   signal: the 480Z learns of a new disc only from what it reads (CP/M from its directory checksum, which makes a
   changed disc read-only until a warm boot). So the image changes between two commands, never during one, and the
@@ -601,7 +618,7 @@ Whether the 480Z ever sends with RTS down is an open question.
 - [ ] The drive byte's bits 3, 4 and 7, and bit 6 (inferred as double-step; "The drive byte"). Bits 0–2 and 5 are
       decoded.
 - [x] Trace the utilities (`FORMAT`, `VERIFY`, `FASTCOPY`, `COPYFILE`, `SYSGEN`): done, 2026-11-21 ("Commands seen
-      so far"). `03` is used (SYSGEN, FASTCOPY); `07`, `09` and `10` are not.
+      so far"). `03` is used (SYSGEN, FASTCOPY); `07`, `09` and `10` are not (DOC sends both, below).
 - [x] **Does anything use `0A`/`0B` (code executed inside the unit)?** Not CP/M, the 4MATION loaders, or any of RM's
       utilities above. **Yes, the Prestel software** (2026-12-11): the Telesoftware 3.00 BASIC and Microviewdata 2.0
       load a modem driver for channel A ("Implementation decision"). Still to check: other protected titles.
@@ -617,8 +634,8 @@ Whether the 480Z ever sends with RTS down is an open question.
       board isn't borne out by IDC 3.1's ROM, 2026-11-24.) Our device has no head to step, so the type is a setting
       that stands in for the test's result (`drive-a`, `drive-b`): by default it follows the image, 43 cylinders or
       more making an 80-track drive. The 480Z sees the type only in `06`'s answer and the track limit, so it gets
-      the same answer as from a real IDC with that drive. Command `09` returns the IDC's drive table, still not
-      decoded; nothing traced uses it ("Command table").
+      the same answer as from a real IDC with that drive. Command `09` returns the drive's error counters, not
+      its type ("Command table").
 - [x] **Switching a drive from double to quad density sends the next seek to the wrong track (an IDC bug; we
       don't reproduce it).** Decided by the owner, 2026-11-21. It leaves stale data; it doesn't break discs.
       - *What happens:* in MAME's quad-density FORMAT (2026-11-21), drive B had last been used in double density

@@ -54,7 +54,8 @@ uint8_t idc_param_byte(uint8_t raw) {
 }
 
 /* 05: reset/configure [IDC3 0b6f]. High nibble (unless F): retry count = nibble + 1. Low nibble with
- * bit 0 cleared: unless bit 3 is set, the drive map is reset and logical drives 0/1 swapped with n/n+1. */
+ * bit 0 cleared: unless bit 3 is set, the drive map is reset and logical drives 0/1 swapped with n/n+1, and the
+ * drive tables are cleared, error logs included [IDC3 0b8d-0b95: FEAD-FF2C]. */
 static link_status_t cmd_configure(idc_t *d) {
     uint8_t raw;
     link_status_t st = link_get(&d->link, &raw);
@@ -66,6 +67,7 @@ static link_status_t cmd_configure(idc_t *d) {
     if (hi != 0x0Fu) d->retries = (uint8_t)(hi + 1u);
     uint8_t n = p & 0x0Fu;
     if (!(n & 0x08u)) {
+        memset(d->error_log, 0, sizeof d->error_log);
         for (unsigned i = 0; i < IDC_DRIVES; i++)
             d->drive_map[i] = (uint8_t)i;
         d->drive_map[0] = n;
@@ -86,6 +88,31 @@ static link_status_t cmd_set_retries(idc_t *d) {
     if (st != LINK_OK) return st;
     d->retries = (uint8_t)(n + 1u);
     return LINK_OK;
+}
+
+/* The drive byte's bits that 09 looks at: after the parity swap, AND 1F must leave a logical drive [IDC3 0ca6]. */
+#define IDC_ERROR_LOG_DRIVE_MASK 0x1Fu
+
+/*
+ * 09: a logical drive's error log [IDC3 0ca3]. The drive byte goes through the parity swap; with bit 3 or 4 set
+ * the answer is 20 [0edd]. Otherwise the status, sent without checking the drive is ready [0ea4], then the
+ * 7 bytes of the drive it maps to [0527]: the total (low byte first), the seek, CRC and verify counts, and the
+ * retries (low byte first). MAME trace doc: <09 >00 <01 >00 01 00 01 00 00 00 00 after a missing sector.
+ */
+static link_status_t cmd_error_log(idc_t *d) {
+    uint8_t raw;
+    link_status_t st = link_get(&d->link, &raw);
+    if (st != LINK_OK) return st;
+    uint8_t p = idc_param_byte(raw) & IDC_ERROR_LOG_DRIVE_MASK;
+    if (p >= IDC_DRIVES) return link_put(&d->link, IDC_STATUS_BAD_PARAM);
+    st = link_put(&d->link, d->sticky);
+    if (st != LINK_OK) return st;
+    const idc_error_log_t *e = &d->error_log[d->drive_map[p]];
+    const uint8_t out[] = {(uint8_t)e->total,   (uint8_t)(e->total >> 8),  e->seek, e->crc, e->verify,
+                           (uint8_t)e->retries, (uint8_t)(e->retries >> 8)};
+    for (size_t i = 0; i < sizeof out && st == LINK_OK; i++)
+        st = link_put(&d->link, out[i]);
+    return st;
 }
 
 /* Reads a 16-bit address or length, low byte first. */
@@ -204,14 +231,14 @@ static link_status_t serve(idc_t *d, uint8_t c) {
     d->sticky = IDC_STATUS_OK;
 
     uint8_t index = (uint8_t)(c - IDC_CMD_MONITOR);
-    bool known =
-        index < IDC_COMMAND_INDICES &&
-        (c == IDC_CMD_GO_FAST || c == IDC_CMD_CONFIGURE || c == IDC_CMD_SET_RETRIES || c == IDC_CMD_UPLOAD ||
-         c == IDC_CMD_EXECUTE || c == IDC_CMD_VERSION || c == IDC_CMD_NOP || c == IDC_CMD_LOGIN || c == IDC_CMD_READ ||
-         c == IDC_CMD_WRITE || c == IDC_CMD_WRITE_VER || c == IDC_CMD_FLUSH || c == IDC_CMD_PROBE ||
-         c == IDC_CMD_FORMAT || c == IDC_CMD_VERIFY || c == IDC_CMD_READ_ID || c == IDC_CMD_WRITE_ID ||
-         c == IDC_CMD_WRITE_ID_V || c == IDC_CMD_AUX_RATE || c == IDC_CMD_AUX_SEND || c == IDC_CMD_AUX_RX_ST ||
-         c == IDC_CMD_AUX_RECEIVE || c == IDC_CMD_AUX_TX_ST || (c == IDC_CMD_BOOT_BLOCK && d->boot_block));
+    bool known = index < IDC_COMMAND_INDICES &&
+                 (c == IDC_CMD_GO_FAST || c == IDC_CMD_CONFIGURE || c == IDC_CMD_SET_RETRIES ||
+                  c == IDC_CMD_ERROR_LOG || c == IDC_CMD_UPLOAD || c == IDC_CMD_EXECUTE || c == IDC_CMD_VERSION ||
+                  c == IDC_CMD_NOP || c == IDC_CMD_LOGIN || c == IDC_CMD_READ || c == IDC_CMD_WRITE ||
+                  c == IDC_CMD_WRITE_VER || c == IDC_CMD_FLUSH || c == IDC_CMD_PROBE || c == IDC_CMD_FORMAT ||
+                  c == IDC_CMD_VERIFY || c == IDC_CMD_READ_ID || c == IDC_CMD_WRITE_ID || c == IDC_CMD_WRITE_ID_V ||
+                  c == IDC_CMD_AUX_RATE || c == IDC_CMD_AUX_SEND || c == IDC_CMD_AUX_RX_ST ||
+                  c == IDC_CMD_AUX_RECEIVE || c == IDC_CMD_AUX_TX_ST || (c == IDC_CMD_BOOT_BLOCK && d->boot_block));
     if (!known) return link_put(&d->link, IDC_STATUS_UNKNOWN_CMD);
     if (index >= IDC_FIRST_ECHOED_INDEX) {
         st = link_put(&d->link, d->sticky);
@@ -226,6 +253,8 @@ static link_status_t serve(idc_t *d, uint8_t c) {
             return cmd_configure(d);
         case IDC_CMD_SET_RETRIES:
             return cmd_set_retries(d);
+        case IDC_CMD_ERROR_LOG:
+            return cmd_error_log(d);
         case IDC_CMD_LOGIN:
             return idc_cmd_login(d);
         case IDC_CMD_READ:
@@ -292,6 +321,8 @@ const char *idc_command_name(uint8_t cmd) {
             return "probe";
         case IDC_CMD_SET_RETRIES:
             return "retries";
+        case IDC_CMD_ERROR_LOG:
+            return "error log";
         case IDC_CMD_FLUSH:
             return "flush";
         case IDC_CMD_UPLOAD:

@@ -839,12 +839,184 @@ static void test_a_command_cut_short_by_a_reset_still_ends(void) {
     TEST_ASSERT_EQUAL(IDC_ACT_END, acts[1].stage);
 }
 
+/* The error log (09) of a drive byte, as the 480Z sends it. */
+static size_t error_log(size_t n, uint8_t raw) {
+    script[n++] = (fake_in_t)FB(0x09);
+    script[n++] = (fake_in_t)FB(raw);
+    return n;
+}
+
+/* Checks the k-th from last of the error logs a script ended with: accept, status, then the 7 bytes. */
+static void expect_log(unsigned k_from_end, uint8_t total, uint8_t seek, uint8_t crc) {
+    const size_t len = 9;
+    TEST_ASSERT_TRUE(f.nout >= (k_from_end + 1) * len);
+    const uint8_t want[] = {0x00, 0x00, total, 0x00, seek, crc, 0x00, 0x00, 0x00};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, f.out + f.nout - (k_from_end + 1) * len, len);
+}
+
+static void test_a_missing_sector_read_by_id_then_by_record_is_two_seek_errors(void) {
+    /* MAME trace doc (drive B without sector 4 of cylinder 2 side 0): <0E >00 <21 02 04 >00 >10, then
+     * <09 >00 <01 >00 01 00 01 00 00 00 00; <02 >00 <21 02 19 >00 >10, then 09 gives 02 00 02 00 00 00 00 */
+    disc(1, 2, 0)->secs[3].r = 0x55;
+    size_t n = cmd(0, 0x0E, 0x21, 2, 4);
+    n = error_log(n, 0x01);
+    n = cmd(n, 0x02, 0x21, 2, 0x19);
+    n = error_log(n, 0x01);
+    run(n);
+    TEST_ASSERT_EQUAL_size_t(3 + 9 + 3 + 9, f.nout);
+    const uint8_t want[] = {0x00, 0x00, IDC_STATUS_NOT_FOUND, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+                            0x00, 0x00, IDC_STATUS_NOT_FOUND, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, f.out, sizeof want);
+}
+
+static void test_a_write_by_id_to_a_protected_disc_counts_in_the_total_only(void) {
+    /* MAME trace doc (drive A write-protected): <0F >00 <20 02 04 >00 04, four blocks, >40; then
+     * <09 >00 <00 >00 01 00 00 00 00 00 00 */
+    read_only[0] = true;
+    size_t n = cmd(0, 0x0F, 0x20, 2, 4);
+    uint8_t rec[128];
+    memset(rec, 0xFF, sizeof rec);
+    for (int b = 0; b < 4; b++)
+        n = fake_bytes(script, n, rec, 128);
+    n = error_log(n, 0x00);
+    run(n);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_WRITE_PROTECT, f.out[f.nout - 10]);
+    expect_log(0, 1, 0, 0);
+}
+
+static void test_a_crc_error_counts_as_a_crc_error(void) {
+    disc(0, 7, 1)->secs[4].flags = DISK_SEC_CRC_ERROR;
+    size_t n = cmd(0, 0x02, 0x22, 7, 33); /* record 33: logical sector 8 = ID 5 */
+    n = error_log(n, 0x02);               /* raw 02 is drive 0 side 1 */
+    run(n);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_CRC, f.out[2]);
+    expect_log(0, 1, 0, 1); /* status bit 3 [IDC3 081b] */
+}
+
+static void test_errors_count_against_the_side_they_were_on_and_good_reads_count_nothing(void) {
+    size_t n = cmd(0, 0x0E, 0x22, 1, 12); /* drive 0 side 1: no sector 12 */
+    n = cmd(n, 0x0E, 0x20, 1, 5);         /* drive 0 side 0: a good sector */
+    for (int i = 0; i < 4; i++)
+        script[n++] = (fake_in_t)FB(0x00);
+    n = error_log(n, 0x02); /* C: */
+    n = error_log(n, 0x00); /* A: */
+    run(n);
+    expect_log(1, 1, 1, 0);
+    expect_log(0, 0, 0, 0);
+}
+
+static void test_a_command_refused_at_its_parameters_counts_nothing(void) {
+    /* 20 and 80 at the status are no operation on the disc [IDC3 0f08: before any call to 0814] */
+    present[1] = false;
+    size_t n = cmd(0, 0x02, 0x20, 99, 1); /* past the last track: 20 */
+    n = cmd(n, 0x02, 0x21, 5, 1);         /* drive B not ready: 80 */
+    n = error_log(n, 0x00);
+    n = error_log(n, 0x01); /* answered though B is empty */
+    run(n);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_BAD_PARAM, f.out[1]);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_NOT_READY, f.out[3]);
+    expect_log(1, 0, 0, 0);
+    expect_log(0, 0, 0, 0);
+}
+
+static void test_logging_a_drive_in_clears_both_its_sides_and_no_other_drive(void) {
+    /* [IDC3 0203-021a: the table of the drive's side 0 and the next; MAME trace doc: Z (06, 01) clears B's] */
+    size_t n = cmd(0, 0x0E, 0x20, 1, 12);
+    n = cmd(n, 0x0E, 0x22, 1, 12);
+    n = cmd(n, 0x0E, 0x21, 1, 12);
+    script[n++] = (fake_in_t)FB(0x01);
+    script[n++] = (fake_in_t)FB(0x22); /* log in drive 0, by its side 1 */
+    n = error_log(n, 0x00);
+    n = error_log(n, 0x02);
+    n = error_log(n, 0x01);
+    run(n);
+    expect_log(2, 0, 0, 0);
+    expect_log(1, 0, 0, 0);
+    expect_log(0, 1, 1, 0);
+}
+
+static void test_a_flush_counts_each_buffer_it_fails_to_write(void) {
+    /* Writing back goes buffer by buffer, each through 07aa, and goes on after a failure [IDC3 1061-1086,
+     * 1294 -> 076b -> 07aa -> 0814]: two part-written buffers on a protected disc are two failures. */
+    read_only[0] = true;
+    size_t n = write_records(0, 9, 1, 2, 0x5A); /* buffer 0 */
+    n = write_records(n, 9, 5, 6, 0x5A);        /* buffer 1 */
+    script[n++] = (fake_in_t)FB(0x08);
+    script[n++] = (fake_in_t)FB(0x20);
+    n = error_log(n, 0x00);
+    run(n);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_WRITE_PROTECT | IDC_STATUS_WRITE_BACK, f.out[f.nout - 10]);
+    expect_log(0, 2, 0, 0);
+}
+
+static void test_a_buffer_completed_on_a_protected_disc_is_one_failure(void) {
+    read_only[0] = true;
+    size_t n = write_records(0, 9, 1, 4, 0x5A);
+    n = error_log(n, 0x00);
+    run(n);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_WRITE_PROTECT, f.out[f.nout - 10]);
+    expect_log(0, 1, 0, 0);
+}
+
+static void test_a_part_written_buffer_of_a_missing_sector_is_a_seek_error_on_flush(void) {
+    /* Its write-back reads the sector first, and that read fails [IDC3 112a -> 127c -> 076f -> 07aa] */
+    disc(0, 9, 0)->secs[0].r = 0x55;
+    size_t n = write_records(0, 9, 1, 2, 0x5A);
+    script[n++] = (fake_in_t)FB(0x08);
+    script[n++] = (fake_in_t)FB(0x20);
+    n = error_log(n, 0x00);
+    run(n);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_NOT_FOUND | IDC_STATUS_WRITE_BACK, f.out[f.nout - 10]);
+    expect_log(0, 1, 1, 0);
+}
+
+static void test_a_probe_that_finds_no_id_is_a_seek_error(void) {
+    /* [IDC3 0bf9: 0814 with the status, before the type bits go in] */
+    disk_track_t *t = disc(0, 4, 0);
+    disk_track_clear(t, 4, 0);
+    size_t n = 0;
+    script[n++] = (fake_in_t)FB(0x06);
+    script[n++] = (fake_in_t)FB(0x00);
+    n = error_log(n, 0x00);
+    run(n);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_NOT_FOUND, f.out[2]);
+    expect_log(0, 1, 1, 0);
+}
+
+static void test_a_verify_stops_at_its_first_failure_and_counts_one(void) {
+    /* [IDC3 04e8-0507: the first failure ends it; 0d2f: one call to 0814] */
+    size_t n = 0;
+    script[n++] = (fake_in_t)FB(0x0D);
+    script[n++] = (fake_in_t)FB(0x20);
+    script[n++] = (fake_in_t)FB(9);
+    script[n++] = (fake_in_t)FB(9);
+    const uint8_t ids[9] = {0x55, 0x56, 1, 2, 3, 4, 5, 6, 7};
+    for (unsigned i = 0; i < 9; i++)
+        script[n++] = (fake_in_t)FB(ids[i]);
+    n = error_log(n, 0x00);
+    run(n);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_NOT_FOUND, f.out[2]);
+    expect_log(0, 1, 1, 0);
+}
+
+static void test_the_counts_wrap_as_the_idc_s_do(void) {
+    /* 256 failures: the seek count is 8 bits and wraps to 0 [IDC3 0818: INC (IY+0A)]; the total carries into
+     * its high byte [0829-082e] */
+    size_t n = 0;
+    for (int i = 0; i < 256; i++)
+        n = cmd(n, 0x0E, 0x20, 1, 12);
+    n = error_log(n, 0x00);
+    run(n);
+    const uint8_t want[] = {0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, f.out + f.nout - 9, 9);
+}
+
 static void test_command_names_and_which_write(void) {
     /* docs/protocol.md, "Command table" */
     TEST_ASSERT_EQUAL_STRING("read", idc_command_name(0x02));
     TEST_ASSERT_EQUAL_STRING("boot block", idc_command_name(0xFF));
     TEST_ASSERT_EQUAL_STRING("format", idc_command_name(0x0C));
-    TEST_ASSERT_EQUAL_STRING("?", idc_command_name(0x09));
+    TEST_ASSERT_EQUAL_STRING("error log", idc_command_name(0x09)); /* IDC3 0ca3; DOC's "Error log" */
     TEST_ASSERT_EQUAL_STRING("?", idc_command_name(0x80));
     const uint8_t writes[] = {0x03, 0x04, 0x08, 0x0C, 0x0F, 0x10};
     for (unsigned c = 0; c < 256; c++) {
@@ -899,5 +1071,17 @@ int main(void) {
     RUN_TEST(test_verify_finds_odd_ids_and_reports_a_missing_one);
     RUN_TEST(test_probe_reports_density_and_drive_type);
     RUN_TEST(test_probe_of_a_40_track_disc_in_an_80_track_drive_is_0a);
+    RUN_TEST(test_a_missing_sector_read_by_id_then_by_record_is_two_seek_errors);
+    RUN_TEST(test_a_write_by_id_to_a_protected_disc_counts_in_the_total_only);
+    RUN_TEST(test_a_crc_error_counts_as_a_crc_error);
+    RUN_TEST(test_errors_count_against_the_side_they_were_on_and_good_reads_count_nothing);
+    RUN_TEST(test_a_command_refused_at_its_parameters_counts_nothing);
+    RUN_TEST(test_logging_a_drive_in_clears_both_its_sides_and_no_other_drive);
+    RUN_TEST(test_a_flush_counts_each_buffer_it_fails_to_write);
+    RUN_TEST(test_a_buffer_completed_on_a_protected_disc_is_one_failure);
+    RUN_TEST(test_a_part_written_buffer_of_a_missing_sector_is_a_seek_error_on_flush);
+    RUN_TEST(test_a_probe_that_finds_no_id_is_a_seek_error);
+    RUN_TEST(test_a_verify_stops_at_its_first_failure_and_counts_one);
+    RUN_TEST(test_the_counts_wrap_as_the_idc_s_do);
     return UNITY_END();
 }

@@ -21,8 +21,8 @@
  * (docs/protocol.md, "Command layer"). This is the high-level reimplementation; every behaviour cites
  * the IDC3 ROM address or MAME trace it copies.
  *
- * Every command is implemented except 09 (not decoded). 0B runs the one routine we know (the Prestel software's
- * modem driver, core/idc_aux.h) and reports anything else, unrun (see idc_exec_hook_t). The disc commands are in
+ * Every command is implemented. 0B runs the one routine we know (the Prestel software's modem driver,
+ * core/idc_aux.h) and reports anything else, unrun (see idc_exec_hook_t). The disc commands are in
  * idc_disk.c, the aux port's (12-15, 17) in idc_aux.c. docs/protocol.md,
  * "Implementation status", lists the choices made where the ROM leaves the device free. The MAME comparison
  * tests (tests/mame/) check all of this byte for byte against the real IDC3 firmware.
@@ -44,6 +44,7 @@
 #define IDC_CMD_GO_FAST     0x00u
 #define IDC_CMD_CONFIGURE   0x05u
 #define IDC_CMD_SET_RETRIES 0x07u
+#define IDC_CMD_ERROR_LOG   0x09u
 #define IDC_CMD_UPLOAD      0x0Au
 #define IDC_CMD_EXECUTE     0x0Bu
 #define IDC_CMD_VERSION     0x11u
@@ -90,6 +91,7 @@
 #define IDC_STATUS_WRITE_PROTECT 0x40u
 #define IDC_STATUS_NOT_FOUND     0x10u /* record not found (also: wrong density) */
 #define IDC_STATUS_CRC           0x08u
+#define IDC_STATUS_VERIFY        0x02u /* the read-back after a write differed [IDC3 11a1] */
 #define IDC_STATUS_WRITE_BACK                                                                                          \
     0x01u /* added to an error writing the cache back (08, or to free a buffer) [IDC3 109f]                            \
            */
@@ -174,6 +176,20 @@ typedef struct {
 
 typedef void (*idc_activity_hook_t)(void *ctx, const idc_activity_t *a);
 
+/*
+ * The IDC's error log for one logical drive (one side of one drive), which 09 sends [IDC3 0ca3; the drive table's
+ * IY+8 to IY+14]. A failed operation, after its retries, adds 1 to the total and to the counter of each of its
+ * WD1793 status bits below [IDC3 0814-0832]; the narrow counters wrap, as the IDC's INC does.
+ */
+typedef struct {
+    uint16_t total;   /* every failure [IDC3 0829-082e] */
+    uint8_t seek;     /* status bit 4: record not found, seek error [0814] */
+    uint8_t crc;      /* bit 3 [081b] */
+    uint8_t verify;   /* bit 1 [0822] */
+    uint16_t retries; /* retries used by operations that then worked [07f5-0811]: always 0 here, as an image never
+                       * gives a different answer on a second try */
+} idc_error_log_t;
+
 typedef struct {
     link_t link;
     const uint8_t *boot_block; /* sent for command FF (from the user's IDC ROM: idc_find_boot_block) */
@@ -199,6 +215,7 @@ typedef struct {
     const idc_drives_t *drives; /* NULL: no drives (every disc command answers not ready) */
     idc_cache_t cache[IDC_PHYS_DRIVES];
     idc_drive_type_t drive_type[IDC_PHYS_DRIVES];
+    idc_error_log_t error_log[IDC_DRIVES]; /* by logical drive, after the drive map [IDC3 0527: FEAD + 16n] */
 } idc_t;
 
 /* Sets up the unit: link at 9600 baud, identity drive map, retry count 1. boot_block may be NULL

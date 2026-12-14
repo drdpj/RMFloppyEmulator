@@ -1,0 +1,42 @@
+# RM's IDC diagnostic, DOC 1.0b, reading the IDC's error log (09) after errors of each kind. Drive A (DOC on the
+# CP/M system disc, docs/testing.md section 5) is write-protected, and drive B's copy has lost sector 4 of
+# cylinder 2 side 0. DOC's prompts: the drive is one key, track and sector are digits and Return, Y/N one key.
+drive A doc_480z.IMD
+readonly A
+drive B BLANK-B.IMD
+drop B 2 0 4
+seconds 80
+type 2.0 B
+type 12 DOC\r
+# the log of B: nothing yet
+type 20 E
+type 21 B
+# read sector ID 4 of cylinder 2 by its ID (0E): record not found, a seek error
+type 24 R
+type 25 B
+type 26 2\r
+type 27 4\r
+type 31 E
+type 32 B
+# write sector 1 of cylinder 0 on A (0F): write-protected, counted in the total only
+type 35 W
+type 36 A
+type 37 \r
+type 38 \r
+type 39 Y
+type 42 E
+type 43 A
+# logical records (02): record 25 of cylinder 2 is in sector ID 4 (logical sector 6, the 2:1 skew)
+type 46 \cX
+type 48 R
+type 49 B
+type 50 2\r
+type 51 25\r
+type 55 E
+type 56 B
+# log B in again (Z: 06, 01), which clears its log
+type 59 Z
+type 60 B
+type 64 E
+type 65 B
+snap 23 30 34 41 45 54 58 63 68 75

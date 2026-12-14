@@ -140,6 +140,69 @@ static void test_version_is_31(void) {
     EXPECT_OUT(0x00, 0x31);
 }
 
+/* Runs the unit on a script with some error counts already in the log, and a drive map set by hand. */
+static void run_with_log(const fake_in_t *script, size_t n, const uint8_t map[IDC_DRIVES]) {
+    fake480z_init(&f, script, n);
+    idc_init(&d, &f.io, boot, sizeof boot);
+    for (unsigned i = 0; i < IDC_DRIVES; i++)
+        d.error_log[i] = (idc_error_log_t){(uint16_t)(0x0102u + i), (uint8_t)(0x30u + i), (uint8_t)(0x40u + i),
+                                           (uint8_t)(0x50u + i), (uint16_t)(0x0607u + i)};
+    if (map) memcpy(d.drive_map, map, IDC_DRIVES);
+    idc_run(&d);
+}
+
+static void test_error_log_after_05_is_seven_zeros(void) {
+    /* MAME trace doc: DOC's first look at drive B, after the boot's 05 00: <09 >00 <01 >00 00 00 00 00 00 00 00 */
+    static const fake_in_t s[] = {FB(0x05), FB(0x00), FB(0x09), FB(0x01)};
+    run_with_log(s, 4, NULL);
+    EXPECT_OUT(0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
+}
+
+static void test_error_log_sends_total_seek_crc_verify_retries_low_bytes_first(void) {
+    /* [IDC3 0cb3-0cbd: IY+8 to IY+14; 0829-082e: the total is 16 bits, low byte first; 07f5-0811 the retries] */
+    static const fake_in_t s[] = {FB(0x09), FB(0x22)}; /* raw 22 is drive 0 side 1 after the swap: logical 1 */
+    run_with_log(s, 2, NULL);
+    EXPECT_OUT(0x00, 0x00, 0x03, 0x01, 0x31, 0x41, 0x51, 0x08, 0x06);
+}
+
+static void test_error_log_is_the_mapped_drive_s(void) {
+    /* [IDC3 0cb0 -> 0527: through the map at FEA4] */
+    static const uint8_t map[IDC_DRIVES] = {2, 3, 0, 1, 4, 5, 6, 7};
+    static const fake_in_t s[] = {FB(0x09), FB(0x00)};
+    run_with_log(s, 2, map);
+    EXPECT_OUT(0x00, 0x00, 0x04, 0x01, 0x32, 0x42, 0x52, 0x09, 0x06);
+}
+
+static void test_error_log_ignores_bits_5_to_7_and_answers_20_for_bits_3_and_4(void) {
+    /* [IDC3 0ca6-0caa: AND 1F, below 8; else 0edd sends 20 and nothing more] */
+    static const fake_in_t s[] = {FB(0x09), FB(0x08), FB(0x09), FB(0x10), FB(0x09), FB(0xE7)};
+    run_with_log(s, 6, NULL);
+    EXPECT_OUT(0x00, 0x20, 0x00, 0x20, 0x00, 0x00, 0x09, 0x01, 0x37, 0x47, 0x57, 0x0E, 0x06);
+}
+
+static void test_error_log_needs_no_drive(void) {
+    /* The status is sent unchecked [IDC3 0cad -> 0ea4]: no drives here, where a read answers 80 */
+    static const fake_in_t s[] = {FB(0x09), FB(0x05)}; /* raw 05 is 06 after the swap: drive 3 side 0 */
+    run_with_log(s, 2, NULL);
+    EXPECT_OUT(0x00, 0x00, 0x08, 0x01, 0x36, 0x46, 0x56, 0x0D, 0x06);
+}
+
+static void test_configure_clears_the_error_logs_unless_bit_3_is_set(void) {
+    /* [IDC3 0b89-0b95: bit 3 clear clears FEAD-FF2C, the drive tables] */
+    static const fake_in_t keep[] = {FB(0x05), FB(0xF8)};
+    run_with_log(keep, 2, NULL);
+    TEST_ASSERT_EQUAL_HEX16(0x0107, d.error_log[5].total);
+    static const fake_in_t clear[] = {FB(0x05), FB(0xF0)};
+    run_with_log(clear, 2, NULL);
+    for (unsigned i = 0; i < IDC_DRIVES; i++) {
+        TEST_ASSERT_EQUAL_HEX16(0, d.error_log[i].total);
+        TEST_ASSERT_EQUAL_HEX8(0, d.error_log[i].seek);
+        TEST_ASSERT_EQUAL_HEX8(0, d.error_log[i].crc);
+        TEST_ASSERT_EQUAL_HEX8(0, d.error_log[i].verify);
+        TEST_ASSERT_EQUAL_HEX16(0, d.error_log[i].retries);
+    }
+}
+
 static void test_nop_only_echoes_status(void) {
     RUN(FB(0x16));
     EXPECT_OUT(0x00);
@@ -279,6 +342,12 @@ int main(void) {
     RUN_TEST(test_configure_high_nibble_sets_retries_unless_f);
     RUN_TEST(test_set_retries_accepts_0_to_f);
     RUN_TEST(test_version_is_31);
+    RUN_TEST(test_error_log_after_05_is_seven_zeros);
+    RUN_TEST(test_error_log_sends_total_seek_crc_verify_retries_low_bytes_first);
+    RUN_TEST(test_error_log_is_the_mapped_drive_s);
+    RUN_TEST(test_error_log_ignores_bits_5_to_7_and_answers_20_for_bits_3_and_4);
+    RUN_TEST(test_error_log_needs_no_drive);
+    RUN_TEST(test_configure_clears_the_error_logs_unless_bit_3_is_set);
     RUN_TEST(test_nop_only_echoes_status);
     RUN_TEST(test_reset_mid_command_abandons_it_and_the_next_command_is_served);
     RUN_TEST(test_cp_m_boot_opening_matches_the_mame_trace);
