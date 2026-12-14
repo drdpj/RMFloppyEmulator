@@ -61,6 +61,10 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
       RM's documentation says) (2026-11-23; PIP also wrote to a newly chosen image without a `^C`)
 - [x] No image in a drive gives the same error on the 480Z as an empty real drive (2026-11-24: `(eject)`, then
       `DIR B:` gives "Disc Err on B: Select", the usual message for an empty drive)
+- [x] RM's IDC diagnostic, DOC 1.0b: its error log (command `09`) counts as the IDC's does (2026-12-14: DOC on the
+      system disc in A, write-protected, and a disc in B without sector 4 of cylinder 2 side 0; B's log empty, then
+      `1 1 0 0 0` after reading that sector by its ID, `2 2 0 0 0` after reading a record in it, A's `1 0 0 0 0`
+      after a write to it, and B's empty again after DOC's Initialise: what the real ROM gives in MAME)
 
 ## Settings and USB storage
 
@@ -147,3 +151,4 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
 | 2026-11-24 | 30b331c: the boot block paced (defaults: `boot-baud` and `fast-baud` 125000) | IDC3.1 | 1.2D | owner | The ROS's boot block at 125000, two bytes per DTR pulse (1049 bytes, 525 pulses, 0.93 s), then `B` boots CP/M 2.2F to `A>`, all at 125000 with no parity errors (`docs/protocol.md`, "Framing and baud rate"). Unpaced, the same firmware lost a byte at 125000 ("Disc Error") |
 | 2026-12-12 | 1.1.2 (v1.1.2) | IDC3.1 | 1.2D | owner | The production board on the MD1 cable. The aux port with the Prestel software: TERMINAL.BAS and Microviewdata against rmfe-comms, frames saved to disc mid-call, the online services, a 480Z reset in a call; the display going dark and lighting again. Every item passes. Found: choosing an image from the knob waited until the Prestel software left its routine; fixed in 1.1.3 (the routine's waits count as idle) and checked here with that build. A slow knob turned out to be its encoder's B contact, cured with contact cleaner |
 | 2026-12-12 | 1.1.3 with the stalled-link fix (released as 1.2.0) | IDC3.1 | 1.2D | owner | Printing through the aux port to Papyrium with `rmfe-comms print`: AUXPRINT's test page and a text file, byte for byte; then CP/M's printer set to SERIAL 4 with `CONFIG`: `PIP LST:` and ^P printed, the stream left open over a minute with the unit still on USB. Found: with the stream open, the unit served no USB in the middle of a command, and the PC dropped it; fixed here |
+| 2026-12-14 | 1.2.0 with command `09` (released as 1.3.0) | IDC3.1 | 1.2D | owner | RM's IDC diagnostic DOC 1.0b: its error log after a missing sector read by ID and by record, a write to a write-protected disc, and a log-in, the same counts at every step as the real ROM in MAME |
