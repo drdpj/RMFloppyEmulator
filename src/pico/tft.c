@@ -345,6 +345,19 @@ void tft_backlight(unsigned percent) {
 #define ELLIPSIS_ROW  10u
 #define ELLIPSIS_BITS 0x92u
 
+/* TFT_MORE_UP and TFT_MORE_DOWN, which it hasn't got either: a triangle 7 pixels wide and 4 high, in the middle of
+ * the capitals' height. */
+#define TRIANGLE_TOP  4u
+#define TRIANGLE_ROWS 4u
+static const uint8_t triangle_up[TRIANGLE_ROWS] = {0x10, 0x38, 0x7C, 0xFE};
+
+/* The glyph's row gr of one of the triangles. */
+static uint8_t triangle_row(char ch, unsigned gr) {
+    if (gr < TRIANGLE_TOP || gr - TRIANGLE_TOP >= TRIANGLE_ROWS) return 0;
+    unsigned k = gr - TRIANGLE_TOP;
+    return triangle_up[ch == TFT_MORE_UP ? k : TRIANGLE_ROWS - 1u - k];
+}
+
 void tft_text_row(unsigned y, const char *text, uint16_t fg, uint16_t bg) {
     uint16_t *px = line[next_line];
     next_line ^= 1u;
@@ -360,6 +373,8 @@ void tft_text_row(unsigned y, const char *text, uint16_t fg, uint16_t bg) {
                 g = font_8x13_glyphs[ch - FONT_8X13_FIRST][gr];
             } else if (ch == TFT_ELLIPSIS && gr == ELLIPSIS_ROW) {
                 g = ELLIPSIS_BITS;
+            } else if (ch == TFT_MORE_UP || ch == TFT_MORE_DOWN) {
+                g = triangle_row(ch, gr);
             }
             for (unsigned b = 0; b < FONT_8X13_WIDTH; b++)
                 *out++ = (g & (0x80u >> b)) ? fg : bg;

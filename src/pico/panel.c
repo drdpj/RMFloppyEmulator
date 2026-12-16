@@ -48,6 +48,7 @@
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
 #include "hardware/sync.h"
+#include "pico/flash.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
 
@@ -90,7 +91,9 @@ static bool lit; /* the display is lit, as last set */
 
 _Static_assert(UI_DOT_LIT == OLED_DOT_FILLED && UI_DOT_OUT == OLED_DOT_HOLLOW && UI_ELLIPSIS == OLED_ELLIPSIS,
                "the menu's own characters are the OLED's");
-_Static_assert(UI_ELLIPSIS == TFT_ELLIPSIS, "and the TFT's");
+_Static_assert(UI_MORE_UP == OLED_MORE_UP && UI_MORE_DOWN == OLED_MORE_DOWN, "the scroll markers too");
+_Static_assert(UI_ELLIPSIS == TFT_ELLIPSIS && UI_MORE_UP == TFT_MORE_UP && UI_MORE_DOWN == TFT_MORE_DOWN,
+               "and the TFT's");
 
 static void oled_layout(void);
 
@@ -287,8 +290,11 @@ static void console_key(uint32_t ms) {
     }
 }
 
-static const char *const request_names[] = {
-    [UI_REQ_LIST] = "list", [UI_REQ_INSERT] = "insert", [UI_REQ_EJECT] = "eject", [UI_REQ_SET] = "set"};
+static const char *const request_names[] = {[UI_REQ_LIST] = "list",
+                                            [UI_REQ_INSERT] = "insert",
+                                            [UI_REQ_EJECT] = "eject",
+                                            [UI_REQ_SET] = "set",
+                                            [UI_REQ_FLASH] = "flash"};
 
 /* The settings core 1 uses, as core 0 posts them: the knob, and show-commands. Each is taken only when it changes,
  * so the console's c (show-commands until the next start) holds until then. */
@@ -320,6 +326,12 @@ static void talk_to_core0(uint32_t ms) {
     if (ui_take_request(&ui, &r)) {
         if (r.kind == UI_REQ_SET) {
             printf("UI: set %s = %s\n", config_item_key(r.item), config_item_value(r.item, r.choice));
+        } else if (r.kind == UI_REQ_FLASH) {
+            static const char *const ops[] = {[UI_FLASH_USE_CARD] = "use card",
+                                              [UI_FLASH_USE_FLASH] = "use flash",
+                                              [UI_FLASH_SAVE] = "save",
+                                              [UI_FLASH_CLEAR] = "clear"};
+            printf("UI: flash %s\n", ops[r.flash_op]);
         } else {
             printf("UI: %s %c \"%s\"\n", request_names[r.kind], 'A' + (int)r.drive, r.path);
         }
@@ -422,6 +434,8 @@ static void display_init(void) {
 }
 
 static void core1_main(void) {
+    /* core 0 may write the settings to the flash (pico/flash_store.h): this core then waits in RAM */
+    if (!flash_safe_execute_core_init()) printf("PANEL: no flash lockout: settings can't be saved in the flash\n");
     display_init();
     uint32_t ms = now_ms();
     ui_init(&ui, mailbox_list(), ms);

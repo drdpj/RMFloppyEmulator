@@ -63,6 +63,24 @@ static void row_is(unsigned row, ui_attr_t attr, const char *want) {
     TEST_ASSERT_EQUAL_MESSAGE(attr, u.screen.attr[row], "row attribute");
 }
 
+/* A list row with a scroll marker as its cols-th column: text padded to the column before, then mark
+ * (UI_MORE_UP, UI_MORE_DOWN or a space). The TFT's is in from the edge, its next-to-last column; an OLED's is its
+ * last. */
+static void row_marked(unsigned row, ui_attr_t attr, const char *text, char mark, unsigned cols) {
+    TEST_ASSERT_TRUE_MESSAGE(cols <= UI_COLS && strlen(text) < cols, "the text leaves the marker's column");
+    char want[UI_COLS * 2 + 2]; /* room for any text: the assert above keeps it to UI_COLS */
+    snprintf(want, sizeof want, "%-*s%c", (int)(cols - 1u), text, mark);
+    row_is(row, attr, want);
+}
+
+static void tft_row(unsigned row, ui_attr_t attr, const char *text, char mark) {
+    row_marked(row, attr, text, mark, UI_COLS - 1u);
+}
+
+static void oled_row(unsigned row, ui_attr_t attr, const char *text, char mark) {
+    row_marked(row, attr, text, mark, UI_OLED_COLS);
+}
+
 /* The TFT's title row: `title` at the left, the version at the right with a space after it (core/ui.c). */
 static void title_is(const char *title) {
     const char version[] = "v" RMFE_VERSION " ";
@@ -903,7 +921,7 @@ static void test_a_long_press_at_home_opens_the_settings_with_each_value(void) {
     row_is(8, UI_ATTR_NORMAL, "  Screen off   1 min");
     row_is(9, UI_ATTR_NORMAL, "  Fast baud    125000");
     row_is(10, UI_ATTR_NORMAL, "  Boot baud    125000");
-    row_is(11, UI_ATTR_NORMAL, "  Knob         full");
+    tft_row(11, UI_ATTR_NORMAL, "  Knob         full", UI_MORE_DOWN); /* the flash's rows are below */
     row_is(12, UI_ATTR_FAINT, " (C) 2026 Daniel Jameson, GPLv3+");
     row_is(14, UI_ATTR_FAINT, " Press: change. Hold: back");
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
@@ -936,7 +954,7 @@ static void test_settings_show_the_values_in_force(void) {
     event(ROTARY_LONG_PRESS);
     row_is(5, UI_ATTR_NORMAL, "  Drive B      80");
     row_is(9, UI_ATTR_NORMAL, "  Fast baud    ?");
-    row_is(11, UI_ATTR_NORMAL, "  Knob         quarter rev");
+    tft_row(11, UI_ATTR_NORMAL, "  Knob         quarter rev", UI_MORE_DOWN);
 }
 
 static void test_turning_picks_an_option_and_names_its_key_and_stops_at_the_ends(void) {
@@ -948,10 +966,19 @@ static void test_turning_picks_an_option_and_names_its_key_and_stops_at_the_ends
     row_is(2, UI_ATTR_NORMAL, "  USB storage  no");
     row_is(4, UI_ATTR_CURSOR, "  Drive A      auto");
     row_is(1, UI_ATTR_FAINT, " RMFE.CFG: drive-a");
-    for (unsigned i = 0; i < 10; i++)
+    for (unsigned i = 0; i < 7; i++)
         event(ROTARY_CW);
-    row_is(11, UI_ATTR_CURSOR, "  Knob         full");
+    tft_row(11, UI_ATTR_CURSOR, "  Knob         full", UI_MORE_DOWN);
     row_is(1, UI_ATTR_FAINT, " RMFE.CFG: rotary");
+    for (unsigned i = 0; i < 10; i++)
+        event(ROTARY_CW); /* on to the flash's rows, scrolling, and no further */
+    tft_row(2, UI_ATTR_NORMAL, "  Drive B      auto", UI_MORE_UP);
+    row_is(8, UI_ATTR_NORMAL, "  Knob         full");
+    row_is(9, UI_ATTR_NORMAL, "  Settings     card");
+    row_is(10, UI_ATTR_NORMAL, "  Save to flash");
+    row_is(11, UI_ATTR_CURSOR, "  Clear flash"); /* the last: nothing below */
+    row_is(12, UI_ATTR_FAINT, " (C) 2026 Daniel Jameson, GPLv3+");
+    row_is(1, UI_ATTR_FAINT, " Forget those kept in the Pico's flash");
 }
 
 static void test_press_changes_a_value_with_the_knob_and_press_again_saves_it(void) {
@@ -986,10 +1013,10 @@ static void test_each_choice_of_a_list_is_stepped_through(void) {
     for (unsigned k = 0; k < 6; k++) {
         char row[UI_COLS + 1];
         snprintf(row, sizeof row, "  Knob         %s", want[k]);
-        row_is(11, UI_ATTR_CURSOR, row);
+        tft_row(11, UI_ATTR_CURSOR, row, UI_MORE_DOWN);
         event(ROTARY_CW);
     }
-    row_is(11, UI_ATTR_CURSOR, "  Knob         <quarter rev>");
+    tft_row(11, UI_ATTR_CURSOR, "  Knob         <quarter rev>", UI_MORE_DOWN);
     event(ROTARY_PRESS);
     take_set(CONFIG_ITEM_ROTARY, 5);
 }
@@ -1083,26 +1110,28 @@ static void test_oled_64_settings_have_a_title_three_rows_and_the_key_on_the_sta
     event(ROTARY_LONG_PRESS);
     char title[UI_OLED_COLS + 1];
     snprintf(title, sizeof title, "Settings%*s", (int)(UI_OLED_COLS - strlen("Settings")), "v" RMFE_VERSION);
-    row_is(0, UI_ATTR_TITLE, title); /* the version at the right of the 18 columns */
-    row_is(1, UI_ATTR_CURSOR, "USB storage     no");
-    row_is(2, UI_ATTR_NORMAL, "Write-prot      no");
-    row_is(3, UI_ATTR_NORMAL, "Drive A       auto");
+    row_is(0, UI_ATTR_TITLE, title);                       /* the version at the right of the 18 columns */
+    oled_row(1, UI_ATTR_CURSOR, "USB storage    no", ' '); /* the value ends a column short: the marker's */
+    oled_row(2, UI_ATTR_NORMAL, "Write-prot     no", ' ');
+    oled_row(3, UI_ATTR_NORMAL, "Drive A      auto", UI_MORE_DOWN);
     row_is(4, UI_ATTR_FAINT, "(C) 2026 Daniel James"); /* the copyright, its first 21 columns, until the knob */
     blank_from(5);
     event(ROTARY_PRESS);
-    row_is(1, UI_ATTR_CURSOR, "USB storage   <no>");
+    oled_row(1, UI_ATTR_CURSOR, "USB storage  <no>", ' ');
     row_is(4, UI_ATTR_FAINT, "usb-storage");
     event(ROTARY_LONG_PRESS);
     for (unsigned i = 0; i < 9; i++)
         event(ROTARY_CW);
-    row_is(1, UI_ATTR_NORMAL, "Fast baud   125000");
-    row_is(2, UI_ATTR_NORMAL, "Boot baud   125000");
-    row_is(3, UI_ATTR_CURSOR, "Knob          full");
+    oled_row(1, UI_ATTR_NORMAL, "Fast baud  125000", UI_MORE_UP);
+    oled_row(2, UI_ATTR_NORMAL, "Boot baud  125000", ' ');
+    oled_row(3, UI_ATTR_CURSOR, "Knob         full", UI_MORE_DOWN);
     row_is(4, UI_ATTR_FAINT, "rotary");
     event(ROTARY_PRESS);
     for (unsigned i = 0; i < 5; i++)
         event(ROTARY_CW);
-    row_is(3, UI_ATTR_CURSOR, "Knob <quarter rev>");
+    row_is(3, UI_ATTR_CURSOR, "Knob <quarter rev>"); /* needs every column: no marker while it is changed */
+    event(ROTARY_LONG_PRESS);
+    oled_row(3, UI_ATTR_CURSOR, "Knob         full", UI_MORE_DOWN);
 }
 
 static void test_oled_32_settings_have_two_rows_and_the_key_on_the_status_line(void) {
@@ -1111,8 +1140,8 @@ static void test_oled_32_settings_have_two_rows_and_the_key_on_the_status_line(v
     row_is(2, UI_ATTR_FAINT, "v" RMFE_VERSION " (C) 2026 Daniel Jameson"); /* until the knob */
     event(ROTARY_CW);
     event(ROTARY_CW);
-    row_is(0, UI_ATTR_NORMAL, "Write-prot      no");
-    row_is(1, UI_ATTR_CURSOR, "Drive A       auto");
+    oled_row(0, UI_ATTR_NORMAL, "Write-prot     no", UI_MORE_UP);
+    oled_row(1, UI_ATTR_CURSOR, "Drive A      auto", UI_MORE_DOWN);
     row_is(2, UI_ATTR_FAINT, "drive-a");
     blank_from(3);
 }
@@ -1352,6 +1381,183 @@ static void test_display_off_secs_sets_the_time_and_255_is_never(void) {
     }
 }
 
+/* --- the settings kept in the Pico's flash (core/saved_config.h) ---------------------------------------------- */
+
+/* Opens the settings and goes to one of the flash's rows: 0 Settings, 1 Save, 2 Clear. */
+static void to_flash_row(unsigned k) {
+    event(ROTARY_LONG_PRESS);
+    for (unsigned i = 0; i < CONFIG_ITEM_COUNT + k; i++)
+        event(ROTARY_CW);
+}
+
+static void take_flash(ui_flash_op_t op) {
+    TEST_ASSERT_TRUE(ui_take_request(&u, &req));
+    TEST_ASSERT_EQUAL(UI_REQ_FLASH, req.kind);
+    TEST_ASSERT_EQUAL(op, req.flash_op);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_the_settings_row_says_where_they_come_from_and_switches_to_flash(void) {
+    to_flash_row(0);
+    tft_row(11, UI_ATTR_CURSOR, "  Settings     card", UI_MORE_DOWN);
+    row_is(1, UI_ATTR_FAINT, " From RMFE.CFG, or the Pico's flash");
+    event(ROTARY_PRESS);
+    tft_row(11, UI_ATTR_CURSOR, "  Settings     <card>", UI_MORE_DOWN);
+    row_is(14, UI_ATTR_FAINT, " Turn: change. Press: save. Hold: cancel");
+    event(ROTARY_CW);
+    tft_row(11, UI_ATTR_CURSOR, "  Settings     <flash>", UI_MORE_DOWN);
+    event(ROTARY_CW); /* the last */
+    tft_row(11, UI_ATTR_CURSOR, "  Settings     <flash>", UI_MORE_DOWN);
+    event(ROTARY_PRESS);
+    take_flash(UI_FLASH_USE_FLASH);
+    tft_row(11, UI_ATTR_CURSOR, "  Settings     flash", UI_MORE_DOWN); /* the one asked for, while it is under way */
+    row_is(13, UI_ATTR_NORMAL, " Saving...");
+    unit.flash_saved = true;
+    unit.from_flash = true;
+    ui_set_unit(&u, &unit);
+    ui_request_done(&u, true, NULL, now);
+    tft_row(11, UI_ATTR_CURSOR, "  Settings     flash", UI_MORE_DOWN);
+    row_is(13, UI_ATTR_NORMAL, " Settings: from flash");
+}
+
+static void test_the_settings_row_switches_back_to_the_card(void) {
+    unit.flash_saved = true;
+    unit.from_flash = true;
+    ui_set_unit(&u, &unit);
+    to_flash_row(0);
+    tft_row(11, UI_ATTR_CURSOR, "  Settings     flash", UI_MORE_DOWN);
+    event(ROTARY_PRESS);
+    event(ROTARY_CCW);
+    event(ROTARY_PRESS);
+    take_flash(UI_FLASH_USE_CARD);
+    unit.from_flash = false;
+    ui_set_unit(&u, &unit);
+    ui_request_done(&u, true, NULL, now);
+    tft_row(11, UI_ATTR_CURSOR, "  Settings     card", UI_MORE_DOWN);
+    row_is(13, UI_ATTR_NORMAL, " Settings: from RMFE.CFG");
+}
+
+static void test_pressing_on_the_source_already_in_use_asks_nothing(void) {
+    to_flash_row(0);
+    event(ROTARY_PRESS);
+    event(ROTARY_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    tft_row(11, UI_ATTR_CURSOR, "  Settings     card", UI_MORE_DOWN);
+}
+
+static void test_with_the_settings_from_flash_the_options_name_the_flash(void) {
+    unit.flash_saved = true;
+    unit.from_flash = true;
+    ui_set_unit(&u, &unit);
+    event(ROTARY_LONG_PRESS);
+    row_is(1, UI_ATTR_FAINT, " Flash: usb-storage");
+}
+
+static void test_save_is_armed_by_a_press_and_done_by_another(void) {
+    to_flash_row(1);
+    tft_row(11, UI_ATTR_CURSOR, "  Save to flash", UI_MORE_DOWN);
+    row_is(1, UI_ATTR_FAINT, " Keep these in the Pico's flash");
+    event(ROTARY_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    tft_row(11, UI_ATTR_CURSOR, "  <Save to flash?>", UI_MORE_DOWN);
+    row_is(14, UI_ATTR_FAINT, " Press: do it. Hold: cancel");
+    event(ROTARY_CW); /* turning changes nothing */
+    tft_row(11, UI_ATTR_CURSOR, "  <Save to flash?>", UI_MORE_DOWN);
+    event(ROTARY_PRESS);
+    take_flash(UI_FLASH_SAVE);
+    tft_row(11, UI_ATTR_CURSOR, "  Save to flash", UI_MORE_DOWN);
+    row_is(13, UI_ATTR_NORMAL, " Saving...");
+    unit.flash_saved = true;
+    ui_set_unit(&u, &unit);
+    ui_request_done(&u, true, NULL, now);
+    row_is(13, UI_ATTR_NORMAL, " Saved in flash");
+}
+
+static void test_a_long_press_disarms_save(void) {
+    to_flash_row(1);
+    event(ROTARY_PRESS);
+    event(ROTARY_LONG_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    tft_row(11, UI_ATTR_CURSOR, "  Save to flash", UI_MORE_DOWN);
+    title_is(" Settings");
+}
+
+static void test_clear_with_nothing_saved_says_so(void) {
+    to_flash_row(2);
+    event(ROTARY_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    row_is(11, UI_ATTR_CURSOR, "  Clear flash");
+    row_is(13, UI_ATTR_WARN, " Nothing saved in flash");
+}
+
+static void test_clear_is_armed_by_a_press_and_done_by_another(void) {
+    unit.flash_saved = true;
+    unit.from_flash = true;
+    ui_set_unit(&u, &unit);
+    to_flash_row(2);
+    event(ROTARY_PRESS);
+    row_is(11, UI_ATTR_CURSOR, "  <Clear flash?>");
+    event(ROTARY_PRESS);
+    take_flash(UI_FLASH_CLEAR);
+    row_is(9, UI_ATTR_NORMAL, "  Settings     card"); /* what it will be */
+    row_is(13, UI_ATTR_NORMAL, " Clearing...");
+    unit.flash_saved = false;
+    unit.from_flash = false;
+    ui_set_unit(&u, &unit);
+    ui_request_done(&u, true, NULL, now);
+    row_is(13, UI_ATTR_NORMAL, " Flash cleared");
+}
+
+static void test_a_failed_flash_request_says_why(void) {
+    to_flash_row(1);
+    event(ROTARY_PRESS);
+    event(ROTARY_PRESS);
+    take_flash(UI_FLASH_SAVE);
+    ui_request_done(&u, false, "can't write the flash", now);
+    row_is(13, UI_ATTR_WARN, " can't write the flash");
+}
+
+static void test_the_flash_rows_are_refused_while_the_card_is_on_usb(void) {
+    unit.card = false;
+    unit.usb = true;
+    ui_set_unit(&u, &unit);
+    for (unsigned k = 0; k < 3; k++) {
+        if (k) event(ROTARY_LONG_PRESS); /* home again: the press armed nothing */
+        to_flash_row(k);
+        event(ROTARY_PRESS);
+        TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+        row_is(13, UI_ATTR_WARN, " The card is on USB");
+    }
+}
+
+static void test_a_flash_request_while_another_is_under_way_is_refused(void) {
+    to_flash_row(1);
+    event(ROTARY_PRESS);
+    event(ROTARY_PRESS);
+    take_flash(UI_FLASH_SAVE);
+    event(ROTARY_PRESS);
+    event(ROTARY_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    row_is(13, UI_ATTR_WARN, " Busy: try again in a moment");
+}
+
+static void test_oled_64_flash_rows_fit_and_the_status_line_names_the_flash(void) {
+    ui_set_layout(&u, UI_LAYOUT_OLED_64);
+    to_flash_row(1);
+    oled_row(1, UI_ATTR_NORMAL, "Knob         full", UI_MORE_UP);
+    oled_row(2, UI_ATTR_NORMAL, "Settings     card", ' ');
+    oled_row(3, UI_ATTR_CURSOR, "Save to flash", UI_MORE_DOWN);
+    row_is(4, UI_ATTR_FAINT, "Pico's flash");
+    event(ROTARY_PRESS);
+    oled_row(3, UI_ATTR_CURSOR, "<Save to flash?>", UI_MORE_DOWN);
+    event(ROTARY_CW);
+    oled_row(3, UI_ATTR_CURSOR, "<Save to flash?>", UI_MORE_DOWN);
+    event(ROTARY_LONG_PRESS);
+    event(ROTARY_CW);
+    oled_row(1, UI_ATTR_NORMAL, "Settings     card", UI_MORE_UP);
+    oled_row(3, UI_ATTR_CURSOR, "Clear flash", ' '); /* the last row: nothing below */
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_home_shows_each_drive_with_its_kind_and_no_cursor_until_the_knob_is_used);
@@ -1438,5 +1644,17 @@ int main(void) {
     RUN_TEST(test_the_pc_light_lights_it);
     RUN_TEST(test_a_change_in_what_the_unit_holds_lights_it_and_the_same_again_does_not);
     RUN_TEST(test_display_off_secs_sets_the_time_and_255_is_never);
+    RUN_TEST(test_the_settings_row_says_where_they_come_from_and_switches_to_flash);
+    RUN_TEST(test_the_settings_row_switches_back_to_the_card);
+    RUN_TEST(test_pressing_on_the_source_already_in_use_asks_nothing);
+    RUN_TEST(test_with_the_settings_from_flash_the_options_name_the_flash);
+    RUN_TEST(test_save_is_armed_by_a_press_and_done_by_another);
+    RUN_TEST(test_a_long_press_disarms_save);
+    RUN_TEST(test_clear_with_nothing_saved_says_so);
+    RUN_TEST(test_clear_is_armed_by_a_press_and_done_by_another);
+    RUN_TEST(test_a_failed_flash_request_says_why);
+    RUN_TEST(test_the_flash_rows_are_refused_while_the_card_is_on_usb);
+    RUN_TEST(test_a_flash_request_while_another_is_under_way_is_refused);
+    RUN_TEST(test_oled_64_flash_rows_fit_and_the_status_line_names_the_flash);
     return UNITY_END();
 }

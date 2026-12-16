@@ -94,11 +94,9 @@ int main(void) {
 
     const uint8_t *boot = NULL;
     size_t boot_len = 0, rom_len = 0;
-    config_defaults(&cfg);
-    if (sd_store_mount()) {
-        sd_store_read_config(&cfg);
-        if (sd_store_read_rom(&cfg, rom, &rom_len)) (void)idc_find_boot_block(rom, rom_len, &boot, &boot_len);
-    }
+    bool card = sd_store_mount();
+    sd_store_read_config(&cfg); /* with no card, the settings saved in the flash still apply (core/saved_config.h) */
+    if (card && sd_store_read_rom(&cfg, rom, &rom_len)) (void)idc_find_boot_block(rom, rom_len, &boot, &boot_len);
     sd_store_insert_startup_images(&cfg);
 
     idc_init(&idc, link_uart_io(), boot, boot_len);

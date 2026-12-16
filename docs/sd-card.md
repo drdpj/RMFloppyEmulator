@@ -163,7 +163,7 @@ is used. An OLED also shows the name, version and copyright for two seconds at s
 | Fast baud, Boot baud | `fast-baud`, `boot-baud` |
 | Knob | `rotary` (`full rev` is `full,reverse`) |
 
-A change takes effect at once, and is written into `RMFE.CFG` (in `RMFE/` if that folder exists), the file made if
+A change takes effect at once, and is written into `RMFE.CFG` (or the flash: "Settings in flash", below) (in `RMFE/` if that folder exists), the file made if
 there is none. Only that option's line changes, to `key = value`; comments, blank lines and the other options stay
 as they were, and an option that wasn't in the file is added at its end. When the card can't be written (or
 `RMFE.CFG` is over 2 KB, more than the unit reads), the change still holds until the next start and the display
@@ -177,6 +177,34 @@ says it wasn't saved. When each takes effect:
 - `image-on-startup`: at the next start, or when a card goes back in.
 - `show-commands`, `display-off-secs`, `rotary`, `usb-storage`: at once. `usb-serial` (in `RMFE.CFG` only): when the
   card is next read.
+
+### Settings in flash
+
+The unit can also keep its settings in the Pico's own flash, so that they stay with it when the card is changed:
+the link's rates, the knob, the display and so on are the unit's and its 480Z's, not the card's. The flash holds
+every option above except `idc-rom`. That one names a file on the card, so it is always taken from the card's
+`RMFE.CFG`. The images in the drives aren't kept there either: `IMAGE_A.CFG`, `INIT_A.CFG` and the B pair stay on
+the card, with the images they name. The IDC ROM itself is never copied into the flash.
+
+Three rows follow the options in the settings menu. The TFT shows ten rows at once and scrolls to these, and an OLED
+fewer. A small triangle at the right of the first row shown points up while there are more rows above it, and one at
+the right of the last points down while there are more below:
+
+| Menu | What it does |
+|---|---|
+| Settings: card, flash | Where the settings come from. `card` (the default): the defaults, then `RMFE.CFG`, as if there were nothing in the flash. `flash`: the settings saved in the flash, with only `idc-rom` from `RMFE.CFG`; the menu then saves its changes in the flash, not in `RMFE.CFG`, and the TFT shows "Flash:" before the key. Changing it applies the other settings at once. Choosing `flash` with nothing saved saves the settings in force first |
+| Save to flash | Saves the settings in force in the flash, and leaves where they come from as it was |
+| Clear flash | Forgets the settings saved in the flash. If they were in use, the settings come from `RMFE.CFG` again, at once |
+
+Save and Clear take two presses: the first arms the row, which then reads "<Save to flash?>" or "<Clear flash?>",
+and the second does it; a long press leaves it.
+None of the three can be used while the card is on USB.
+
+The settings are kept in the flash's last 4 KB, which the firmware never uses, so they survive putting a new
+firmware on the Pico (by the debug probe, `picotool` or a UF2). Only erasing the whole flash loses them. A write
+takes the flash from the Pico for a few tens of milliseconds. It is done only between the 480Z's commands, with the
+link held off meanwhile, so the 480Z waits rather than losing anything. With no card in at start-up, settings in
+use from the flash still apply.
 
 ## USB storage
 

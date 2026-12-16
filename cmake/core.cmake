@@ -32,6 +32,7 @@ set(RMFE_CORE_SOURCES
     ${RMFE_ROOT}/src/core/idc_disk.c
     ${RMFE_ROOT}/src/core/link.c
     ${RMFE_ROOT}/src/core/rotary.c
+    ${RMFE_ROOT}/src/core/saved_config.c
     ${RMFE_ROOT}/src/core/ui.c
     ${RMFE_ROOT}/src/core/usb_share.c
     # src/flux: the self-contained track/image library (see src/flux/README.md)

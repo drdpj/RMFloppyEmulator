@@ -34,7 +34,14 @@
  *   Settings: a long press at home (whether or not the cursor shows) lists the options of RMFE.CFG that are a
  *   choice from a list (core/config.h, config_item_t), each with its value. Turn to pick one, press to change it:
  *   its value goes in angle brackets, turning steps through its choices, a press saves the one shown (a
- *   UI_REQ_SET request; the platform applies it and writes it into RMFE.CFG) and a long press leaves it as it was.
+ *   UI_REQ_SET request; the platform applies it and writes it into RMFE.CFG, or into the flash when the settings
+ *   come from there) and a long press leaves it as it was. After the options come three rows for the settings kept
+ *   in the Pico's flash (core/saved_config.h, a UI_REQ_FLASH request each): "Settings", card or flash, where they
+ *   come from, changed as an option is; then "Save to flash" and "Clear flash", which a press arms (in angle
+ *   brackets, with a question mark) and a second press does (a long press leaves them). The TFT shows ten rows at
+ *   once, and scrolls to the rest. A column of the rows shown (the TFT's next-to-last, an OLED's last) has
+ *   UI_MORE_UP on the first while there are rows above it, and UI_MORE_DOWN on the last while there are rows below,
+ *   for the platform to draw.
  *   A long press, or UI_IDLE_MS without the knob, goes back home. While the card is on USB (ui_unit_t.usb) only
  *   usb-storage can be changed, and no image can be chosen; home says so, with a light under it, "PC reading" or
  *   "PC writing", while the PC uses the card and for UI_LIGHT_HOLD_MS after, as a drive's light.
@@ -48,16 +55,16 @@
  *   128 x 32 (UI_LAYOUT_OLED_32): rows 0-1, then the status line in row 2, 32 columns. Home: a row for each drive,
  *   "A", its dot, a space and the path. Choosing: two rows of the list.
  *   Settings: "Settings", with the version at the right, over three rows of options on a 128 x 64, two rows on a
- *   128 x 32: the label, and the value at the right. The status line has the copyright (and on a 128 x 32 the
- *   version) until the knob is used, then RMFE.CFG's key for the option picked.
- *   Splash (ui_splash): the name, version, copyright and licence, for UI_SPLASH_MS or until the knob is used. The
- *   TFT has no splash: its title bar has the version, and its settings the copyright.
- *   A drive's dot is a character of its own, UI_DOT_LIT or UI_DOT_OUT, for the platform to draw: lit while the
- *   drive's light is on. The cursor is UI_ATTR_CURSOR, for the platform to show in inverse. The status line says,
- *   first that comes: a message; at home, the card on USB ("On USB: PC reading" while lit), a missing card or ROM, the
- * last command (show-commands), or each drive's light ("A read T12  B idle"); while choosing, the folder and where the
- * cursor is ("/GAMES  3 of 12"). A status that doesn't fit scrolls once, as a long name does. Rows after the status
- * line stay blank.
+ *   128 x 32: the label, and the value at the right of the next-to-last column (the last is for UI_MORE_UP and
+ * UI_MORE_DOWN). The status line has the copyright (and on a 128 x 32 the version) until the knob is used, then
+ * RMFE.CFG's key for the option picked ("Pico's flash" for the flash's rows). Splash (ui_splash): the name, version,
+ * copyright and licence, for UI_SPLASH_MS or until the knob is used. The TFT has no splash: its title bar has the
+ * version, and its settings the copyright. A drive's dot is a character of its own, UI_DOT_LIT or UI_DOT_OUT, for the
+ * platform to draw: lit while the drive's light is on. The cursor is UI_ATTR_CURSOR, for the platform to show in
+ * inverse. The status line says, first that comes: a message; at home, the card on USB ("On USB: PC reading" while
+ * lit), a missing card or ROM, the last command (show-commands), or each drive's light ("A read T12  B idle"); while
+ * choosing, the folder and where the cursor is ("/GAMES  3 of 12"). A status that doesn't fit scrolls once, as a long
+ * name does. Rows after the status line stay blank.
  *
  * The display goes dark (ui_display_on, for the platform to switch off its backlight or panel) after RMFE.CFG's
  * display-off-secs (ui_unit_t.config) with nothing happening, after FlashFloppy's option of the same name: no knob,
@@ -102,6 +109,8 @@ typedef enum {
 #define UI_DOT_LIT   '\x01' /* OLED: a drive's light, on */
 #define UI_DOT_OUT   '\x02' /* and off */
 #define UI_ELLIPSIS  '\x03' /* the end of a name cut short, for the platform to draw as "..." in one cell */
+#define UI_MORE_UP   '\x04' /* settings: more rows above, for the platform to draw as a small triangle pointing up */
+#define UI_MORE_DOWN '\x05' /* and below, pointing down */
 
 typedef enum {
     UI_ATTR_NORMAL = 0,
@@ -123,8 +132,16 @@ typedef enum {
     UI_REQ_LIST = 1, /* fill the dirlist with the folder `path` */
     UI_REQ_INSERT,   /* put the image `path` in `drive`, and name it in IMAGE_x.CFG */
     UI_REQ_EJECT,    /* empty `drive` */
-    UI_REQ_SET,      /* set option `item` to `choice`, and write it into RMFE.CFG */
+    UI_REQ_SET,   /* set option `item` to `choice`, and write it into RMFE.CFG (or the flash, ui_unit_t.from_flash) */
+    UI_REQ_FLASH, /* `flash_op` on the settings kept in the Pico's flash (core/saved_config.h) */
 } ui_request_kind_t;
+
+typedef enum {
+    UI_FLASH_USE_CARD = 0, /* the settings come from RMFE.CFG again; the saved ones are kept */
+    UI_FLASH_USE_FLASH,    /* they come from the flash: the saved ones, or the ones in force if none are saved */
+    UI_FLASH_SAVE,         /* save the ones in force in the flash */
+    UI_FLASH_CLEAR,        /* forget the saved ones: the settings come from RMFE.CFG */
+} ui_flash_op_t;
 
 typedef struct {
     ui_request_kind_t kind;
@@ -132,6 +149,7 @@ typedef struct {
     char path[CONFIG_PATH_MAX];
     config_item_t item;
     unsigned choice;
+    ui_flash_op_t flash_op;
 } ui_request_t;
 
 typedef struct {
@@ -148,7 +166,9 @@ typedef struct {
     bool rom;  /* the IDC ROM's boot block was found */
     bool usb;  /* the card is lent to a PC over USB (core/usb_share.h); card is then false */
     ui_drive_t drive[IDC_PHYS_DRIVES];
-    config_t config; /* the settings in force */
+    config_t config;  /* the settings in force */
+    bool flash_saved; /* settings are saved in the Pico's flash (core/saved_config.h) */
+    bool from_flash;  /* and the ones in force come from there, not RMFE.CFG */
 } ui_unit_t;
 
 /* What the unit has been doing: the platform keeps it from the command layer's activity hook (core/idc.h). */

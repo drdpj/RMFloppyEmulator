@@ -26,9 +26,9 @@
  *             6-9 drive B; 10 the last command (show-commands); 11 a card or ROM warning; 13 a message; 14 help.
  *   choosing: 0 title; 1 the folder; 2-12 the list (a marker column, a space, 38 columns of name); 13 a
  *             message; 14 help. The marker is "*" for this drive's image and "A" or "B" for the other drive's.
- *   settings: 0 title, with the version at its right; 1 RMFE.CFG's key for the option picked; 2-12 the options
- *             (two spaces, the label in 12 columns, a space, the value), the copyright in the last of those rows;
- *             13 a message; 14 help.
+ *   settings: 0 title, with the version at its right; 1 RMFE.CFG's key for the option picked (or what a flash
+ *             row does); 2-11 ten of the rows, scrolling (two spaces, the label in 12 columns, a space, the
+ *             value); 12 the copyright; 13 a message; 14 help.
  */
 #include "core/ui.h"
 
@@ -51,8 +51,11 @@
 #define LABEL_COLS        12u                                     /* settings, on the TFT: the labels' column */
 #define ROW_COPYRIGHT     (UI_LIST_FIRST_ROW + UI_LIST_ROWS - 1u) /* settings, on the TFT */
 
-/* The copyright has a row of its own under the options, so they mustn't need it. */
-_Static_assert(CONFIG_ITEM_COUNT < UI_LIST_ROWS, "settings: no row left for the copyright");
+/* The settings' rows: RMFE.CFG's options, then the flash's (core/saved_config.h). */
+#define SET_ROW_SOURCE CONFIG_ITEM_COUNT /* where the settings come from: card or flash */
+#define SET_ROW_SAVE   (CONFIG_ITEM_COUNT + 1u)
+#define SET_ROW_CLEAR  (CONFIG_ITEM_COUNT + 2u)
+#define SET_ROWS       (CONFIG_ITEM_COUNT + 3u)
 
 typedef enum {
     ITEM_EJECT,
@@ -351,6 +354,11 @@ static void draw_list(ui_t *u) {
 
 static bool busy(const ui_t *u);
 
+/* The settings' rows shown at once: on the TFT, the list's rows but the last, which has the copyright. */
+static unsigned settings_rows(const ui_t *u) {
+    return oled(u) ? list_rows(u) : UI_LIST_ROWS - 1u;
+}
+
 /* The choice shown for an option: the one being picked, the one being saved, or the one in force. */
 static unsigned shown_choice(const ui_t *u, config_item_t item) {
     if (u->editing && (unsigned)item == u->set_cursor) return u->edit_choice;
@@ -358,41 +366,112 @@ static unsigned shown_choice(const ui_t *u, config_item_t item) {
     return config_item_get(&u->unit.config, item);
 }
 
-/* The value as shown, in angle brackets while it is being changed. */
-static void shown_value(const ui_t *u, config_item_t item, char *out, size_t cap) {
-    unsigned k = shown_choice(u, item);
-    const char *v = k < config_item_choices(item) ? config_item_choice_label(item, k) : "?";
-    bool edit = u->editing && (unsigned)item == u->set_cursor;
-    snprintf(out, cap, edit ? "<%s>" : "%s", v);
+/* Where the settings come from, as shown: 0 card, 1 flash; the one being picked or asked for, or the one in force. */
+static unsigned shown_source(const ui_t *u) {
+    if (u->editing && u->set_cursor == SET_ROW_SOURCE) return u->edit_choice;
+    if (busy(u) && u->request.kind == UI_REQ_FLASH) {
+        if (u->request.flash_op == UI_FLASH_USE_CARD || u->request.flash_op == UI_FLASH_CLEAR) return 0u;
+        if (u->request.flash_op == UI_FLASH_USE_FLASH) return 1u;
+    }
+    return u->unit.from_flash ? 1u : 0u;
+}
+
+/* A settings row's label, and its value as shown: in angle brackets while it is being changed, or "<sure?>" while
+ * a flash row's press is armed. */
+static const char *row_label(unsigned i) {
+    return i == SET_ROW_SOURCE ? "Settings" : config_item_label((config_item_t)i);
+}
+
+static void row_value(const ui_t *u, unsigned i, char *out, size_t cap) {
+    const char *v;
+    if (i < CONFIG_ITEM_COUNT) {
+        config_item_t item = (config_item_t)i;
+        unsigned k = shown_choice(u, item);
+        v = k < config_item_choices(item) ? config_item_choice_label(item, k) : "?";
+    } else {
+        v = shown_source(u) ? "flash" : "card";
+    }
+    snprintf(out, cap, u->editing && i == u->set_cursor ? "<%s>" : "%s", v);
+}
+
+/* A settings row's text, without the scroll marker: an option, or where the settings come from, is its label and
+ * value; Save and Clear are a sentence, "<Save to flash?>" while armed. */
+static void row_text(const ui_t *u, unsigned i, char *out, size_t cap) {
+    if (i == SET_ROW_SAVE || i == SET_ROW_CLEAR) {
+        const char *what = i == SET_ROW_SAVE ? "Save to flash" : "Clear flash";
+        bool armed = u->editing && i == u->set_cursor;
+        snprintf(out, cap, "%s%s%s%s", oled(u) ? "" : "  ", armed ? "<" : "", what, armed ? "?>" : "");
+        return;
+    }
+    char value[CONFIG_ITEM_CHOICE_MAX + 3];
+    row_value(u, i, value, sizeof value);
+    const char *label = row_label(i);
+    if (oled(u)) {
+        /* the value ends at the next-to-last column; one too long for that ("Knob <quarter rev>") takes the last,
+         * and that row has no marker */
+        size_t room = strlen(label) + 1u + strlen(value) > UI_OLED_COLS - 1u ? UI_OLED_COLS : UI_OLED_COLS - 1u;
+        snprintf(out, cap, "%s%*s", label, (int)(room - strlen(label)), value);
+    } else {
+        snprintf(out, cap, "  %-*s %s", (int)LABEL_COLS, label, value);
+    }
+}
+
+/* What the picked row is, for the TFT's row 1 and the OLED's status line, into out (cap bytes). */
+static void row_hint(const ui_t *u, bool tft, char *out, size_t cap) {
+    const char *hint;
+    if (u->set_cursor >= CONFIG_ITEM_COUNT) {
+        hint = !tft                              ? "Pico's flash"
+               : u->set_cursor == SET_ROW_SOURCE ? " From RMFE.CFG, or the Pico's flash"
+               : u->set_cursor == SET_ROW_SAVE   ? " Keep these in the Pico's flash"
+                                                 : " Forget those kept in the Pico's flash";
+        snprintf(out, cap, "%s", hint);
+        return;
+    }
+    const char *key = config_item_key((config_item_t)u->set_cursor);
+    if (!tft) {
+        snprintf(out, cap, "%s", key);
+    } else {
+        snprintf(out, cap, u->unit.from_flash ? " Flash: %s" : " RMFE.CFG: %s", key);
+    }
 }
 
 static void draw_settings_rows(ui_t *u) {
-    for (unsigned k = 0; k < list_rows(u); k++) {
+    unsigned shown = settings_rows(u);
+    /* the scroll marker's column: an OLED's last (it has none to spare), the TFT's next-to-last (in from the edge) */
+    int width = oled(u) ? (int)UI_OLED_COLS - 1 : (int)UI_COLS - 2;
+    for (unsigned k = 0; k < shown; k++) {
         unsigned row = list_first_row(u) + k, i = u->set_top + k;
-        if (i >= CONFIG_ITEM_COUNT) {
+        if (i >= SET_ROWS) {
             set_row(u, row, UI_ATTR_NORMAL, "");
             continue;
         }
-        config_item_t item = (config_item_t)i;
-        char value[CONFIG_ITEM_CHOICE_MAX + 3];
-        shown_value(u, item, value, sizeof value);
-        ui_attr_t attr = i == u->set_cursor ? UI_ATTR_CURSOR : UI_ATTR_NORMAL;
-        if (oled(u)) {
-            const char *label = config_item_label(item);
-            set_rowf(u, row, attr, "%s%*s", label, (int)(UI_OLED_COLS - strlen(label)), value);
-        } else {
-            set_rowf(u, row, attr, "  %-*s %s", (int)LABEL_COLS, config_item_label(item), value);
+        char text[UI_COLS + 1];
+        row_text(u, i, text, sizeof text);
+        char mark = ' ';
+        if (strlen(text) > (size_t)width) {
+            mark = text[width]; /* the row needs the last column itself */
+        } else if (k == 0 && u->set_top > 0) {
+            mark = UI_MORE_UP;
+        } else if (k + 1u == shown && u->set_top + shown < SET_ROWS) {
+            mark = UI_MORE_DOWN;
         }
+        set_rowf(u, row, i == u->set_cursor ? UI_ATTR_CURSOR : UI_ATTR_NORMAL, "%-*.*s%c ", width, width, text, mark);
     }
 }
 
 static void draw_settings(ui_t *u) {
     set_title(u, " Settings");
-    set_rowf(u, 1, UI_ATTR_FAINT, " RMFE.CFG: %s", config_item_key((config_item_t)u->set_cursor));
+    char hint[UI_COLS + 1];
+    row_hint(u, true, hint, sizeof hint);
+    set_row(u, 1, UI_ATTR_FAINT, hint);
     draw_settings_rows(u);
     set_row(u, ROW_COPYRIGHT, UI_ATTR_FAINT, " " RMFE_COPYRIGHT ", GPLv3+");
-    set_row(u, ROW_HELP, UI_ATTR_FAINT,
-            u->editing ? " Turn: change. Press: save. Hold: cancel" : " Press: change. Hold: back");
+    const char *help = " Press: change. Hold: back";
+    if (u->editing) {
+        help =
+            u->set_cursor > SET_ROW_SOURCE ? " Press: do it. Hold: cancel" : " Turn: change. Press: save. Hold: cancel";
+    }
+    set_row(u, ROW_HELP, UI_ATTR_FAINT, help);
 }
 
 /* ---- the OLED's layouts (ui.h) ------------------------------------------------------------------------------ */
@@ -499,7 +578,8 @@ static void oled_status(ui_t *u) {
                          u->layout == UI_LAYOUT_OLED_64 ? RMFE_COPYRIGHT : "v" RMFE_VERSION " " RMFE_COPYRIGHT,
                          status_cols(u), u->scroll_since);
     } else if (u->mode == UI_SETTINGS) {
-        set_row(u, row, UI_ATTR_FAINT, config_item_key((config_item_t)u->set_cursor));
+        row_hint(u, false, text, sizeof text);
+        set_row(u, row, UI_ATTR_FAINT, text);
     } else if (u->unit.usb) {
         set_row(u, row, UI_ATTR_WARN,
                 usb_lit(u) ? (u->usb_writing ? "On USB: PC writing" : "On USB: PC reading") : "On USB: eject on PC");
@@ -730,18 +810,59 @@ static void open_settings(ui_t *u) {
 
 static void move_setting(ui_t *u, int by) {
     if (u->editing) {
-        unsigned n = config_item_choices((config_item_t)u->set_cursor);
+        unsigned n = u->set_cursor < CONFIG_ITEM_COUNT ? config_item_choices((config_item_t)u->set_cursor)
+                     : u->set_cursor == SET_ROW_SOURCE ? 2u
+                                                       : 1u;
         if (by < 0 && u->edit_choice > 0) u->edit_choice--;
         if (by > 0 && u->edit_choice + 1 < n) u->edit_choice++;
         return;
     }
     if (by < 0 && u->set_cursor > 0) u->set_cursor--;
-    if (by > 0 && u->set_cursor + 1 < CONFIG_ITEM_COUNT) u->set_cursor++;
+    if (by > 0 && u->set_cursor + 1 < SET_ROWS) u->set_cursor++;
     if (u->set_cursor < u->set_top) u->set_top = u->set_cursor;
-    if (u->set_cursor >= u->set_top + list_rows(u)) u->set_top = u->set_cursor - list_rows(u) + 1;
+    if (u->set_cursor >= u->set_top + settings_rows(u)) u->set_top = u->set_cursor - settings_rows(u) + 1;
+}
+
+/* A press on one of the flash's rows (core/saved_config.h). */
+static void press_flash_row(ui_t *u) {
+    unsigned row = u->set_cursor;
+    unsigned now_source = u->unit.from_flash ? 1u : 0u;
+    if (!u->editing) {
+        if (u->unit.usb) { /* RMFE.CFG may be read again, and the card is the PC's */
+            say(u, true, "The card is on USB");
+            return;
+        }
+        if (row == SET_ROW_CLEAR && !u->unit.flash_saved) {
+            say(u, true, "Nothing saved in flash");
+            return;
+        }
+        u->editing = true;
+        u->edit_choice = row == SET_ROW_SOURCE ? now_source : 0u;
+        return;
+    }
+    if (row == SET_ROW_SOURCE && u->edit_choice == now_source) {
+        u->editing = false;
+        return;
+    }
+    if (busy(u)) {
+        say(u, true, "Busy: try again in a moment");
+        return;
+    }
+    request(u, UI_REQ_FLASH, 0, "");
+    if (row == SET_ROW_SOURCE) {
+        u->request.flash_op = u->edit_choice ? UI_FLASH_USE_FLASH : UI_FLASH_USE_CARD;
+    } else {
+        u->request.flash_op = row == SET_ROW_SAVE ? UI_FLASH_SAVE : UI_FLASH_CLEAR;
+    }
+    u->editing = false;
+    say(u, false, row == SET_ROW_CLEAR ? "Clearing..." : "Saving...");
 }
 
 static void press_setting(ui_t *u) {
+    if (u->set_cursor >= CONFIG_ITEM_COUNT) {
+        press_flash_row(u);
+        return;
+    }
     config_item_t item = (config_item_t)u->set_cursor;
     unsigned now_choice = config_item_get(&u->unit.config, item);
     if (!u->editing) {
@@ -793,7 +914,7 @@ void ui_set_layout(ui_t *u, ui_layout_t layout) {
         u->screen.attr[row] = 0xFF;
     }
     if (u->cursor >= u->top + list_rows(u)) u->top = u->cursor - list_rows(u) + 1;
-    if (u->set_cursor >= u->set_top + list_rows(u)) u->set_top = u->set_cursor - list_rows(u) + 1;
+    if (u->set_cursor >= u->set_top + settings_rows(u)) u->set_top = u->set_cursor - settings_rows(u) + 1;
     draw(u);
 }
 
@@ -1012,6 +1133,26 @@ void ui_request_done(ui_t *u, bool ok, const char *message, uint32_t now_ms) {
             }
             break;
         }
+        case UI_REQ_FLASH:
+            if (!ok) {
+                say(u, true, "%s", message ? message : "Flash: couldn't do it");
+                break;
+            }
+            switch (u->request.flash_op) {
+                case UI_FLASH_USE_CARD:
+                    say(u, false, "Settings: from RMFE.CFG");
+                    break;
+                case UI_FLASH_USE_FLASH:
+                    say(u, false, "Settings: from flash");
+                    break;
+                case UI_FLASH_SAVE:
+                    say(u, false, "Saved in flash");
+                    break;
+                case UI_FLASH_CLEAR:
+                    say(u, false, "Flash cleared");
+                    break;
+            }
+            break;
     }
     draw(u);
 }

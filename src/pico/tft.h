@@ -65,10 +65,13 @@ bool tft_answering(void);
 /* Backlight brightness, 0-100. */
 void tft_backlight(unsigned percent);
 
-#define TFT_ELLIPSIS '\x03' /* drawn as "..." in one cell (core/ui.h's UI_ELLIPSIS) */
+#define TFT_ELLIPSIS  '\x03' /* drawn as "..." in one cell (core/ui.h's UI_ELLIPSIS) */
+#define TFT_MORE_UP   '\x04' /* a small solid triangle pointing up: more rows above (core/ui.h's UI_MORE_UP) */
+#define TFT_MORE_DOWN '\x05' /* and pointing down: more below */
 
 /* Draws one row of text at pixel row y: up to 40 characters (the rest of the row in bg), fg on bg; TFT_ELLIPSIS as
- * an ellipsis. Returns as soon as the row is on its way: the next call (or tft_wait) waits for it. */
+ * an ellipsis, TFT_MORE_UP and TFT_MORE_DOWN as triangles. Returns as soon as the row is on its way: the next call (or
+ * tft_wait) waits for it. */
 void tft_text_row(unsigned y, const char *text, uint16_t fg, uint16_t bg);
 
 /* Waits until everything drawn has reached the display. */

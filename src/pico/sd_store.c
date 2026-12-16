@@ -28,6 +28,8 @@
 
 #include "core/disk.h"
 #include "core/disk_image.h"
+#include "core/saved_config.h"
+#include "pico/flash_store.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -66,6 +68,8 @@ static sd_drive_t *drives[IDC_PHYS_DRIVES];
 static sd_drive_t *opening; /* the slot being opened, or NULL */
 static unsigned opening_for;
 static const config_t *cfg;       /* the settings in force (sd_store_insert_startup_images) */
+static bool flash_saved;          /* settings are saved in the Pico's flash (core/saved_config.h) */
+static bool flash_in_use;         /* and those in force come from there */
 static uint8_t cells[CELL_BYTES]; /* shared: the drives are only ever used one at a time */
 static char text[TEXT_MAX];
 
@@ -443,12 +447,53 @@ bool sd_store_mount(void) {
     return true;
 }
 
+static void warn_saved(void *ctx, unsigned line, const char *why) {
+    (void)ctx;
+    printf("FLASH: saved settings, line %u ignored: %s\n", line, why);
+}
+
 void sd_store_read_config(config_t *c) {
-    config_defaults(c);
-    size_t len;
-    if (!mounted || !read_text("RMFE.CFG", &len)) return;
-    printf("SD: reading %sRMFE.CFG\n", cfg_dir);
-    config_parse(c, text, len, warn, NULL);
+    size_t len = 0, rec_len = 0;
+    if (mounted && read_text("RMFE.CFG", &len)) {
+        printf("SD: reading %sRMFE.CFG\n", cfg_dir);
+    } else {
+        len = 0;
+    }
+    const uint8_t *rec = flash_store_bytes(&rec_len);
+    flash_in_use = saved_config_load(c, rec, rec_len, text, len, &flash_saved, warn, warn_saved, NULL);
+    if (flash_in_use) printf("FLASH: the settings come from the flash; only idc-rom from RMFE.CFG\n");
+}
+
+bool sd_store_settings_from_flash(void) {
+    return flash_in_use;
+}
+
+bool sd_store_save_flash(const config_t *c, bool in_use, const char **why) {
+    static uint8_t rec[SAVED_CONFIG_MAX]; /* not on the 4 KB stack */
+    size_t len = 0;
+    if (!saved_config_encode(c, in_use, rec, sizeof rec, &len)) {
+        *why = "too big for the flash"; /* can't happen: SAVED_CONFIG_MAX has room for every option */
+        return false;
+    }
+    if (!flash_store_write(rec, len)) {
+        *why = "can't write the flash";
+        return false;
+    }
+    flash_saved = true;
+    flash_in_use = in_use;
+    printf("FLASH: settings saved%s\n", in_use ? ", and in use" : "");
+    return true;
+}
+
+bool sd_store_clear_flash(const char **why) {
+    if (!flash_store_erase()) {
+        *why = "can't erase the flash";
+        return false;
+    }
+    flash_saved = false;
+    flash_in_use = false;
+    printf("FLASH: settings cleared\n");
+    return true;
 }
 
 static bool rom_ok(const char *path, uint8_t *rom, size_t *len) {
@@ -654,6 +699,8 @@ bool sd_store_save_option(const char *key, const char *value, const char **why) 
 void sd_store_unit(ui_unit_t *u) {
     memset(u, 0, sizeof *u);
     u->card = mounted;
+    u->flash_saved = flash_saved;
+    u->from_flash = flash_in_use;
     for (unsigned n = 0; n < IDC_PHYS_DRIVES; n++) {
         const sd_drive_t *d = drives[n];
         ui_drive_t *out = &u->drive[n];

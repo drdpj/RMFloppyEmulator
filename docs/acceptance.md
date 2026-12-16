@@ -88,6 +88,13 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
       OLED's panel off), and lights again for a disc access, a PC's access or the knob; the turn that lights it
       changes nothing. `display-off-secs = 255` keeps it lit (2026-12-12, the TFT on the production board, as
       required; from the console, the first key after it went dark only lit it, "UI: display lit")
+- [ ] Settings in flash: Save, then "Settings: flash"; a card with a different `RMFE.CFG` (say `fast-baud = 62500`,
+      `rotary = full,reverse`) put in: the unit keeps the flash's settings, and the images and IDC ROM come from
+      the new card. A knob change is kept in the flash, not that card's `RMFE.CFG`. "Settings: card" takes the
+      card's again at once; Clear, then a restart, has the card's
+- [ ] The saved settings survive a power cycle and putting a new firmware on (probe or UF2), and a start with no
+      card in uses them
+- [ ] Save or Clear while the 480Z is busy (a `PIP` copy, say): nothing is lost or reported on the 480Z
 
 ## The aux port (USB serial)
 

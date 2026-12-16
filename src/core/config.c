@@ -260,7 +260,16 @@ static const char *parse_option(config_t *c, span_t key, span_t v) {
     return NULL;
 }
 
+/* The options that belong to the card rather than the unit: a path on it. */
+static bool is_card_key(span_t key) {
+    return is(key, "idc-rom");
+}
+
 void config_parse(config_t *c, const char *text, size_t len, config_warn_fn warn, void *ctx) {
+    config_parse_part(c, text, len, CONFIG_PART_ALL, warn, ctx);
+}
+
+void config_parse_part(config_t *c, const char *text, size_t len, config_part_t part, config_warn_fn warn, void *ctx) {
     RMFE_ASSERT(c && (text || len == 0));
     size_t pos = 0;
     span_t line;
@@ -277,6 +286,8 @@ void config_parse(config_t *c, const char *text, size_t len, config_warn_fn warn
         }
         span_t key = trim((span_t){line.p, (size_t)(eq - line.p)});
         span_t value = unquote(trim((span_t){eq + 1, line.n - (size_t)(eq - line.p) - 1}));
+        if (part == CONFIG_PART_CARD && !is_card_key(key)) continue;
+        if (part == CONFIG_PART_UNIT && is_card_key(key)) continue;
         const char *why = parse_option(c, key, value);
         if (why) warn_line(warn, ctx, number, why);
     }
@@ -510,6 +521,100 @@ bool config_set_line(const char *text, size_t len, const char *key, const char *
         bool unended = len > 0 && text[len - 1] != '\n' && text[len - 1] != '\r';
         if (unended && !put(out, cap, &at, ending.p, ending.n)) return false;
         if (!put_setting(out, cap, &at, key, value, ending)) return false;
+    }
+    *out_len = at;
+    return true;
+}
+
+/* ---- the unit's settings as text ------------------------------------------------------------------------- */
+
+static const char *yes_no_text(bool yes) {
+    return yes ? "yes" : "no";
+}
+
+static const char *baud_text(uint32_t b) {
+    return b == LINK_BAUD_HALF ? "62500" : "125000"; /* config_parse makes no other */
+}
+
+static const char *drive_text(idc_drive_type_t t) {
+    switch (t) {
+        case IDC_DRIVE_FOLLOW_IMAGE:
+            return "auto";
+        case IDC_DRIVE_40_TRACK:
+            return "40";
+        case IDC_DRIVE_80_TRACK:
+            return "80";
+    }
+    return "auto";
+}
+
+static const char *startup_text(config_startup_t s) {
+    switch (s) {
+        case CONFIG_STARTUP_LAST:
+            return "last";
+        case CONFIG_STARTUP_STATIC:
+            return "static";
+        case CONFIG_STARTUP_INIT:
+            return "init";
+    }
+    return "last";
+}
+
+static const char *rotary_text(config_rotary_t r, bool reverse) {
+    switch (r) {
+        case CONFIG_ROTARY_FULL:
+            return reverse ? "full,reverse" : "full";
+        case CONFIG_ROTARY_HALF:
+            return reverse ? "half,reverse" : "half";
+        case CONFIG_ROTARY_QUARTER:
+            return reverse ? "quarter,reverse" : "quarter";
+    }
+    return "full";
+}
+
+static const char *display_text(config_display_t d, bool rotate) {
+    switch (d) {
+        case CONFIG_DISPLAY_AUTO:
+            return "auto";
+        case CONFIG_DISPLAY_TFT:
+            return "tft";
+        case CONFIG_DISPLAY_OLED_128X64:
+            return rotate ? "oled-128x64-rotate" : "oled-128x64";
+        case CONFIG_DISPLAY_OLED_128X32:
+            return rotate ? "oled-128x32-rotate" : "oled-128x32";
+    }
+    return "auto";
+}
+
+bool config_format_unit(const config_t *c, char *out, size_t cap, size_t *out_len) {
+    RMFE_ASSERT(c && out && out_len);
+    char secs[4];
+    secs[0] = (char)('0' + c->display_off_secs / 100u);
+    secs[1] = (char)('0' + c->display_off_secs / 10u % 10u);
+    secs[2] = (char)('0' + c->display_off_secs % 10u);
+    secs[3] = '\0';
+    const char *num = secs;
+    while (num[0] == '0' && num[1]) /* no leading zeros */
+        num++;
+    const struct {
+        const char *key, *value;
+    } lines[] = {
+        {"image-on-startup", startup_text(c->image_on_startup)},
+        {"write-protect", yes_no_text(c->write_protect)},
+        {"drive-a", drive_text(c->drive_type[0])},
+        {"drive-b", drive_text(c->drive_type[1])},
+        {"rotary", rotary_text(c->rotary, c->rotary_reverse)},
+        {"show-commands", yes_no_text(c->show_commands)},
+        {"fast-baud", baud_text(c->fast_baud)},
+        {"boot-baud", baud_text(c->boot_baud)},
+        {"display-type", display_text(c->display, c->display_rotate)},
+        {"usb-storage", yes_no_text(c->usb_storage)},
+        {"usb-serial", yes_no_text(c->usb_serial)},
+        {"display-off-secs", num},
+    };
+    size_t at = 0;
+    for (size_t k = 0; k < sizeof lines / sizeof lines[0]; k++) {
+        if (!put_setting(out, cap, &at, lines[k].key, lines[k].value, (span_t){"\n", 1u})) return false;
     }
     *out_len = at;
     return true;

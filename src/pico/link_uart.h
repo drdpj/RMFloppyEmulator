@@ -74,6 +74,12 @@ void link_uart_set_idle(void (*fn)(void));
  * resets the device and then drops it. Core 0 only. */
 void link_uart_set_stalled(void (*fn)(void));
 
+/* Drops the 480Z's CTS, so that it sends nothing more (the SIO's auto enables check CTS as each character starts:
+ * at most the one under way comes, into the FIFO). For the idle function, before core 0 stops serving the UART for
+ * longer than the FIFO lasts, as a write to the Pico's flash does (pico/flash_store.c). recv() raises CTS again when
+ * the idle function returns. Core 0 only. */
+void link_uart_hold_off(void);
+
 /* Prints the last few exchanges (from one reset by the 480Z to the next) on the console: bytes in and out, bad
  * parity, waits for DTR, and how long the link was quiet before each ended. For debugging on the real 480Z; may be
  * called from either core. */

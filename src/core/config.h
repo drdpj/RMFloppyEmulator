@@ -59,7 +59,8 @@
  *       The USB device is on the bus while either this or usb-storage is on. Not in the settings menu, which is full.
  *
  * The settings menu (core/ui.h) changes the options that are a choice from a list (config_item_t), and writes each
- * change into RMFE.CFG (config_set_line), keeping the rest of the file as it was.
+ * change into RMFE.CFG (config_set_line), keeping the rest of the file as it was; or, when the settings come from
+ * the Pico's flash, into the flash (core/saved_config.h).
  *
  * The images listed (for init, and later the display) are as in FlashFloppy's native mode: .imd, .hfe and .img files,
  * leaving out names starting with "." and hidden files, sorted by name ignoring case.
@@ -126,6 +127,22 @@ void config_defaults(config_t *c);
 /* Reads RMFE.CFG's text (len bytes, not necessarily NUL-terminated) over c, which should hold the defaults.
  * warn may be NULL. */
 void config_parse(config_t *c, const char *text, size_t len, config_warn_fn warn, void *ctx);
+
+/* Which of RMFE.CFG's options a parse takes. The card's own are those that name something on it (idc-rom); the
+ * unit's are all the others (core/saved_config.h keeps them in the Pico's flash). */
+typedef enum {
+    CONFIG_PART_ALL = 0,
+    CONFIG_PART_CARD,
+    CONFIG_PART_UNIT,
+} config_part_t;
+
+/* config_parse, taking only the options of `part`: the others are skipped without a warning. */
+void config_parse_part(config_t *c, const char *text, size_t len, config_part_t part, config_warn_fn warn, void *ctx);
+
+/* The unit's options in c (CONFIG_PART_UNIT: every option but idc-rom) as RMFE.CFG lines, "key = value" and LF
+ * each, into out (cap bytes, not NUL-terminated), its length in *out_len. config_parse reads them back as c.
+ * False if they don't fit. */
+bool config_format_unit(const config_t *c, char *out, size_t cap, size_t *out_len);
 
 /* The image path in an IMAGE_x.CFG or INIT_x.CFG: its first line that isn't blank or a comment, trimmed and
  * unquoted, into path (cap bytes). Returns false if there is none, or it doesn't fit. */

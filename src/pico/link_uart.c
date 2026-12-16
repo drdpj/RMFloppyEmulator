@@ -256,6 +256,10 @@ void link_uart_set_stalled(void (*fn)(void)) {
     stalled_fn = fn;
 }
 
+void link_uart_hold_off(void) {
+    set_line(LINK_UART_PIN_CTS_OUT, false);
+}
+
 static link_status_t __not_in_flash_func(lu_send)(void *ctx, uint8_t byte) {
     (void)ctx;
     uart_hw_t *hw = uart_get_hw(LINK_UART);

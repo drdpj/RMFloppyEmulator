@@ -175,6 +175,8 @@ static const font_t fonts[] = {
 static const uint8_t dot_filled[DOT_SIZE] = {0x1C, 0x3E, 0x7F, 0x7F, 0x7F, 0x3E, 0x1C};
 static const uint8_t dot_hollow[DOT_SIZE] = {0x1C, 0x22, 0x41, 0x41, 0x41, 0x22, 0x1C};
 
+#define TRIANGLE_ROWS 4u /* the scroll markers' height: 7 pixels wide at their base */
+
 unsigned oled_font_height(oled_font_t font) {
     return fonts[font].h;
 }
@@ -200,6 +202,13 @@ static bool ink(const font_t *f, char ch, unsigned c, unsigned r) {
     if (ch == OLED_ELLIPSIS) { /* dots a column apart on the baseline (the bold font's two rows thick) */
         unsigned base = f->h >= 13u ? f->h - 3u : f->h - 2u; /* the row "A" stands on */
         return c % 2u == (f->w > 5u ? 1u : 0u) && (r == base || (f->h >= 13u && r == base - 1u));
+    }
+    if (ch == OLED_MORE_UP || ch == OLED_MORE_DOWN) { /* 7 wide and 4 high, in the middle of the cell */
+        unsigned top = f->h > TRIANGLE_ROWS ? (f->h - TRIANGLE_ROWS) / 2u : 0u;
+        if (r < top || r - top >= TRIANGLE_ROWS || c >= 2u * TRIANGLE_ROWS - 1u) return false;
+        unsigned half = ch == OLED_MORE_UP ? r - top : TRIANGLE_ROWS - 1u - (r - top); /* columns each side */
+        unsigned mid = TRIANGLE_ROWS - 1u;
+        return (c > mid ? c - mid : mid - c) <= half;
     }
     unsigned code = (unsigned char)ch;
     if (code < 0x20u || code > 0x7Eu) code = '?';

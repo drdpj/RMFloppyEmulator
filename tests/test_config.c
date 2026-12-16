@@ -537,6 +537,101 @@ static void test_display_off_secs_out_of_range_or_not_a_number_is_ignored(void) 
     }
 }
 
+/* --- the unit's options as text (config_format_unit, config_parse_part) ------------------------------------ */
+
+/* Every option away from its default, so a line left out of the text shows. */
+static void set_all_off_default(config_t *x) {
+    config_defaults(x);
+    x->image_on_startup = CONFIG_STARTUP_STATIC;
+    x->write_protect = true;
+    x->drive_type[0] = IDC_DRIVE_40_TRACK;
+    x->drive_type[1] = IDC_DRIVE_80_TRACK;
+    x->rotary = CONFIG_ROTARY_QUARTER;
+    x->rotary_reverse = true;
+    x->show_commands = true;
+    x->fast_baud = LINK_BAUD_HALF;
+    x->boot_baud = LINK_BAUD_HALF;
+    x->display = CONFIG_DISPLAY_OLED_128X32;
+    x->display_rotate = true;
+    x->usb_storage = true;
+    x->usb_serial = false;
+    x->display_off_secs = 7;
+}
+
+static void test_the_unit_options_read_back_as_themselves_with_no_warnings(void) {
+    config_t want;
+    set_all_off_default(&want);
+    strcpy(want.idc_rom, "ROMS/OTHER.ROM");
+    char text[1024];
+    size_t len = 0;
+    TEST_ASSERT_TRUE(config_format_unit(&want, text, sizeof text, &len));
+    config_parse(&c, text, len, on_warn, NULL);
+    TEST_ASSERT_EQUAL_UINT(0, nwarn);
+    memset(want.idc_rom, 0, sizeof want.idc_rom);
+    strcpy(want.idc_rom, "IDC.ROM"); /* the card's: not in the text, so c keeps the default */
+    TEST_ASSERT_EQUAL_MEMORY(&want, &c, sizeof want);
+}
+
+static void test_the_unit_options_text_is_one_line_each_without_idc_rom(void) {
+    char text[1024];
+    size_t len = 0;
+    TEST_ASSERT_TRUE(config_format_unit(&c, text, sizeof text, &len));
+    text[len] = '\0';
+    TEST_ASSERT_EQUAL_STRING("image-on-startup = last\n"
+                             "write-protect = no\n"
+                             "drive-a = auto\n"
+                             "drive-b = auto\n"
+                             "rotary = full\n"
+                             "show-commands = no\n"
+                             "fast-baud = 125000\n"
+                             "boot-baud = 125000\n"
+                             "display-type = auto\n"
+                             "usb-storage = no\n"
+                             "usb-serial = yes\n"
+                             "display-off-secs = 60\n",
+                             text);
+}
+
+static void test_each_display_off_secs_reads_back(void) {
+    for (unsigned secs = 0; secs <= 255u; secs++) {
+        config_t want;
+        config_defaults(&want);
+        want.display_off_secs = (uint8_t)secs;
+        char text[1024];
+        size_t len = 0;
+        TEST_ASSERT_TRUE(config_format_unit(&want, text, sizeof text, &len));
+        config_defaults(&c);
+        config_parse(&c, text, len, on_warn, NULL);
+        TEST_ASSERT_EQUAL_UINT(secs, c.display_off_secs);
+    }
+    TEST_ASSERT_EQUAL_UINT(0, nwarn);
+}
+
+static void test_the_unit_options_text_that_does_not_fit_is_refused(void) {
+    char text[1024];
+    size_t len = 0, need = 0;
+    TEST_ASSERT_TRUE(config_format_unit(&c, text, sizeof text, &need));
+    TEST_ASSERT_FALSE(config_format_unit(&c, text, need - 1u, &len));
+    TEST_ASSERT_TRUE(config_format_unit(&c, text, need, &len));
+    TEST_ASSERT_EQUAL_UINT(need, len);
+}
+
+static void test_a_parse_of_the_card_part_takes_only_idc_rom_without_warnings(void) {
+    config_parse_part(&c, "fast-baud = 62500\nidc-rom = A.ROM\nnonsense = 1\n", 47, CONFIG_PART_CARD, on_warn, NULL);
+    TEST_ASSERT_EQUAL_STRING("A.ROM", c.idc_rom);
+    TEST_ASSERT_EQUAL_UINT32(LINK_BAUD_FAST, c.fast_baud);
+    TEST_ASSERT_EQUAL_UINT(0, nwarn);
+}
+
+static void test_a_parse_of_the_unit_part_leaves_idc_rom_and_warns_of_the_unknown(void) {
+    const char *text = "fast-baud = 62500\nidc-rom = A.ROM\nnonsense = 1\n";
+    config_parse_part(&c, text, strlen(text), CONFIG_PART_UNIT, on_warn, NULL);
+    TEST_ASSERT_EQUAL_STRING("IDC.ROM", c.idc_rom);
+    TEST_ASSERT_EQUAL_UINT32(LINK_BAUD_HALF, c.fast_baud);
+    TEST_ASSERT_EQUAL_UINT(1, nwarn);
+    TEST_ASSERT_EQUAL_UINT(3, warn_line[0]);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_defaults_are_last_image_no_write_protect_auto_drives_and_idc_rom);
@@ -585,5 +680,11 @@ int main(void) {
     RUN_TEST(test_the_rewritten_file_reads_as_the_setting_with_no_new_warnings);
     RUN_TEST(test_display_off_secs_is_60_by_default_and_takes_0_to_255);
     RUN_TEST(test_display_off_secs_out_of_range_or_not_a_number_is_ignored);
+    RUN_TEST(test_the_unit_options_read_back_as_themselves_with_no_warnings);
+    RUN_TEST(test_the_unit_options_text_is_one_line_each_without_idc_rom);
+    RUN_TEST(test_each_display_off_secs_reads_back);
+    RUN_TEST(test_the_unit_options_text_that_does_not_fit_is_refused);
+    RUN_TEST(test_a_parse_of_the_card_part_takes_only_idc_rom_without_warnings);
+    RUN_TEST(test_a_parse_of_the_unit_part_leaves_idc_rom_and_warns_of_the_unknown);
     return UNITY_END();
 }

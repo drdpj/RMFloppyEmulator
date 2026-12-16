@@ -19,7 +19,9 @@
 /* Core 0's half of the menu: see menu_host.h. */
 #include "pico/menu_host.h"
 
+#include "core/saved_config.h"
 #include "core/usb_share.h"
+#include "pico/flash_store.h"
 #include "pico/mailbox.h"
 #include "pico/sd_store.h"
 #include "pico/usb_disk.h"
@@ -169,8 +171,9 @@ static void share_step(void) {
 
 /* ---- the settings menu (UI_REQ_SET) ------------------------------------------------------------------------------ */
 
-/* Sets the option, applies it at once, and writes it into RMFE.CFG. While the PC has the card only usb-storage can
- * change: turning it off takes the card back first, which reads RMFE.CFG again, so the option is set after that. */
+/* Sets the option, applies it at once, and writes it into RMFE.CFG (or the flash, when the settings come from there).
+ * While the PC has the card only usb-storage can change: turning it off takes the card back first, which reads RMFE.CFG
+ * again, so the option is set after that. */
 static void set_option(void) {
     static char message[MAILBOX_MESSAGE_MAX];
     config_item_t item = cur.item;
@@ -201,12 +204,70 @@ static void set_option(void) {
     }
     if (apply_fn) apply_fn();
     const char *why = NULL;
-    bool saved = sd_store_save_option(config_item_key(item), config_item_value(item, cur.choice), &why);
+    bool saved = sd_store_settings_from_flash()
+                     ? sd_store_save_flash(settings, true, &why)
+                     : sd_store_save_option(config_item_key(item), config_item_value(item, cur.choice), &why);
     post_unit();
     bool reinserting_after = state == HOST_REINSERTING;
     snprintf(message, sizeof message, "Not saved: %s", why ? why : "?");
     finish(saved, saved ? NULL : message); /* set all the same, until the next start */
     if (reinserting_after) state = HOST_REINSERTING;
+}
+
+/* ---- the settings in the Pico's flash (UI_REQ_FLASH, core/saved_config.h) ------------------------------------- */
+
+/* The settings have been read again, from another source: apply them all, as set_option does each. Drive types and
+ * write-protect may have changed, so what the drives have cached goes first. */
+static void apply_all(void) {
+    for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++)
+        change_disc(d);
+    sd_store_apply_write_protect();
+    if (apply_fn) apply_fn();
+    follow_usb_setting();
+}
+
+/* The settings saved in the flash, over the defaults, into c: false if there are none. */
+static bool saved_settings(config_t *c) {
+    bool in_use = false;
+    size_t len = 0;
+    const uint8_t *rec = flash_store_bytes(&len);
+    config_defaults(c);
+    return saved_config_decode(rec, len, c, &in_use, NULL, NULL);
+}
+
+/* Not while the PC has the card (the menu refuses it too): RMFE.CFG may have to be read again. */
+static void flash_op(void) {
+    const char *why = NULL;
+    bool ok = false, reread = false;
+    if (share.lent) {
+        finish(false, "the card is on USB");
+        return;
+    }
+    static config_t saved_now; /* not on the 4 KB stack */
+    switch (cur.flash_op) {
+        case UI_FLASH_USE_CARD:
+        case UI_FLASH_USE_FLASH:
+            /* only the flag changes; with nothing saved, the settings in force are saved */
+            ok = sd_store_save_flash(saved_settings(&saved_now) ? &saved_now : settings,
+                                     cur.flash_op == UI_FLASH_USE_FLASH, &why);
+            reread = ok;
+            break;
+        case UI_FLASH_SAVE:
+            ok = sd_store_save_flash(settings, sd_store_settings_from_flash(), &why);
+            break;
+        case UI_FLASH_CLEAR: {
+            bool was_in_use = sd_store_settings_from_flash();
+            ok = sd_store_clear_flash(&why);
+            reread = ok && was_in_use; /* otherwise those in force are RMFE.CFG's already */
+            break;
+        }
+    }
+    if (reread) {
+        sd_store_read_config(settings);
+        apply_all();
+    }
+    post_unit();
+    finish(ok, ok ? NULL : why);
 }
 
 /* ---- the card coming and going ----------------------------------------------------------------------------------- */
@@ -263,6 +324,9 @@ static void step(void) {
                     return;
                 case UI_REQ_SET:
                     set_option();
+                    return;
+                case UI_REQ_FLASH:
+                    flash_op();
                     return;
             }
             return;

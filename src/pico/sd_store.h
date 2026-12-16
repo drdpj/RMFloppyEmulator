@@ -39,8 +39,21 @@
 /* Mounts the card. False if there is none or it can't be read (the console says which). */
 bool sd_store_mount(void);
 
-/* The defaults, then RMFE.CFG if the card has one (each ignored line reported). */
+/* The settings in force (core/saved_config.h, saved_config_load): the defaults and RMFE.CFG if the card has one, or
+the settings saved in the Pico's flash (pico/flash_store.h) with only the card's own options from RMFE.CFG. Each
+ignored line is reported. Works with no card mounted too. */
 void sd_store_read_config(config_t *c);
+
+/* Whether the settings in force come from the flash (as sd_store_read_config last found, or the flash was last
+ * written). */
+bool sd_store_settings_from_flash(void);
+
+/* Saves c's unit options in the flash, with in_use saying whether the settings are to come from there. The
+ * settings in force aren't read again. False, with why, if it couldn't. */
+bool sd_store_save_flash(const config_t *c, bool in_use, const char **why);
+
+/* Forgets the settings saved in the flash: they come from RMFE.CFG again (at the next sd_store_read_config). */
+bool sd_store_clear_flash(const char **why);
 
 /* The IDC ROM: c->idc_rom, or else the first *.ROM in the root, by name, in which the boot block is found
  * (docs/hardware.md). Returns false if there is none; rom then holds nothing useful. */

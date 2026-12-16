@@ -38,10 +38,13 @@
 #define OLED_W 128u
 
 /* Characters of their own (core/ui.h's): a dot a cell wide in the middle of the row, filled and hollow (the drive
- * lights), and an ellipsis (a name cut short). */
+ * lights), an ellipsis (a name cut short), and a small solid triangle pointing up or down (more rows of the list
+ * above or below). */
 #define OLED_DOT_FILLED '\x01'
 #define OLED_DOT_HOLLOW '\x02'
 #define OLED_ELLIPSIS   '\x03' /* three dots on the baseline, in one cell */
+#define OLED_MORE_UP    '\x04'
+#define OLED_MORE_DOWN  '\x05'
 
 typedef enum {
     OLED_FONT_7X13B, /* the rows: 18 columns */
