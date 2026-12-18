@@ -26,12 +26,14 @@
  *             6-9 drive B; 10 the last command (show-commands); 11 a card or ROM warning; 13 a message; 14 help.
  *   choosing: 0 title; 1 the folder; 2-12 the list (a marker column, a space, 38 columns of name); 13 a
  *             message; 14 help. The marker is "*" for this drive's image and "A" or "B" for the other drive's.
+ *             The list starts with "(eject)" (a drive with an image), "(new disc)" and "../" (not in the root).
  *   settings: 0 title, with the version at its right; 1 RMFE.CFG's key for the option picked (or what a flash
  *             row does); 2-11 ten of the rows, scrolling (two spaces, the label in 12 columns, a space, the
  *             value); 12 the copyright; 13 a message; 14 help.
  */
 #include "core/ui.h"
 
+#include "core/disk_blank.h"
 #include "core/rmfe_assert.h"
 #include "core/version.h"
 
@@ -55,10 +57,12 @@
 #define SET_ROW_SOURCE CONFIG_ITEM_COUNT /* where the settings come from: card or flash */
 #define SET_ROW_SAVE   (CONFIG_ITEM_COUNT + 1u)
 #define SET_ROW_CLEAR  (CONFIG_ITEM_COUNT + 2u)
-#define SET_ROWS       (CONFIG_ITEM_COUNT + 3u)
+#define SET_ROW_FW     (CONFIG_ITEM_COUNT + 3u) /* the firmware update on the card (pico/fw_update.h) */
+#define SET_ROWS       (CONFIG_ITEM_COUNT + 4u)
 
 typedef enum {
     ITEM_EJECT,
+    ITEM_NEW, /* a blank disc (core/disk_blank.h), made in the folder shown and put in the drive */
     ITEM_UP,
     ITEM_ENTRY,
 } item_kind_t;
@@ -249,7 +253,7 @@ static void draw_home(ui_t *u) {
 /* ---- choosing ---------------------------------------------------------------------------------------------- */
 
 static unsigned specials(const ui_t *u) {
-    return (u->unit.drive[u->drive].present ? 1u : 0u) + (u->folder[0] ? 1u : 0u);
+    return (u->unit.drive[u->drive].present ? 1u : 0u) + 1u + (u->folder[0] ? 1u : 0u);
 }
 
 static unsigned item_count(const ui_t *u) {
@@ -257,11 +261,18 @@ static unsigned item_count(const ui_t *u) {
 }
 
 static item_kind_t item_kind(const ui_t *u, unsigned i, unsigned *entry) {
-    bool eject = u->unit.drive[u->drive].present;
+    unsigned eject = u->unit.drive[u->drive].present ? 1u : 0u;
     if (eject && i == 0) return ITEM_EJECT;
-    if (u->folder[0] && i == (eject ? 1u : 0u)) return ITEM_UP;
+    if (i == eject) return ITEM_NEW;
+    if (u->folder[0] && i == eject + 1u) return ITEM_UP;
     *entry = i - specials(u);
     return ITEM_ENTRY;
+}
+
+/* The format of a new disc is being picked: the cursor is on "(new disc)", pressed once. */
+static bool picking_format(const ui_t *u) {
+    unsigned entry = 0;
+    return u->new_disc && u->cursor < item_count(u) && item_kind(u, u->cursor, &entry) == ITEM_NEW;
 }
 
 /* The path of a list entry, or false if it doesn't fit. */
@@ -309,7 +320,8 @@ static void draw_choose(ui_t *u) {
     set_row(u, 1, UI_ATTR_FAINT, folder);
 
     draw_list(u);
-    set_row(u, ROW_HELP, UI_ATTR_FAINT, " Press: choose. Hold: back");
+    set_row(u, ROW_HELP, UI_ATTR_FAINT,
+            picking_format(u) ? " Turn: SD, DD or QD. Press: make it" : " Press: choose. Hold: back");
 }
 
 /* The list's rows, in either layout: a marker column, a space, and the name. */
@@ -334,6 +346,13 @@ static void draw_list(ui_t *u) {
         switch (item_kind(u, i, &entry)) {
             case ITEM_EJECT:
                 strcpy(text, "(eject)");
+                break;
+            case ITEM_NEW:
+                if (picking_format(u)) {
+                    snprintf(text, sizeof text, "New disc <%s>", disk_blank_label((disk_blank_format_t)u->new_format));
+                } else {
+                    strcpy(text, "(new disc)");
+                }
                 break;
             case ITEM_UP:
                 strcpy(text, "../");
@@ -403,6 +422,19 @@ static void row_text(const ui_t *u, unsigned i, char *out, size_t cap) {
         snprintf(out, cap, "%s%s%s%s", oled(u) ? "" : "  ", armed ? "<" : "", what, armed ? "?>" : "");
         return;
     }
+    if (i == SET_ROW_FW) {
+        const char *v = u->unit.fw_version[0] ? u->unit.fw_version : "none";
+        if (u->editing && i == u->set_cursor) {
+            /* an OLED's row is 18 characters: a long version goes without the word */
+            bool word = !oled(u) || strlen("<Install ?>") + strlen(v) <= UI_OLED_COLS;
+            snprintf(out, cap, "%s<%s%s?>", oled(u) ? "" : "  ", word ? "Install " : "", v);
+        } else if (oled(u)) {
+            snprintf(out, cap, "Firmware%*s", (int)(UI_OLED_COLS - 1u - 8u), v);
+        } else {
+            snprintf(out, cap, "  %-*s %s", (int)LABEL_COLS, "Firmware", v);
+        }
+        return;
+    }
     char value[CONFIG_ITEM_CHOICE_MAX + 3];
     row_value(u, i, value, sizeof value);
     const char *label = row_label(i);
@@ -419,6 +451,10 @@ static void row_text(const ui_t *u, unsigned i, char *out, size_t cap) {
 /* What the picked row is, for the TFT's row 1 and the OLED's status line, into out (cap bytes). */
 static void row_hint(const ui_t *u, bool tft, char *out, size_t cap) {
     const char *hint;
+    if (u->set_cursor == SET_ROW_FW) {
+        snprintf(out, cap, tft ? " Update from the SD card (now v%s)" : "Running v%s", RMFE_VERSION);
+        return;
+    }
     if (u->set_cursor >= CONFIG_ITEM_COUNT) {
         hint = !tft                              ? "Pico's flash"
                : u->set_cursor == SET_ROW_SOURCE ? " From RMFE.CFG, or the Pico's flash"
@@ -547,7 +583,7 @@ static void oled_where(const ui_t *u, char *out, size_t cap) {
     if (u->listed && item_count(u)) snprintf(pos, sizeof pos, "%u of %u", u->cursor + 1u, item_count(u));
     snprintf(start, sizeof start, u->layout == UI_LAYOUT_OLED_32 ? "%c: /" : "/", 'A' + (int)u->drive);
     size_t cols = status_cols(u), used = strlen(pos) + (pos[0] ? 1u : 0u) + strlen(start);
-    /* at most "514 of 514" (DIRLIST_MAX_ENTRIES and the two specials) after "A: /": room for 6 at least */
+    /* at most "515 of 515" (DIRLIST_MAX_ENTRIES and the three specials) after "A: /": room for 6 at least */
     size_t room = used + 2u < cols ? cols - used : 2u;
     const char *folder = u->folder;
     size_t fl = strlen(folder);
@@ -714,6 +750,7 @@ static void open_folder(ui_t *u, const char *folder, const char *select) {
 static void go_home(ui_t *u) {
     u->mode = UI_HOME;
     u->editing = false;
+    u->new_disc = false;
     u->scroll_since = u->now; /* the drive just chosen for shows its cursor, and on the OLED its path scrolls once */
     u->cursor_shown = true;
 }
@@ -744,6 +781,34 @@ static void start_choosing(ui_t *u, unsigned drive) {
     open_folder(u, folder, dr->present ? dirlist_path_name(dr->path) : NULL);
 }
 
+/* The format a new disc starts at: the drive's, if drive-a or drive-b says, else the image's in it; double density
+ * for an empty drive that follows its image, as the CP/M system disc is. */
+static disk_blank_format_t first_format(const ui_t *u) {
+    const ui_drive_t *dr = &u->unit.drive[u->drive];
+    switch (u->unit.config.drive_type[u->drive]) {
+        case IDC_DRIVE_40_TRACK:
+            return DISK_BLANK_DD;
+        case IDC_DRIVE_80_TRACK:
+            return DISK_BLANK_QD;
+        case IDC_DRIVE_FOLLOW_IMAGE:
+            break;
+    }
+    return dr->present && dr->cylinders > disk_blank_cylinders(DISK_BLANK_DD) ? DISK_BLANK_QD : DISK_BLANK_DD;
+}
+
+/* A press on "(new disc)": the first shows the formats, the second makes one. */
+static void press_new_disc(ui_t *u) {
+    if (!picking_format(u)) {
+        u->new_disc = true;
+        u->new_format = (unsigned)first_format(u);
+        return;
+    }
+    request(u, UI_REQ_NEW, u->drive, u->folder);
+    u->request.choice = u->new_format;
+    say(u, false, "%c: making a %s disc...", 'A' + (int)u->drive, disk_blank_label((disk_blank_format_t)u->new_format));
+    go_home(u);
+}
+
 static void choose(ui_t *u) {
     if (busy(u)) return; /* the list is still coming */
     unsigned entry = 0;
@@ -753,6 +818,9 @@ static void choose(ui_t *u) {
             request(u, UI_REQ_EJECT, u->drive, "");
             say(u, false, "%c: emptying...", 'A' + (int)u->drive);
             go_home(u);
+            return;
+        case ITEM_NEW:
+            press_new_disc(u);
             return;
         case ITEM_UP: {
             char from[CONFIG_PATH_MAX], up[CONFIG_PATH_MAX];
@@ -790,6 +858,12 @@ static void choose(ui_t *u) {
 }
 
 static void move_cursor(ui_t *u, int by) {
+    if (picking_format(u)) {
+        if (by < 0 && u->new_format > 0) u->new_format--;
+        if (by > 0 && u->new_format + 1 < DISK_BLANK_FORMATS) u->new_format++;
+        return;
+    }
+    u->new_disc = false;
     unsigned n = item_count(u);
     if (n == 0) return;
     if (by < 0 && u->cursor > 0) u->cursor--;
@@ -858,7 +932,39 @@ static void press_flash_row(ui_t *u) {
     say(u, false, row == SET_ROW_CLEAR ? "Clearing..." : "Saving...");
 }
 
+/* A press on "Firmware": arms the install of the card's update, or installs it (pico/fw_update.h). */
+static void press_firmware_row(ui_t *u) {
+    if (!u->editing) {
+        fw_image_version_t found, mine;
+        if (u->unit.usb) {
+            say(u, true, "The card is on USB");
+        } else if (!u->unit.fw_version[0]) {
+            say(u, true, "No firmware on the card");
+        } else if (!u->unit.fw_slots) {
+            say(u, true, "Needs the partition table");
+        } else if (fw_image_version_parse(u->unit.fw_version, &found) && fw_image_version_parse(RMFE_VERSION, &mine) &&
+                   fw_image_version_compare(&found, &mine) == 0) {
+            say(u, true, "v%s is running already", RMFE_VERSION);
+        } else {
+            u->editing = true;
+            u->edit_choice = 0;
+        }
+        return;
+    }
+    if (busy(u)) {
+        say(u, true, "Busy: try again in a moment");
+        return;
+    }
+    request(u, UI_REQ_FIRMWARE, 0, u->unit.fw_version);
+    u->editing = false;
+    say(u, false, "Installing %s...", u->unit.fw_version);
+}
+
 static void press_setting(ui_t *u) {
+    if (u->set_cursor == SET_ROW_FW) {
+        press_firmware_row(u);
+        return;
+    }
     if (u->set_cursor >= CONFIG_ITEM_COUNT) {
         press_flash_row(u);
         return;
@@ -962,6 +1068,11 @@ void ui_set_activity(ui_t *u, const ui_activity_t *a, uint32_t now_ms) {
 void ui_set_unit(ui_t *u, const ui_unit_t *unit) {
     RMFE_ASSERT(u && unit);
     if (memcmp(&u->unit, unit, sizeof *unit) != 0) happened(u);
+    /* an install armed for one update isn't for another, or for none (the card gone) */
+    if (u->mode == UI_SETTINGS && u->editing && u->set_cursor == SET_ROW_FW &&
+        strcmp(u->unit.fw_version, unit->fw_version) != 0) {
+        u->editing = false;
+    }
     u->unit = *unit;
     if (u->mode == UI_CHOOSE && u->cursor >= item_count(u)) u->cursor = item_count(u) ? item_count(u) - 1u : 0u;
     draw(u);
@@ -1037,7 +1148,11 @@ void ui_event(ui_t *u, rotary_event_t e, uint32_t now_ms) {
                     choose(u);
                     break;
                 case ROTARY_LONG_PRESS:
-                    go_home(u);
+                    if (picking_format(u)) {
+                        u->new_disc = false;
+                    } else {
+                        go_home(u);
+                    }
                     break;
             }
             break;
@@ -1079,7 +1194,8 @@ bool ui_take_request(ui_t *u, ui_request_t *out) {
     return true;
 }
 
-/* The list has come: sort it, and put the cursor on the entry asked for, if it is there. */
+/* The list has come: sort it, and put the cursor on the entry asked for, if it is there. Otherwise it stays where
+ * it was, but never on "(new disc)" if there is more, so pressing twice can't make a disc by mistake. */
 static void listed(ui_t *u) {
     dirlist_sort(u->list);
     u->listed = true;
@@ -1089,6 +1205,8 @@ static void listed(ui_t *u) {
             break;
         }
     }
+    unsigned entry = 0;
+    if (u->cursor + 1u < item_count(u) && item_kind(u, u->cursor, &entry) == ITEM_NEW) u->cursor++;
     if (u->cursor >= u->top + list_rows(u)) u->top = u->cursor - list_rows(u) + 1;
 }
 
@@ -1117,6 +1235,15 @@ void ui_request_done(ui_t *u, bool ok, const char *message, uint32_t now_ms) {
                 say(u, true, "%c: %s", 'A' + (int)d, message ? message : "couldn't insert it");
             }
             break;
+        case UI_REQ_NEW: {
+            const ui_drive_t *dr = &u->unit.drive[d];
+            if (ok && dr->present) {
+                say(u, false, "%c: %s", 'A' + (int)d, dirlist_path_name(dr->path));
+            } else {
+                say(u, true, "%c: %s", 'A' + (int)d, !ok && message ? message : "couldn't make a disc");
+            }
+            break;
+        }
         case UI_REQ_EJECT:
             if (ok) {
                 say(u, false, "%c: empty", 'A' + (int)d);
@@ -1151,6 +1278,13 @@ void ui_request_done(ui_t *u, bool ok, const char *message, uint32_t now_ms) {
                 case UI_FLASH_CLEAR:
                     say(u, false, "Flash cleared");
                     break;
+            }
+            break;
+        case UI_REQ_FIRMWARE: /* a success restarts the unit, so this comes only if the platform says otherwise */
+            if (ok) {
+                say(u, false, "Restarting...");
+            } else {
+                say(u, true, "Firmware: %s", message ? message : "couldn't install it");
             }
             break;
     }

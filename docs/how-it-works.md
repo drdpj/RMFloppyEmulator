@@ -111,11 +111,21 @@ until it leaves, so the menu and USB storage carry on during a call.
 The display is a 2.8" colour TFT or a small OLED, chosen in the settings. The menu itself is written so it doesn't
 care which. It produces rows of text, each marked as normal, highlighted, dim or a warning, and the display code
 draws them in whatever font and colours suit the screen. The menu shows what each drive holds and its activity,
-lets you browse the card and choose an image with the knob, and has a settings page. A setting changed there takes
-effect at once and is written back into `RMFE.CFG` on the card, changing only that one line.
+lets you browse the card, choose an image or make a blank one with the knob, and has a settings page. A setting
+changed there takes effect at once and is written back into `RMFE.CFG` on the card, changing only that one line, or
+into the Pico's flash when the settings are kept there.
 
 The SD card can be taken out and put back while the unit runs. Core 0 checks every few seconds that the card is
 still there, empties the drives if it has gone, and puts the images back when it returns.
+
+## Updating the firmware
+
+The Pico 2's flash holds a partition table with two slots for the firmware. An update from the SD card is checked
+whole before anything is written, then goes into the slot that isn't running, a 4 KB sector at a time between the
+480Z's commands, each sector read back. Its first sector goes last, so a slot written halfway holds nothing the chip
+would start. Then the unit restarts into it. The Pico's boot ROM gives the new firmware 16.7 seconds to confirm that
+it started well; if it doesn't, the chip restarts the old one, still in the other slot. Once confirmed, the new one
+stays. The settings in the flash are outside both slots ([firmware.md](firmware.md)).
 
 ## Lending the card to a PC
 

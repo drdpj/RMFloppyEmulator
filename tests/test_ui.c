@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+#include "core/disk_blank.h"
 #include "core/ui.h"
 #include "core/version.h"
 
@@ -247,8 +248,9 @@ static void test_press_lists_the_folder_of_the_drives_image(void) {
     row_is(0, UI_ATTR_TITLE, " Drive A: choose an image");
     row_is(1, UI_ATTR_FAINT, " /games");
     row_is(2, UI_ATTR_CURSOR, "  (eject)");
-    row_is(3, UI_ATTR_NORMAL, "  ../");
-    row_is(4, UI_ATTR_FAINT, "  Reading the card...");
+    row_is(3, UI_ATTR_NORMAL, "  (new disc)");
+    row_is(4, UI_ATTR_NORMAL, "  ../");
+    row_is(5, UI_ATTR_FAINT, "  Reading the card...");
     row_is(14, UI_ATTR_FAINT, " Press: choose. Hold: back");
 }
 
@@ -261,11 +263,12 @@ static void test_the_list_comes_sorted_with_the_cursor_on_the_drives_image(void)
     const char *names[] = {"zz.imd", "x.imd", "sub/"};
     list_done(names, 3);
     row_is(2, UI_ATTR_NORMAL, "  (eject)");
-    row_is(3, UI_ATTR_NORMAL, "  ../");
-    row_is(4, UI_ATTR_NORMAL, "  sub/");
-    row_is(5, UI_ATTR_CURSOR, "* x.imd");
-    row_is(6, UI_ATTR_NORMAL, "  zz.imd");
-    row_is(7, UI_ATTR_NORMAL, "");
+    row_is(3, UI_ATTR_NORMAL, "  (new disc)");
+    row_is(4, UI_ATTR_NORMAL, "  ../");
+    row_is(5, UI_ATTR_NORMAL, "  sub/");
+    row_is(6, UI_ATTR_CURSOR, "* x.imd");
+    row_is(7, UI_ATTR_NORMAL, "  zz.imd");
+    row_is(8, UI_ATTR_NORMAL, "");
 }
 
 static void test_an_empty_drive_lists_the_root_without_eject_or_up(void) {
@@ -275,8 +278,9 @@ static void test_an_empty_drive_lists_the_root_without_eject_or_up(void) {
     row_is(1, UI_ATTR_FAINT, " /");
     const char *names[] = {"b.hfe", "a.imd"};
     list_done(names, 2);
-    row_is(2, UI_ATTR_CURSOR, "  a.imd");
-    row_is(3, UI_ATTR_NORMAL, "  b.hfe");
+    row_is(2, UI_ATTR_NORMAL, "  (new disc)"); /* the cursor starts past it (core/ui.c, listed) */
+    row_is(3, UI_ATTR_CURSOR, "  a.imd");
+    row_is(4, UI_ATTR_NORMAL, "  b.hfe");
 }
 
 static void test_a_folder_with_no_images_says_so(void) {
@@ -284,7 +288,8 @@ static void test_a_folder_with_no_images_says_so(void) {
     event(ROTARY_PRESS);
     take(UI_REQ_LIST, 0, "");
     list_done(NULL, 0);
-    row_is(2, UI_ATTR_FAINT, "  (no images here)");
+    row_is(2, UI_ATTR_CURSOR, "  (new disc)"); /* the only row: the cursor stays on it */
+    row_is(3, UI_ATTR_FAINT, "  (no images here)");
 }
 
 static void test_choosing_an_image_asks_for_it_and_goes_home_to_wait(void) {
@@ -334,7 +339,7 @@ static void test_the_image_in_the_other_drive_is_marked_and_refused(void) {
     take(UI_REQ_LIST, 1, "");
     const char *names[] = {"a.imd", "b.imd"};
     list_done(names, 2);
-    row_is(2, UI_ATTR_CURSOR, "A a.imd");
+    row_is(3, UI_ATTR_CURSOR, "A a.imd");
     event(ROTARY_PRESS);
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
     row_is(0, UI_ATTR_TITLE, " Drive B: choose an image");
@@ -349,7 +354,7 @@ static void test_choosing_the_image_already_in_the_drive_just_goes_home(void) {
     take(UI_REQ_LIST, 0, "");
     const char *names[] = {"a.imd"};
     list_done(names, 1);
-    row_is(3, UI_ATTR_CURSOR, "* a.imd");
+    row_is(4, UI_ATTR_CURSOR, "* a.imd");
     event(ROTARY_PRESS);
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
     title_is(" RMFloppyEmulator");
@@ -361,19 +366,20 @@ static void test_into_a_folder_and_back_up_lands_on_that_folder(void) {
     take(UI_REQ_LIST, 0, "");
     const char *root[] = {"a.imd", "games/", "demos/"};
     list_done(root, 3);
-    event(ROTARY_CW); /* demos/, games/, a.imd: to games/ */
-    row_is(3, UI_ATTR_CURSOR, "  games/");
+    event(ROTARY_CW); /* (new disc), demos/, games/, a.imd: from demos/ to games/ */
+    row_is(4, UI_ATTR_CURSOR, "  games/");
     event(ROTARY_PRESS);
     take(UI_REQ_LIST, 0, "games");
     const char *games[] = {"x.imd"};
     list_done(games, 1);
     row_is(1, UI_ATTR_FAINT, " /games");
-    row_is(2, UI_ATTR_CURSOR, "  ../");
-    row_is(3, UI_ATTR_NORMAL, "  x.imd");
+    row_is(2, UI_ATTR_NORMAL, "  (new disc)");
+    row_is(3, UI_ATTR_CURSOR, "  ../");
+    row_is(4, UI_ATTR_NORMAL, "  x.imd");
     event(ROTARY_PRESS);
     take(UI_REQ_LIST, 0, "");
     list_done(root, 3);
-    row_is(3, UI_ATTR_CURSOR, "  games/");
+    row_is(4, UI_ATTR_CURSOR, "  games/");
 }
 
 static void test_an_image_in_a_folder_is_asked_for_by_its_whole_path(void) {
@@ -399,7 +405,8 @@ static void test_eject_asks_to_empty_the_drive(void) {
     take(UI_REQ_LIST, 0, "");
     const char *names[] = {"a.imd"};
     list_done(names, 1);
-    event(ROTARY_CCW); /* from a.imd up to (eject) */
+    event(ROTARY_CCW);
+    event(ROTARY_CCW); /* from a.imd past (new disc) up to (eject) */
     row_is(2, UI_ATTR_CURSOR, "  (eject)");
     event(ROTARY_PRESS);
     take(UI_REQ_EJECT, 0, "");
@@ -411,12 +418,149 @@ static void test_eject_asks_to_empty_the_drive(void) {
     row_is(13, UI_ATTR_NORMAL, " A: empty");
 }
 
+/* --- a new disc (core/disk_blank.h) ---------------------------------------------------------------- */
+
+/* Drive d's chooser, listing the root with names (as list_done takes them), the cursor moved to "(new disc)". */
+static void at_new_disc(unsigned d, const char *const *names, unsigned n) {
+    show_cursor();
+    if (d) event(ROTARY_CW);
+    event(ROTARY_PRESS);
+    take(UI_REQ_LIST, d, "");
+    list_done(names, n);
+    for (unsigned i = 0; i < n + 3u; i++) /* to the top: past the entries and the three rows before them */
+        event(ROTARY_CCW);
+    if (unit.drive[d].present) event(ROTARY_CW); /* past (eject) */
+    TEST_ASSERT_EQUAL_STRING_LEN("  (new disc)", u.screen.text[2u + u.cursor - u.top], 12);
+}
+
+static void test_new_disc_shows_its_format_and_turning_steps_through_them(void) {
+    const char *names[] = {"a.imd"};
+    at_new_disc(0, names, 1);
+    row_is(2, UI_ATTR_CURSOR, "  (new disc)");
+    row_is(14, UI_ATTR_FAINT, " Press: choose. Hold: back");
+    event(ROTARY_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));    /* only shows the format */
+    row_is(2, UI_ATTR_CURSOR, "  New disc <DD 40>"); /* an empty drive that follows its image */
+    row_is(14, UI_ATTR_FAINT, " Turn: SD, DD or QD. Press: make it");
+    row_is(3, UI_ATTR_NORMAL, "  a.imd");
+    event(ROTARY_CW);
+    row_is(2, UI_ATTR_CURSOR, "  New disc <QD 80>");
+    event(ROTARY_CW); /* stops at the last */
+    row_is(2, UI_ATTR_CURSOR, "  New disc <QD 80>");
+    event(ROTARY_CCW);
+    event(ROTARY_CCW);
+    row_is(2, UI_ATTR_CURSOR, "  New disc <SD 40>");
+    event(ROTARY_CCW); /* and at the first */
+    row_is(2, UI_ATTR_CURSOR, "  New disc <SD 40>");
+    row_is(3, UI_ATTR_NORMAL, "  a.imd"); /* the cursor hasn't moved */
+}
+
+static void test_a_second_press_makes_the_disc_in_the_folder_shown_and_goes_home(void) {
+    show_cursor();
+    drive(1, "games/x.imd", DISK_IMAGE_IMD, 40, false);
+    ui_set_unit(&u, &unit);
+    event(ROTARY_CW);
+    event(ROTARY_PRESS);
+    take(UI_REQ_LIST, 1, "games");
+    const char *names[] = {"x.imd"};
+    list_done(names, 1);
+    event(ROTARY_CCW);
+    event(ROTARY_CCW); /* past ../ to (new disc) */
+    row_is(3, UI_ATTR_CURSOR, "  (new disc)");
+    event(ROTARY_PRESS);
+    event(ROTARY_CW);
+    event(ROTARY_PRESS);
+    take(UI_REQ_NEW, 1, "games");
+    TEST_ASSERT_EQUAL_UINT(DISK_BLANK_QD, req.choice);
+    title_is(" RMFloppyEmulator");
+    row_is(13, UI_ATTR_NORMAL, " B: making a QD 80 disc...");
+    row_is(14, UI_ATTR_FAINT, " Working...");
+    drive(1, "games/BLANK001.IMD", DISK_IMAGE_IMD, 80, false); /* the platform posts the unit before it is done */
+    ui_set_unit(&u, &unit);
+    ui_request_done(&u, true, NULL, now);
+    row_is(13, UI_ATTR_NORMAL, " B: BLANK001.IMD");
+    row_is(14, UI_ATTR_FAINT, " Turn, press: choose. Hold: settings");
+}
+
+static void test_a_new_disc_that_fails_says_why(void) {
+    const char *names[] = {"a.imd"};
+    at_new_disc(0, names, 1);
+    event(ROTARY_PRESS);
+    event(ROTARY_PRESS);
+    take(UI_REQ_NEW, 0, "");
+    TEST_ASSERT_EQUAL_UINT(DISK_BLANK_DD, req.choice);
+    ui_request_done(&u, false, "the card is full", now);
+    row_is(13, UI_ATTR_WARN, " A: the card is full");
+}
+
+static void test_a_long_press_leaves_the_format_then_goes_home(void) {
+    const char *names[] = {"a.imd", "b.imd"};
+    at_new_disc(0, names, 2);
+    event(ROTARY_PRESS);
+    event(ROTARY_LONG_PRESS);
+    row_is(0, UI_ATTR_TITLE, " Drive A: choose an image");
+    row_is(2, UI_ATTR_CURSOR, "  (new disc)");
+    row_is(14, UI_ATTR_FAINT, " Press: choose. Hold: back");
+    event(ROTARY_CW); /* turning moves the cursor again */
+    row_is(3, UI_ATTR_CURSOR, "  a.imd");
+    event(ROTARY_LONG_PRESS);
+    title_is(" RMFloppyEmulator");
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_the_format_is_forgotten_on_leaving(void) {
+    const char *names[] = {"a.imd"};
+    at_new_disc(0, names, 1);
+    event(ROTARY_PRESS);
+    event(ROTARY_CW);
+    tick(UI_IDLE_MS); /* home, unchosen */
+    title_is(" RMFloppyEmulator");
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    event(ROTARY_PRESS); /* shows the cursor */
+    event(ROTARY_PRESS);
+    take(UI_REQ_LIST, 0, "");
+    list_done(names, 1);
+    event(ROTARY_CCW);
+    row_is(2, UI_ATTR_CURSOR, "  (new disc)");
+}
+
+/* The format starts at the drive's type (drive-a, drive-b), or for one that follows its image, at the image's. */
+static void starts_at(unsigned d, const char *want) {
+    const char *names[] = {"z.imd"};
+    at_new_disc(d, names, 1);
+    event(ROTARY_PRESS);
+    char row[UI_COLS + 1];
+    snprintf(row, sizeof row, "  New disc <%s>", want);
+    row_is(u.cursor - u.top + 2u, UI_ATTR_CURSOR, row);
+}
+
+static void test_the_format_starts_at_a_fixed_drive_type(void) {
+    unit.config.drive_type[1] = IDC_DRIVE_80_TRACK;
+    ui_set_unit(&u, &unit);
+    starts_at(1, "QD 80");
+    setUp();
+    unit.config.drive_type[0] = IDC_DRIVE_40_TRACK;
+    drive(0, "q.imd", DISK_IMAGE_IMD, 80, false); /* the type wins over the image */
+    ui_set_unit(&u, &unit);
+    starts_at(0, "DD 40");
+}
+
+static void test_the_format_starts_at_the_images_for_a_drive_that_follows_it(void) {
+    drive(0, "q.imd", DISK_IMAGE_IMD, 80, false);
+    ui_set_unit(&u, &unit);
+    starts_at(0, "QD 80");
+    setUp();
+    drive(0, "d.imd", DISK_IMAGE_HFE, 40, false);
+    ui_set_unit(&u, &unit);
+    starts_at(0, "DD 40");
+}
+
 static void test_a_folder_that_cannot_be_read_says_so(void) {
     show_cursor();
     event(ROTARY_PRESS);
     take(UI_REQ_LIST, 0, "");
     ui_request_done(&u, false, "FatFs 1", now);
-    row_is(2, UI_ATTR_WARN, "  Can't read this folder");
+    row_is(3, UI_ATTR_WARN, "  Can't read this folder");
 }
 
 static void test_a_long_press_goes_home(void) {
@@ -448,7 +592,7 @@ static void test_a_list_that_comes_after_leaving_is_ignored(void) {
     title_is(" RMFloppyEmulator");
     event(ROTARY_PRESS); /* and choosing again asks again */
     take(UI_REQ_LIST, 0, "");
-    row_is(2, UI_ATTR_FAINT, "  Reading the card...");
+    row_is(3, UI_ATTR_FAINT, "  Reading the card...");
 }
 
 static void test_choosing_again_before_the_last_request_is_taken_is_refused(void) {
@@ -467,7 +611,8 @@ static void test_the_list_scrolls_to_keep_the_cursor_on_screen(void) {
     const char *names[] = {"00.imd", "01.imd", "02.imd", "03.imd", "04.imd", "05.imd", "06.imd",
                            "07.imd", "08.imd", "09.imd", "10.imd", "11.imd", "12.imd"};
     list_done(names, 13);
-    row_is(12, UI_ATTR_NORMAL, "  10.imd"); /* 11 rows: 00-10 */
+    row_is(3, UI_ATTR_CURSOR, "  00.imd");
+    row_is(12, UI_ATTR_NORMAL, "  09.imd"); /* 11 rows: (new disc), 00-09 */
     for (unsigned i = 0; i < 11; i++)
         event(ROTARY_CW);
     row_is(2, UI_ATTR_NORMAL, "  01.imd");
@@ -489,21 +634,21 @@ static void test_a_long_name_scrolls_once_under_the_cursor_and_ends_in_an_ellips
     take(UI_REQ_LIST, 0, "");
     const char *names[] = {"a.imd", name};
     list_done(names, 2);
-    row_is(3, UI_ATTR_NORMAL, "  abcdefghijklmnopqrstuvwxyz0123456789A\x03");
+    row_is(4, UI_ATTR_NORMAL, "  abcdefghijklmnopqrstuvwxyz0123456789A\x03");
     event(ROTARY_CW);
-    row_is(3, UI_ATTR_CURSOR, "  abcdefghijklmnopqrstuvwxyz0123456789A\x03");
+    row_is(4, UI_ATTR_CURSOR, "  abcdefghijklmnopqrstuvwxyz0123456789A\x03");
     tick(UI_SCROLL_PAUSE_MS - 1);
-    row_is(3, UI_ATTR_CURSOR, "  abcdefghijklmnopqrstuvwxyz0123456789A\x03");
+    row_is(4, UI_ATTR_CURSOR, "  abcdefghijklmnopqrstuvwxyz0123456789A\x03");
     tick(1 + 3 * UI_SCROLL_STEP_MS);
-    row_is(3, UI_ATTR_CURSOR, "  defghijklmnopqrstuvwxyz0123456789ABCD.");
+    row_is(4, UI_ATTR_CURSOR, "  defghijklmnopqrstuvwxyz0123456789ABCD.");
     tick(3 * UI_SCROLL_STEP_MS); /* 2500 ms: 6 steps, the end */
-    row_is(3, UI_ATTR_CURSOR, "  ghijklmnopqrstuvwxyz0123456789ABCD.imd");
+    row_is(4, UI_ATTR_CURSOR, "  ghijklmnopqrstuvwxyz0123456789ABCD.imd");
     tick(UI_SCROLL_PAUSE_MS - 1); /* it stays for the pause */
-    row_is(3, UI_ATTR_CURSOR, "  ghijklmnopqrstuvwxyz0123456789ABCD.imd");
+    row_is(4, UI_ATTR_CURSOR, "  ghijklmnopqrstuvwxyz0123456789ABCD.imd");
     tick(1); /* 3500 ms = 2 x 1000 + 6 x 250: back to the start */
-    row_is(3, UI_ATTR_CURSOR, "  abcdefghijklmnopqrstuvwxyz0123456789A\x03");
+    row_is(4, UI_ATTR_CURSOR, "  abcdefghijklmnopqrstuvwxyz0123456789A\x03");
     tick(UI_SCROLL_PAUSE_MS + 3 * UI_SCROLL_STEP_MS); /* and stays */
-    row_is(3, UI_ATTR_CURSOR, "  abcdefghijklmnopqrstuvwxyz0123456789A\x03");
+    row_is(4, UI_ATTR_CURSOR, "  abcdefghijklmnopqrstuvwxyz0123456789A\x03");
 }
 
 static void test_too_many_to_list_is_noted(void) {
@@ -763,19 +908,19 @@ static void test_oled_64_choosing_has_a_title_three_rows_and_where_on_the_status
     take(UI_REQ_LIST, 0, "games");
     row_is(0, UI_ATTR_TITLE, "Image for A:");
     row_is(1, UI_ATTR_CURSOR, "  (eject)"); /* until the list comes */
-    row_is(2, UI_ATTR_NORMAL, "  ../");
-    row_is(3, UI_ATTR_FAINT, "  Reading the card"); /* cut at 18 */
+    row_is(2, UI_ATTR_NORMAL, "  (new disc)");
+    row_is(3, UI_ATTR_NORMAL, "  ../");
     row_is(4, UI_ATTR_FAINT, "/games");
     const char *names[] = {"c.imd", "a.imd", "b.imd"};
     list_done(names, 3);
     row_is(1, UI_ATTR_NORMAL, "  ../"); /* the cursor on b.imd: the list has moved to show it */
     row_is(2, UI_ATTR_NORMAL, "  a.imd");
     row_is(3, UI_ATTR_CURSOR, "* b.imd");
-    row_is(4, UI_ATTR_FAINT, "/games         4 of 5");
+    row_is(4, UI_ATTR_FAINT, "/games         5 of 6");
     event(ROTARY_CW);
     row_is(1, UI_ATTR_NORMAL, "  a.imd");
     row_is(3, UI_ATTR_CURSOR, "  c.imd");
-    row_is(4, UI_ATTR_FAINT, "/games         5 of 5");
+    row_is(4, UI_ATTR_FAINT, "/games         6 of 6");
     blank_from(5);
 }
 
@@ -786,13 +931,14 @@ static void test_oled_a_long_name_in_the_list_scrolls_once(void) {
     take(UI_REQ_LIST, 0, "");
     const char *names[] = {"Flowers of Crystal.hfe"}; /* 22 characters in 16: 6 steps */
     list_done(names, 1);
-    row_is(1, UI_ATTR_CURSOR, "  Flowers of Crys\x03");
+    row_is(1, UI_ATTR_NORMAL, "  (new disc)");
+    row_is(2, UI_ATTR_CURSOR, "  Flowers of Crys\x03");
     tick(UI_SCROLL_PAUSE_MS + 6 * UI_SCROLL_STEP_MS);
-    row_is(1, UI_ATTR_CURSOR, "  s of Crystal.hfe");
+    row_is(2, UI_ATTR_CURSOR, "  s of Crystal.hfe");
     tick(UI_SCROLL_PAUSE_MS);
-    row_is(1, UI_ATTR_CURSOR, "  Flowers of Crys\x03");
+    row_is(2, UI_ATTR_CURSOR, "  Flowers of Crys\x03");
     tick(UI_SCROLL_PAUSE_MS + 3 * UI_SCROLL_STEP_MS);
-    row_is(1, UI_ATTR_CURSOR, "  Flowers of Crys\x03");
+    row_is(2, UI_ATTR_CURSOR, "  Flowers of Crys\x03");
 }
 
 static void test_oled_a_long_folder_is_cut_from_the_left(void) {
@@ -804,7 +950,7 @@ static void test_oled_a_long_folder_is_cut_from_the_left(void) {
     take(UI_REQ_LIST, 0, "abcdefghij/klmnopqrst");
     const char *names[] = {"x.imd"};
     list_done(names, 1);
-    row_is(4, UI_ATTR_FAINT, "/~j/klmnopqrst 3 of 3"); /* 21 columns: "/", "~" and 12 of the folder, "3 of 3" */
+    row_is(4, UI_ATTR_FAINT, "/~j/klmnopqrst 4 of 4"); /* 21 columns: "/", "~" and 12 of the folder, "4 of 4" */
 }
 
 static void test_oled_a_long_message_scrolls_once_on_the_status_line(void) {
@@ -870,15 +1016,29 @@ static void test_oled_32_choosing_has_two_rows_and_the_drive_on_the_status_line(
     take(UI_REQ_LIST, 0, "");
     const char *names[] = {"games/", "b.imd", "a.imd"};
     list_done(names, 3);
-    row_is(0, UI_ATTR_CURSOR, "  games/"); /* folders first */
-    row_is(1, UI_ATTR_NORMAL, "  a.imd");
-    row_is(2, UI_ATTR_FAINT, "A: /                      1 of 3");
+    row_is(0, UI_ATTR_NORMAL, "  (new disc)");
+    row_is(1, UI_ATTR_CURSOR, "  games/"); /* folders first */
+    row_is(2, UI_ATTR_FAINT, "A: /                      2 of 4");
     event(ROTARY_CW);
     event(ROTARY_CW);
     row_is(0, UI_ATTR_NORMAL, "  a.imd");
     row_is(1, UI_ATTR_CURSOR, "  b.imd");
-    row_is(2, UI_ATTR_FAINT, "A: /                      3 of 3");
+    row_is(2, UI_ATTR_FAINT, "A: /                      4 of 4");
     blank_from(3);
+}
+
+static void test_oled_new_disc_fits_its_row(void) {
+    oled(UI_LAYOUT_OLED_64);
+    event(ROTARY_PRESS); /* shows the cursor */
+    event(ROTARY_PRESS);
+    take(UI_REQ_LIST, 0, "");
+    const char *names[] = {"a.imd"};
+    list_done(names, 1);
+    event(ROTARY_CCW);
+    row_is(1, UI_ATTR_CURSOR, "  (new disc)");
+    event(ROTARY_PRESS);
+    event(ROTARY_CW);
+    row_is(1, UI_ATTR_CURSOR, "  New disc <QD 80>"); /* all 18 columns */
 }
 
 static void test_changing_the_layout_redraws_every_row(void) {
@@ -971,14 +1131,15 @@ static void test_turning_picks_an_option_and_names_its_key_and_stops_at_the_ends
     tft_row(11, UI_ATTR_CURSOR, "  Knob         full", UI_MORE_DOWN);
     row_is(1, UI_ATTR_FAINT, " RMFE.CFG: rotary");
     for (unsigned i = 0; i < 10; i++)
-        event(ROTARY_CW); /* on to the flash's rows, scrolling, and no further */
-    tft_row(2, UI_ATTR_NORMAL, "  Drive B      auto", UI_MORE_UP);
-    row_is(8, UI_ATTR_NORMAL, "  Knob         full");
-    row_is(9, UI_ATTR_NORMAL, "  Settings     card");
-    row_is(10, UI_ATTR_NORMAL, "  Save to flash");
-    row_is(11, UI_ATTR_CURSOR, "  Clear flash"); /* the last: nothing below */
+        event(ROTARY_CW); /* on to the flash's rows and the firmware's, scrolling, and no further */
+    tft_row(2, UI_ATTR_NORMAL, "  Startup      last", UI_MORE_UP);
+    row_is(7, UI_ATTR_NORMAL, "  Knob         full");
+    row_is(8, UI_ATTR_NORMAL, "  Settings     card");
+    row_is(9, UI_ATTR_NORMAL, "  Save to flash");
+    row_is(10, UI_ATTR_NORMAL, "  Clear flash");
+    row_is(11, UI_ATTR_CURSOR, "  Firmware     none"); /* the last: nothing below */
     row_is(12, UI_ATTR_FAINT, " (C) 2026 Daniel Jameson, GPLv3+");
-    row_is(1, UI_ATTR_FAINT, " Forget those kept in the Pico's flash");
+    row_is(1, UI_ATTR_FAINT, " Update from the SD card (now v" RMFE_VERSION ")");
 }
 
 static void test_press_changes_a_value_with_the_knob_and_press_again_saves_it(void) {
@@ -1486,7 +1647,7 @@ static void test_clear_with_nothing_saved_says_so(void) {
     to_flash_row(2);
     event(ROTARY_PRESS);
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
-    row_is(11, UI_ATTR_CURSOR, "  Clear flash");
+    tft_row(11, UI_ATTR_CURSOR, "  Clear flash", UI_MORE_DOWN);
     row_is(13, UI_ATTR_WARN, " Nothing saved in flash");
 }
 
@@ -1496,7 +1657,7 @@ static void test_clear_is_armed_by_a_press_and_done_by_another(void) {
     ui_set_unit(&u, &unit);
     to_flash_row(2);
     event(ROTARY_PRESS);
-    row_is(11, UI_ATTR_CURSOR, "  <Clear flash?>");
+    tft_row(11, UI_ATTR_CURSOR, "  <Clear flash?>", UI_MORE_DOWN);
     event(ROTARY_PRESS);
     take_flash(UI_FLASH_CLEAR);
     row_is(9, UI_ATTR_NORMAL, "  Settings     card"); /* what it will be */
@@ -1555,7 +1716,129 @@ static void test_oled_64_flash_rows_fit_and_the_status_line_names_the_flash(void
     event(ROTARY_LONG_PRESS);
     event(ROTARY_CW);
     oled_row(1, UI_ATTR_NORMAL, "Settings     card", UI_MORE_UP);
-    oled_row(3, UI_ATTR_CURSOR, "Clear flash", ' '); /* the last row: nothing below */
+    oled_row(3, UI_ATTR_CURSOR, "Clear flash", UI_MORE_DOWN);
+    event(ROTARY_CW);
+    oled_row(3, UI_ATTR_CURSOR, "Firmware     none", ' '); /* the last row: nothing below */
+    row_is(4, UI_ATTR_FAINT, "Running v" RMFE_VERSION);
+}
+
+/* ---- the firmware update (pico/fw_update.h) ---- */
+
+/* A version other than the one running, newer or older. */
+static const char *other_version(void) {
+    return strcmp(RMFE_VERSION, "9.9.9") ? "9.9.9" : "9.9.8";
+}
+
+static void to_firmware_row(const char *version, bool slots) {
+    unit.fw_slots = slots;
+    snprintf(unit.fw_version, sizeof unit.fw_version, "%s", version);
+    ui_set_unit(&u, &unit);
+    to_flash_row(3);
+}
+
+static void test_the_firmware_row_shows_the_cards_update(void) {
+    to_firmware_row(other_version(), true);
+    char want[UI_COLS + 1];
+    snprintf(want, sizeof want, "  Firmware     %s", other_version());
+    row_is(11, UI_ATTR_CURSOR, want);
+}
+
+static void test_firmware_is_armed_by_a_press_and_installed_by_another(void) {
+    to_firmware_row(other_version(), true);
+    event(ROTARY_PRESS);
+    char want[UI_COLS + 1];
+    snprintf(want, sizeof want, "  <Install %s?>", other_version());
+    row_is(11, UI_ATTR_CURSOR, want);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    event(ROTARY_CW); /* turning changes nothing */
+    row_is(11, UI_ATTR_CURSOR, want);
+    event(ROTARY_PRESS);
+    TEST_ASSERT_TRUE(ui_take_request(&u, &req));
+    TEST_ASSERT_EQUAL(UI_REQ_FIRMWARE, req.kind);
+    TEST_ASSERT_EQUAL_STRING(other_version(), req.path); /* what the menu showed, for the platform to check */
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    snprintf(want, sizeof want, " Installing %s...", other_version());
+    row_is(13, UI_ATTR_NORMAL, want);
+    tick(UI_MESSAGE_MS); /* stays while it is under way */
+    row_is(13, UI_ATTR_NORMAL, want);
+}
+
+static void test_a_long_press_leaves_the_firmware_row_unarmed(void) {
+    to_firmware_row(other_version(), true);
+    event(ROTARY_PRESS);
+    event(ROTARY_LONG_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    char want[UI_COLS + 1];
+    snprintf(want, sizeof want, "  Firmware     %s", other_version());
+    row_is(11, UI_ATTR_CURSOR, want);
+}
+
+static void test_a_failed_install_says_why(void) {
+    to_firmware_row(other_version(), true);
+    event(ROTARY_PRESS);
+    event(ROTARY_PRESS);
+    TEST_ASSERT_TRUE(ui_take_request(&u, &req));
+    ui_request_done(&u, false, "the file changed", now);
+    row_is(13, UI_ATTR_WARN, " Firmware: the file changed");
+}
+
+static void test_firmware_is_refused_with_none_on_the_card(void) {
+    to_firmware_row("", true);
+    event(ROTARY_PRESS);
+    row_is(11, UI_ATTR_CURSOR, "  Firmware     none");
+    row_is(13, UI_ATTR_WARN, " No firmware on the card");
+    event(ROTARY_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_firmware_is_refused_without_the_partition_table(void) {
+    to_firmware_row(other_version(), false);
+    event(ROTARY_PRESS);
+    row_is(13, UI_ATTR_WARN, " Needs the partition table");
+    event(ROTARY_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_the_version_running_is_not_installed_again(void) {
+    to_firmware_row(RMFE_VERSION, true);
+    event(ROTARY_PRESS);
+    row_is(13, UI_ATTR_WARN, " v" RMFE_VERSION " is running already");
+    event(ROTARY_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_firmware_is_refused_while_the_card_is_on_usb(void) {
+    unit.card = false;
+    unit.usb = true;
+    to_firmware_row(other_version(), true);
+    event(ROTARY_PRESS);
+    row_is(13, UI_ATTR_WARN, " The card is on USB");
+    event(ROTARY_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_an_armed_install_is_dropped_if_the_cards_update_changes(void) {
+    to_firmware_row(other_version(), true);
+    event(ROTARY_PRESS);
+    unit.fw_version[0] = '\0'; /* the card taken out */
+    ui_set_unit(&u, &unit);
+    row_is(11, UI_ATTR_CURSOR, "  Firmware     none");
+    event(ROTARY_PRESS); /* arms nothing: says why */
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    row_is(13, UI_ATTR_WARN, " No firmware on the card");
+}
+
+static void test_oled_64_the_armed_install_fits(void) {
+    ui_set_layout(&u, UI_LAYOUT_OLED_64);
+    to_firmware_row("1.15.0", true);
+    event(ROTARY_PRESS);
+    oled_row(3, UI_ATTR_CURSOR, "<Install 1.15.0?>", ' ');
+    event(ROTARY_LONG_PRESS);
+    snprintf(unit.fw_version, sizeof unit.fw_version, "1.65.999"); /* too long for the word too */
+    ui_set_unit(&u, &unit);
+    oled_row(3, UI_ATTR_CURSOR, "Firmware 1.65.999", ' ');
+    event(ROTARY_PRESS);
+    oled_row(3, UI_ATTR_CURSOR, "<1.65.999?>", ' ');
 }
 
 int main(void) {
@@ -1580,6 +1863,13 @@ int main(void) {
     RUN_TEST(test_into_a_folder_and_back_up_lands_on_that_folder);
     RUN_TEST(test_an_image_in_a_folder_is_asked_for_by_its_whole_path);
     RUN_TEST(test_eject_asks_to_empty_the_drive);
+    RUN_TEST(test_new_disc_shows_its_format_and_turning_steps_through_them);
+    RUN_TEST(test_a_second_press_makes_the_disc_in_the_folder_shown_and_goes_home);
+    RUN_TEST(test_a_new_disc_that_fails_says_why);
+    RUN_TEST(test_a_long_press_leaves_the_format_then_goes_home);
+    RUN_TEST(test_the_format_is_forgotten_on_leaving);
+    RUN_TEST(test_the_format_starts_at_a_fixed_drive_type);
+    RUN_TEST(test_the_format_starts_at_the_images_for_a_drive_that_follows_it);
     RUN_TEST(test_a_folder_that_cannot_be_read_says_so);
     RUN_TEST(test_a_long_press_goes_home);
     RUN_TEST(test_leaving_the_knob_alone_goes_home);
@@ -1610,6 +1900,7 @@ int main(void) {
     RUN_TEST(test_oled_coming_home_from_choosing_shows_the_cursor_but_leaving_by_time_does_not);
     RUN_TEST(test_oled_32_home_has_a_row_a_drive_and_a_wide_status_line);
     RUN_TEST(test_oled_32_choosing_has_two_rows_and_the_drive_on_the_status_line);
+    RUN_TEST(test_oled_new_disc_fits_its_row);
     RUN_TEST(test_changing_the_layout_redraws_every_row);
     RUN_TEST(test_a_long_press_at_home_opens_the_settings_with_each_value);
     RUN_TEST(test_settings_show_the_values_in_force);
@@ -1656,5 +1947,15 @@ int main(void) {
     RUN_TEST(test_the_flash_rows_are_refused_while_the_card_is_on_usb);
     RUN_TEST(test_a_flash_request_while_another_is_under_way_is_refused);
     RUN_TEST(test_oled_64_flash_rows_fit_and_the_status_line_names_the_flash);
+    RUN_TEST(test_the_firmware_row_shows_the_cards_update);
+    RUN_TEST(test_firmware_is_armed_by_a_press_and_installed_by_another);
+    RUN_TEST(test_a_long_press_leaves_the_firmware_row_unarmed);
+    RUN_TEST(test_a_failed_install_says_why);
+    RUN_TEST(test_firmware_is_refused_with_none_on_the_card);
+    RUN_TEST(test_firmware_is_refused_without_the_partition_table);
+    RUN_TEST(test_the_version_running_is_not_installed_again);
+    RUN_TEST(test_firmware_is_refused_while_the_card_is_on_usb);
+    RUN_TEST(test_an_armed_install_is_dropped_if_the_cards_update_changes);
+    RUN_TEST(test_oled_64_the_armed_install_fits);
     return UNITY_END();
 }

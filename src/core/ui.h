@@ -28,9 +28,12 @@
  *   the first turn or press only shows it, on the drive it was last on, and it hides again after UI_CURSOR_MS
  *   without the knob. Then turn to pick a drive, press to choose its image.
  *   Choosing: the folder of the drive's image (the root if it is empty), listed by core/dirlist.h, after
- *   "(eject)" when the drive has an image, and ".." when not in the root. Turn to move, press to open a folder or
- *   choose an image; a long press, or UI_IDLE_MS without touching the knob, goes back home. Choosing the image in
- *   the other drive is refused (docs/sd-card.md: the same image can't be in both).
+ *   "(eject)" when the drive has an image, "(new disc)", and ".." when not in the root. Turn to move, press to open
+ *   a folder or choose an image; a long press, or UI_IDLE_MS without touching the knob, goes back home. Choosing the
+ *   image in the other drive is refused (docs/sd-card.md: the same image can't be in both). A press on "(new disc)"
+ *   shows a blank disc's format in angle brackets (core/disk_blank.h: SD, DD or QD, starting at the drive's type,
+ *   or its image's), turning steps through them, a second press makes one (a UI_REQ_NEW request) and goes home, and
+ *   a long press leaves it.
  *   Settings: a long press at home (whether or not the cursor shows) lists the options of RMFE.CFG that are a
  *   choice from a list (core/config.h, config_item_t), each with its value. Turn to pick one, press to change it:
  *   its value goes in angle brackets, turning steps through its choices, a press saves the one shown (a
@@ -38,8 +41,10 @@
  *   come from there) and a long press leaves it as it was. After the options come three rows for the settings kept
  *   in the Pico's flash (core/saved_config.h, a UI_REQ_FLASH request each): "Settings", card or flash, where they
  *   come from, changed as an option is; then "Save to flash" and "Clear flash", which a press arms (in angle
- *   brackets, with a question mark) and a second press does (a long press leaves them). The TFT shows ten rows at
- *   once, and scrolls to the rest. A column of the rows shown (the TFT's next-to-last, an OLED's last) has
+ *   brackets, with a question mark) and a second press does (a long press leaves them). Last, "Firmware", with the
+ *   version of the update on the card (ui_unit_t.fw_version), armed and done the same way ("<Install 1.5.0?>", a
+ *   UI_REQ_FIRMWARE request); refused with no partition table, no update, or the version running. The TFT shows ten
+ * rows at once, and scrolls to the rest. A column of the rows shown (the TFT's next-to-last, an OLED's last) has
  *   UI_MORE_UP on the first while there are rows above it, and UI_MORE_DOWN on the last while there are rows below,
  *   for the platform to draw.
  *   A long press, or UI_IDLE_MS without the knob, goes back home. While the card is on USB (ui_unit_t.usb) only
@@ -84,6 +89,7 @@
 #include "core/config.h"
 #include "core/dirlist.h"
 #include "core/disk_image.h"
+#include "core/fw_image.h"
 #include "core/idc.h"
 #include "core/rotary.h"
 
@@ -134,6 +140,10 @@ typedef enum {
     UI_REQ_EJECT,    /* empty `drive` */
     UI_REQ_SET,   /* set option `item` to `choice`, and write it into RMFE.CFG (or the flash, ui_unit_t.from_flash) */
     UI_REQ_FLASH, /* `flash_op` on the settings kept in the Pico's flash (core/saved_config.h) */
+    UI_REQ_NEW,   /* make a blank disc of format `choice` (disk_blank_format_t) in the folder `path`, named
+                     BLANKnnn.IMD (the first number free), and put it in `drive` as UI_REQ_INSERT does */
+    UI_REQ_FIRMWARE, /* install the firmware update on the card (ui_unit_t.fw_version, which `path` repeats), and
+                        restart into it: done is answered only if it fails */
 } ui_request_kind_t;
 
 typedef enum {
@@ -148,7 +158,7 @@ typedef struct {
     unsigned drive;
     char path[CONFIG_PATH_MAX];
     config_item_t item;
-    unsigned choice;
+    unsigned choice; /* UI_REQ_SET: the option's choice; UI_REQ_NEW: the disc's format */
     ui_flash_op_t flash_op;
 } ui_request_t;
 
@@ -169,6 +179,8 @@ typedef struct {
     config_t config;  /* the settings in force */
     bool flash_saved; /* settings are saved in the Pico's flash (core/saved_config.h) */
     bool from_flash;  /* and the ones in force come from there, not RMFE.CFG */
+    bool fw_slots;    /* the flash has the partition table's two slots, so the firmware can be updated from the card */
+    char fw_version[FW_IMAGE_VERSION_MAX]; /* the newest firmware update on the card (pico/fw_update.h), "" none */
 } ui_unit_t;
 
 /* What the unit has been doing: the platform keeps it from the command layer's activity hook (core/idc.h). */
@@ -226,7 +238,9 @@ typedef struct {
     bool dark;                    /* the display is off */
     bool splash;                  /* the OLED's splash is showing (ui_splash) */
     uint32_t splash_since;
-    bool set_about; /* settings: the OLED's status line has the copyright, until the knob is used */
+    bool set_about;      /* settings: the OLED's status line has the copyright, until the knob is used */
+    bool new_disc;       /* choosing: "(new disc)" pressed, its format being picked (while the cursor stays on it) */
+    unsigned new_format; /* that format (disk_blank_format_t) */
 } ui_t;
 
 /* Starts at home, with no card, empty drives and the default settings until ui_set_unit(). list is the platform's,

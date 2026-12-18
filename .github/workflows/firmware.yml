@@ -50,9 +50,12 @@ jobs:
             echo "::error::a test was ignored for another reason"
             exit 1
           fi
+      - name: The firmware is one the unit would install from its SD card
+        run: build-tests/fwinfo build/rmfloppyemulator.uf2
       - uses: actions/upload-artifact@v7
         with:
           name: rmfloppyemulator-${{ github.sha }}
           path: |
             build/rmfloppyemulator.uf2
+            build/rmfloppyemulator-partitions.uf2
             build/rmfloppyemulator.elf

@@ -57,6 +57,9 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
       (2026-11-23, at 125000. On a PC: the IMD reads as an empty RM double-density disc in cpmdw; the HFE, decoded
       by `tools/hfedump`, has RM's layout on all 80 tracks, no CRC errors, every sector `E5` but FORMAT's boot
       sector on track 0 of each side)
+- [x] A blank disc made with the menu's `(new disc)` takes a PIP copy without FORMAT, and RM's FORMAT on both
+      sides (2026-12-18: a QD 80 disc, `BLANK002.IMD`, made on the unit and put in drive B; copies to it worked,
+      then FORMAT of both sides)
 - [x] Changing disk images while the 480Z is at `A>` behaves as a disk change does (`^C` logs in the new disk, as
       RM's documentation says) (2026-11-23; PIP also wrote to a newly chosen image without a `^C`)
 - [x] No image in a drive gives the same error on the 480Z as an empty real drive (2026-11-24: `(eject)`, then
@@ -67,6 +70,10 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
       after a write to it, and B's empty again after DOC's Initialise: what the real ROM gives in MAME)
 
 ## Settings and USB storage
+
+- [x] A firmware update from the card: the settings' Firmware row installs it, the unit restarts running it, and the
+      settings saved in the flash still apply; an update that doesn't confirm itself gives way to the one before
+      (2026-12-18, on the bench: `docs/testing.md`, "Firmware updates")
 
 - [x] A long press at home opens the settings; each option's value matches `RMFE.CFG`; a change made with the knob
       is in `RMFE.CFG` afterwards, with the file's comments and other lines as they were (2026-11-26, on the bench

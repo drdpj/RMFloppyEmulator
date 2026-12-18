@@ -18,7 +18,9 @@
 
 /*
  * The firmware's version and copyright, shown on the display (core/ui.c) and the debug console. The version is
- * MAJOR.MINOR.PATCH (semver); a release is tagged v<RMFE_VERSION> on GitHub. CMakeLists.txt reads it from here.
+ * MAJOR.MINOR.PATCH (semver); a release is tagged v<RMFE_VERSION> on GitHub. CMakeLists.txt reads it from here, and
+ * also puts it in the image's IMAGE_DEF, for the boot ROM to choose between the flash's two slots, as major MAJOR,
+ * minor MINOR * 1000 + PATCH: so MINOR is at most 65 and PATCH at most 999 (core/fw_image.h).
  */
 #ifndef RMFE_CORE_VERSION_H
 #define RMFE_CORE_VERSION_H

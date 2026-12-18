@@ -31,6 +31,7 @@
 
 #include "core/config.h"
 #include "core/dirlist.h"
+#include "core/disk_blank.h"
 #include "core/idc.h"
 #include "core/ui.h"
 
@@ -85,6 +86,13 @@ sd_step_t sd_store_list_step(dirlist_t *l);
  * says why in a few words. Refused if the other drive has that image. */
 bool sd_store_insert_begin(unsigned drive, const char *path, const char **why);
 sd_step_t sd_store_insert_step(const char **why);
+
+/* Makes a blank disc (core/disk_blank.h) of format f in folder ("" the root), named BLANKnnn.IMD with the first
+ * number free (001-999): begin, then step until done, each step one try at a name, or under 1 KB of the file. When
+ * done, path names it (for sd_store_insert_begin). On failure *why says why in a few words, and an unfinished file is
+ * deleted. Beginning again abandons one under way. */
+bool sd_store_blank_begin(const char *folder, disk_blank_format_t f, const char **why);
+sd_step_t sd_store_blank_step(char path[CONFIG_PATH_MAX], const char **why);
 
 /* Puts the image just opened into its drive, taking the old one out. Only between commands, after
  * idc_change_disc() for the drive. */

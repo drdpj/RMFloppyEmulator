@@ -91,6 +91,8 @@ rmfe_add_test(test_disk)
 rmfe_add_test(test_disk_write)
 rmfe_add_test(test_disk_image)
 rmfe_add_test(test_disk_img)
+rmfe_add_test(test_disk_blank)
+rmfe_add_test(test_fw_image)
 rmfe_add_test(test_ibm_encode)
 rmfe_add_test(test_rotary)
 rmfe_add_test(test_dirlist)
@@ -102,10 +104,23 @@ add_executable(hfedump ${RMFE_ROOT}/tools/hfedump/hfedump.c)
 target_link_libraries(hfedump PRIVATE rmfe_core)
 target_compile_options(hfedump PRIVATE ${RMFE_WARNINGS} -Werror)
 
+# fwinfo: what the unit would make of a firmware UF2 on its card (tools/fwinfo).
+add_executable(fwinfo ${RMFE_ROOT}/tools/fwinfo/fwinfo.c)
+target_link_libraries(fwinfo PRIVATE rmfe_core)
+target_compile_options(fwinfo PRIVATE ${RMFE_WARNINGS} -Werror)
+
 # scpdump: prints what src/flux decodes from every revolution of an SCP flux image (tools/scpdump).
 add_executable(scpdump ${RMFE_ROOT}/tools/scpdump/scpdump.c)
 target_link_libraries(scpdump PRIVATE rmfe_core)
 target_compile_options(scpdump PRIVATE ${RMFE_WARNINGS} -Werror)
+
+# The blank discs the menu makes are tools/imd/make_blank.py's (tests/check_blank.py).
+add_executable(blank_write blank_write.c)
+target_link_libraries(blank_write PRIVATE rmfe_core)
+target_compile_options(blank_write PRIVATE ${RMFE_WARNINGS} -Werror)
+add_test(NAME blank_check
+         COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_LIST_DIR}/check_blank.py $<TARGET_FILE:blank_write>
+                 ${RMFE_ROOT}/tools/imd/make_blank.py)
 
 # src/flux stays reusable: its headers compile and link as C++ (Disk Wrangler is C++17), and it
 # includes nothing from the rest of the project.

@@ -27,16 +27,34 @@
 #include "hardware/flash.h"
 #include "pico/flash.h"
 
-#define SECTOR_OFFSET (PICO_FLASH_SIZE_BYTES - FLASH_SECTOR_SIZE) /* from the flash's start */
-#define LOCKOUT_MS    100u                                        /* for core 1 to park, and to come back */
+/* From the flash's start: the next-to-last sector. The last is left to the absolute block that picotool puts first in
+ * a UF2 for the RP2350 A2's erratum E10, which a BOOTSEL drag onto an A2 writes there, erasing that sector (RP2350
+ * datasheet, appendix D.2.1). 1.4.x kept the settings in the last: they are read from there while this one is blank. */
+#define SECTOR_OFFSET     (PICO_FLASH_SIZE_BYTES - 2u * FLASH_SECTOR_SIZE)
+#define OLD_SECTOR_OFFSET (PICO_FLASH_SIZE_BYTES - FLASH_SECTOR_SIZE)
+#define LOCKOUT_MS        100u /* for core 1 to park, and to come back */
 
 extern char __flash_binary_end; /* the SDK's linker script: the end of the firmware in flash */
 
 static uint8_t page_buf[FLASH_SECTOR_SIZE]; /* not on the 4 KB stack */
 static size_t program_len;                  /* page_buf's bytes to program, whole pages */
+static uint32_t write_offset;               /* the sector do_write erases (and programs) */
+
+/* Read through the untranslated window: running from a slot of the partition table (pico/fw_update.h), only the
+ * slot is mapped at XIP_BASE, and reading past it faults (RP2350 datasheet 5.1.19). Uncached too, so a write is seen
+ * at once. */
+static const uint8_t *at(uint32_t offset) {
+    return (const uint8_t *)(XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE + offset);
+}
 
 static const uint8_t *sector(void) {
-    return (const uint8_t *)(XIP_BASE + SECTOR_OFFSET);
+    return at(SECTOR_OFFSET);
+}
+
+static bool erased(const uint8_t *p) {
+    for (size_t i = 0; i < FLASH_SECTOR_SIZE; i++)
+        if (p[i] != 0xFF) return false;
+    return true;
 }
 
 /* Whether the firmware ends before the sector: if it doesn't, writing the sector would overwrite it. */
@@ -49,8 +67,8 @@ static bool sector_free(void) {
 /* Run by flash_safe_execute, with interrupts off and core 1 parked. */
 static void do_write(void *param) {
     (void)param;
-    flash_range_erase(SECTOR_OFFSET, FLASH_SECTOR_SIZE);
-    if (program_len) flash_range_program(SECTOR_OFFSET, page_buf, program_len);
+    flash_range_erase(write_offset, FLASH_SECTOR_SIZE);
+    if (program_len) flash_range_program(write_offset, page_buf, program_len);
 }
 
 static bool run(void) {
@@ -65,7 +83,7 @@ static bool run(void) {
 
 const uint8_t *flash_store_bytes(size_t *len) {
     *len = FLASH_SECTOR_SIZE;
-    return sector();
+    return erased(sector()) ? at(OLD_SECTOR_OFFSET) : sector();
 }
 
 bool flash_store_write(const uint8_t *rec, size_t len) {
@@ -73,6 +91,7 @@ bool flash_store_write(const uint8_t *rec, size_t len) {
     memset(page_buf, 0xFF, sizeof page_buf); /* the rest of the last page as erased */
     memcpy(page_buf, rec, len);
     program_len = (len + FLASH_PAGE_SIZE - 1u) / FLASH_PAGE_SIZE * FLASH_PAGE_SIZE;
+    write_offset = SECTOR_OFFSET;
     if (!run()) return false;
     if (memcmp(sector(), rec, len) != 0) { /* the SDK flushes the XIP cache after programming */
         printf("FLASH: the settings didn't read back as written\n");
@@ -84,5 +103,9 @@ bool flash_store_write(const uint8_t *rec, size_t len) {
 bool flash_store_erase(void) {
     if (!sector_free()) return false;
     program_len = 0;
+    write_offset = SECTOR_OFFSET;
+    if (!run()) return false;
+    if (erased(at(OLD_SECTOR_OFFSET))) return true;
+    write_offset = OLD_SECTOR_OFFSET; /* or 1.4.x's settings would be read again */
     return run();
 }

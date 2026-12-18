@@ -33,6 +33,7 @@
  */
 #include "pico/panel.h"
 
+#include "core/disk_blank.h"
 #include "core/rotary.h"
 #include "core/ui.h"
 #include "pico/link_uart.h"
@@ -290,11 +291,15 @@ static void console_key(uint32_t ms) {
     }
 }
 
-static const char *const request_names[] = {[UI_REQ_LIST] = "list",
-                                            [UI_REQ_INSERT] = "insert",
-                                            [UI_REQ_EJECT] = "eject",
-                                            [UI_REQ_SET] = "set",
-                                            [UI_REQ_FLASH] = "flash"};
+static const char *const request_names[] = {
+    [UI_REQ_LIST] = "list", [UI_REQ_INSERT] = "insert", [UI_REQ_EJECT] = "eject",
+    [UI_REQ_SET] = "set",   [UI_REQ_FLASH] = "flash",   [UI_REQ_NEW] = "new"};
+
+/* A request's name for the console: "?" for one the table doesn't name. */
+static const char *request_name(ui_request_kind_t k) {
+    const char *n = (unsigned)k < sizeof request_names / sizeof request_names[0] ? request_names[k] : NULL;
+    return n ? n : "?";
+}
 
 /* The settings core 1 uses, as core 0 posts them: the knob, and show-commands. Each is taken only when it changes,
  * so the console's c (show-commands until the next start) holds until then. */
@@ -332,8 +337,13 @@ static void talk_to_core0(uint32_t ms) {
                                               [UI_FLASH_SAVE] = "save",
                                               [UI_FLASH_CLEAR] = "clear"};
             printf("UI: flash %s\n", ops[r.flash_op]);
+        } else if (r.kind == UI_REQ_NEW) {
+            printf("UI: new %s disc for %c in \"/%s\"\n", disk_blank_label((disk_blank_format_t)r.choice),
+                   'A' + (int)r.drive, r.path);
+        } else if (r.kind == UI_REQ_FIRMWARE) {
+            printf("UI: install firmware v%s\n", r.path);
         } else {
-            printf("UI: %s %c \"%s\"\n", request_names[r.kind], 'A' + (int)r.drive, r.path);
+            printf("UI: %s %c \"%s\"\n", request_name(r.kind), 'A' + (int)r.drive, r.path);
         }
         (void)mailbox_post_request(&r); /* the slot is free: one request at a time, and core 0 took the last */
     }

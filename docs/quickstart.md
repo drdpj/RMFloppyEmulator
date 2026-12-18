@@ -26,12 +26,33 @@ RS-232 link with a meter before connecting a 480Z.
 
 ## 2. Install the firmware
 
-Download `rmfloppyemulator-<version>.uf2` from the
-[latest release](https://github.com/drdpj/RMFloppyEmulator/releases/latest). Hold the Pico 2's **BOOTSEL** button
-while plugging it into a PC, and copy the `.uf2` onto the `RP2350` drive that appears. The Pico 2 restarts running
-the firmware, and the display shows the version at the right of its title bar.
+Since 1.5.0 the firmware lives in one of two slots in the Pico 2's flash, so that later versions can be installed
+from the SD card, with the old one kept until the new one has started. The slots are set out by a partition table,
+which goes on once, over USB.
 
-Updating later is the same. [docs/firmware.md](firmware.md) also covers flashing through a debug probe.
+**A new unit, or one running 1.4.1 or earlier.** Download `rmfloppyemulator-partitions.uf2` and
+`rmfloppyemulator-<version>.uf2` from the
+[latest release](https://github.com/drdpj/RMFloppyEmulator/releases/latest). Then:
+
+1. Open the case. Hold the Pico 2's **BOOTSEL** button while plugging its USB socket into a PC: a drive called
+   `RP2350` appears.
+2. Copy `rmfloppyemulator-partitions.uf2` onto it. The drive goes, and after a moment comes back.
+3. Copy `rmfloppyemulator-<version>.uf2` onto it. The Pico 2 restarts running the firmware, and the display shows
+   the version at the right of its title bar.
+
+The firmware that was there before is erased. Settings in `RMFE.CFG` on the card stay. Settings saved in the
+Pico's flash with 1.4.x may not: on many Pico 2s, copying any UF2 in BOOTSEL erases the place where 1.4.x kept
+them. If the settings menu shows `Settings  card` afterwards, set them again and choose `flash`. From 1.5.0 they're
+kept where neither BOOTSEL nor an update touches them. Until the table is installed, a unit keeps working as before,
+but can't update from the card.
+
+**A unit already on 1.5.0 or later.** Copy the new `rmfloppyemulator-<version>.uf2` onto the SD card (in its root,
+or in `RMFE/`). Long-press the knob for the settings, turn to the last row, **Firmware**, which shows the version on
+the card, and press twice: once to arm it (`<Install x.y.z?>`), and again to install it. It takes a few seconds,
+then the unit restarts, as if switched off and on: do it with nothing running on the 480Z, and type ^C there
+afterwards. If the new firmware doesn't start properly, the old one comes back by itself after about 17 seconds.
+
+[docs/firmware.md](firmware.md) has the details, and also covers flashing through a debug probe.
 
 ## 3. Prepare the SD card
 
@@ -43,8 +64,8 @@ micro-SD-to-SD adapter there (a full-size SD card works too); a micro-SD breakou
   nothing else from it. Use **IDC 3.1** (`IDC3-1I`), from the double-drive units; IDC 5.1 (`IDC5-1J`) is also
   recognised. Without a ROM the 480Z can't boot from the unit, but the drives still work.
 - **Your disc images**: `.IMD`, `.HFE` or `.IMG`, in the root or in folders. A CP/M system disc is the one to boot.
-  For a blank disc, [tools/imd/make_blank.py](../tools/imd/make_blank.py) writes an image in the layout RM's FORMAT
-  lays down. To put files from a PC onto an image, or get them off, use
+  For a blank disc, choose `(new disc)` in the menu (below), or on a PC use
+  [tools/imd/make_blank.py](../tools/imd/make_blank.py), which writes an image in the layout RM's FORMAT lays down. To put files from a PC onto an image, or get them off, use
   [CP/M Disk Wrangler](https://github.com/drdpj/CPMDiskWrangler) (its command-line tool is `cpmdw`): it recognises RM's
   480Z formats, both sides of a disc, and reads and writes IMD and raw images.
 
@@ -77,6 +98,8 @@ The display shows what each drive holds, with a light under each while the 480Z 
 
 - **Turn** the knob to pick drive A or B, and **press** to see the images on the card.
 - Turn to move, press to open a folder or choose an image. `../` goes up a folder and `(eject)` empties the drive.
+- `(new disc)` makes a blank disc, `BLANK001.IMD`, in that folder and puts it in the drive: press, turn to pick
+  `SD 40`, `DD 40` or `QD 80`, and press again. It is ready to copy files onto, without FORMAT.
 - A **long press** (about a second) goes back.
 
 The new disc is in at once. As RM's documentation says for changing a disc, type **^C** at the prompt afterwards,
@@ -117,3 +140,5 @@ through it, set the printer to SERIAL 4 with `CONFIG` on your system disc, and b
   meter checks in [docs/hardware.md](hardware.md). The unit's debug console shows every exchange on the link
   ([docs/firmware.md](firmware.md), "The debug header").
 - **`B` boots but a disc reads wrongly after changing it:** type ^C at the prompt after each change.
+- **The Firmware row says `Needs the partition table`:** the unit was installed before 1.5.0; install the table
+  once over USB (step 2).

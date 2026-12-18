@@ -20,6 +20,8 @@ the 480Z boots CP/M and runs its software as it always did.
 - **A front panel:** a knob and a display (a 2.8" colour TFT, or a small OLED) to choose each drive's image and
   watch the drives work. The card can be changed while it runs.
 - **USB to a PC:** the SD card appears on the PC as a drive, to copy images on and off without taking it out.
+- **Updates from the SD card:** put a release's firmware on the card and install it from the settings menu. If the
+  new firmware doesn't start properly, the unit goes back to the old one.
 - **The MD1's second serial port, over USB:** RM's Prestel software (Telesoftware's `TERMINAL.BAS`, RM
   Microviewdata) drives a modem through it. With [`rmfe-comms`](tools/comms/) on the PC, the 480Z can browse
   viewdata services on today's internet, such as Telstar, or use the PC as a terminal or a printer.
@@ -32,8 +34,10 @@ at home.
 1. **Build the unit:** the board in
    [RMFloppyEmulator-Hardware](https://github.com/drdpj/RMFloppyEmulator-Hardware) comes with its parts list, its
    production files and a 3D-printable case. Or wire one from modules ([hardware](docs/hardware.md)).
-2. **Install the firmware:** hold BOOTSEL while plugging the Pico 2 into a PC, and copy the `.uf2` from the
-   [latest release](https://github.com/drdpj/RMFloppyEmulator/releases/latest) onto the drive that appears.
+2. **Install the firmware:** hold BOOTSEL while plugging the Pico 2 into a PC, and copy
+   `rmfloppyemulator-partitions.uf2` from the [latest release](https://github.com/drdpj/RMFloppyEmulator/releases/latest)
+   onto the drive that appears; when it appears again, copy the firmware's `.uf2` ([firmware](docs/firmware.md)).
+   Later versions can then go on from the SD card.
 3. **Prepare an SD card:** your own IDC ROM image as `IDC.ROM`, and your disc images.
 4. **Connect it** to the 480Z's SIO/4 socket and power it from USB.
 5. **Boot:** press `B` at the 480Z's prompt, and CP/M starts from drive A.
@@ -56,7 +60,7 @@ Using it:
 - [rmfe-comms](tools/comms/): the PC side of the aux port (viewdata, terminal, printer)
 - [CP/M Disk Wrangler](https://github.com/drdpj/CPMDiskWrangler) (`cpmdw`): copies files onto and off disc images,
   and knows RM's 480Z formats
-- [Blank disc images](tools/imd/) in RM FORMAT's layout
+- [Blank disc images](tools/imd/) in RM FORMAT's layout, on a PC (the unit's menu makes them too: `(new disc)`)
 
 Building one:
 

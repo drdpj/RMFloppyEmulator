@@ -18,6 +18,11 @@ are in [plan.md](plan.md); each release's changes are in its
   while the unit runs.
 - **The front panel:** a rotary encoder and a display (a 2.8" TFT, or a 128 x 64 or 128 x 32 OLED) choose each
   drive's image and show each drive's activity and, optionally, each command.
+- **Blank discs from the menu** (since 1.5.0): `(new disc)` makes a blank single, double or quad density disc,
+  laid out as RM's FORMAT leaves one, and puts it in the drive.
+- **Settings in the Pico's flash** (since 1.4.0), so they stay with the unit whatever card is in it.
+- **Firmware updates from the SD card** (since 1.5.0): two slots in the flash, so an update that doesn't start
+  properly gives way to the firmware before it ([firmware.md](firmware.md)).
 - **USB:** the SD card is lent to a PC as a drive, and the unit takes it back when the PC ejects it.
 - **The aux port** (since 1.1.0): the MD1's second serial port, carried over USB as a serial port on the PC.
   Telesoftware 3.00's `TERMINAL.BAS` and RM Microviewdata's Prestel terminal have run on a real 480Z through it,

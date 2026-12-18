@@ -17,10 +17,11 @@ FlashFloppy's code is used.
 | `RMFE.CFG` | settings (optional) |
 | `IMAGE_A.CFG`, `IMAGE_B.CFG` | the image last chosen for each drive (optional) |
 | `INIT_A.CFG`, `INIT_B.CFG` | a fixed image for each drive, for `image-on-startup = static` (optional) |
+| `rmfloppyemulator-*.uf2` | a firmware update, in the root or in `RMFE/`, for the settings' Firmware row (optional; [firmware.md](firmware.md), "From the SD card") |
 
 To copy files from a PC onto an image, or off it, use [CP/M Disk Wrangler](https://github.com/drdpj/CPMDiskWrangler)
 (`cpmdw` on the command line): it recognises RM's 480Z formats and reads and writes IMD and raw images. For a
-blank image, `tools/imd/make_blank.py` (below, "Blank discs").
+blank image, choose `(new disc)` in the menu, or use `tools/imd/make_blank.py` on a PC (below, "Blank discs").
 
 `RMFE.CFG` and the `IMAGE`/`INIT` files go in the root, or in an `RMFE/` folder if there is one, the way FlashFloppy
 uses `FF/`. Other files on the card are left alone.
@@ -67,6 +68,12 @@ only shows it, on the drive it was last on, and it hides again after 10 seconds 
 
 - turn to move, and press to open a folder or choose an image;
 - `../` goes up a folder, and `(eject)` empties the drive;
+- `(new disc)` makes a blank disc in the folder shown and puts it in the drive. Press it, turn to pick the format,
+  `SD 40`, `DD 40` or `QD 80` (single, double or quad density, two-sided), and press again; a long press leaves it.
+  The format starts at the drive's type (`drive-a`, `drive-b`), or with `auto` at that of the image in the drive
+  (double density for an empty drive). The disc is called `BLANK001.IMD`, or the next number free, up to
+  `BLANK999.IMD`: rename it on a PC if you like. It is laid out as RM's FORMAT leaves a disc ("Blank discs",
+  below), so it can be written to at once, without formatting it first;
 - `*` marks the image in this drive, and `A` or `B` the image in the other drive, which can't be chosen;
 - a long press (about a second), or half a minute without touching the knob, goes back.
 
@@ -187,7 +194,7 @@ every option above except `idc-rom`. That one names a file on the card, so it is
 `RMFE.CFG`. The images in the drives aren't kept there either: `IMAGE_A.CFG`, `INIT_A.CFG` and the B pair stay on
 the card, with the images they name. The IDC ROM itself is never copied into the flash.
 
-Three rows follow the options in the settings menu. The TFT shows ten rows at once and scrolls to these, and an OLED
+Four rows follow the options in the settings menu. The TFT shows ten rows at once and scrolls to these, and an OLED
 fewer. A small triangle at the right of the first row shown points up while there are more rows above it, and one at
 the right of the last points down while there are more below:
 
@@ -196,13 +203,17 @@ the right of the last points down while there are more below:
 | Settings: card, flash | Where the settings come from. `card` (the default): the defaults, then `RMFE.CFG`, as if there were nothing in the flash. `flash`: the settings saved in the flash, with only `idc-rom` from `RMFE.CFG`; the menu then saves its changes in the flash, not in `RMFE.CFG`, and the TFT shows "Flash:" before the key. Changing it applies the other settings at once. Choosing `flash` with nothing saved saves the settings in force first |
 | Save to flash | Saves the settings in force in the flash, and leaves where they come from as it was |
 | Clear flash | Forgets the settings saved in the flash. If they were in use, the settings come from `RMFE.CFG` again, at once |
+| Firmware | The version of the firmware update on the card (`none` if it has none). Installs it, and the unit restarts running it ([firmware.md](firmware.md), "From the SD card") |
 
-Save and Clear take two presses: the first arms the row, which then reads "<Save to flash?>" or "<Clear flash?>",
-and the second does it; a long press leaves it.
-None of the three can be used while the card is on USB.
+Save, Clear and Firmware take two presses: the first arms the row, which then reads "<Save to flash?>",
+"<Clear flash?>" or "<Install 1.5.0?>", and the second does it; a long press leaves it.
+None of the four can be used while the card is on USB.
 
-The settings are kept in the flash's last 4 KB, which the firmware never uses, so they survive putting a new
-firmware on the Pico (by the debug probe, `picotool` or a UF2). Only erasing the whole flash loses them. A write
+The settings are kept in the flash's next-to-last 4 KB, outside the firmware's slots, so they survive putting a new
+firmware on the Pico (from the SD card, by the debug probe, `picotool` or a UF2, and installing the partition table).
+Versions before 1.5.0 kept them in the last 4 KB, where copying a UF2 onto many Pico 2s in BOOTSEL erases them (the
+UF2's first block is a workaround for the chip's erratum E10, and the older chips write it there): on a Pico 2
+whose chip skips that block, 1.5.0 reads the settings from there until they are next saved. Only erasing the whole flash loses them. A write
 takes the flash from the Pico for a few tens of milliseconds. It is done only between the 480Z's commands, with the
 link held off meanwhile, so the 480Z waits rather than losing anything. With no card in at start-up, settings in
 use from the flash still apply.
@@ -329,8 +340,10 @@ tracks = 1-79
 For one side, `heads = 1` and the size for one side. For double density, `cyls = 40` and `tracks = 1-39`. For single
 density, `cyls = 40` and one set of track settings, `secs = 16`, `bps = 128` and `mode = fm` for every track.
 
-**Blank discs.** Format onto an image already laid out as RM's FORMAT lays it out, made with
-`tools/imd/make_blank.py` (40 or 80 cylinders, one or two sides): every track then formats in place. Measured with
+**Blank discs.** Format onto an image already laid out as RM's FORMAT lays it out, made with `(new disc)` in the
+menu ("Choosing an image", above) or on a PC with `tools/imd/make_blank.py` (40 or 80 cylinders, one or two sides,
+single density with `--single-density`): every track then formats in place. Every sector holds E5, as after
+FORMAT, which CP/M reads as an empty directory, so files can be copied onto it without formatting it first. Measured with
 drive B, MFM tracks (2026-11-21):
 
 | Image | Format a track | Write a record, then `08` | Read a new track |

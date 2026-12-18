@@ -46,6 +46,7 @@ set(RMFE_PICO_SOURCES
     src/pico/link_uart.c
     src/pico/fault.c
     src/pico/flash_store.c
+    src/pico/fw_update.c
     src/pico/sd_hw_config.c
     src/pico/sd_store.c
     src/pico/font_8x13.c
@@ -87,4 +88,33 @@ pico_set_program_name(rmfloppyemulator "RMFloppyEmulator")
 pico_set_program_version(rmfloppyemulator "${PROJECT_VERSION}")
 pico_set_program_url(rmfloppyemulator "https://github.com/drdpj/RMFloppyEmulator")
 
+# Updating from the SD card (docs/firmware.md; src/pico/fw_update.c). The flash holds a partition table with two
+# slots, A and B (src/pico/partitions.json); an update goes into the slot not running, and the boot ROM starts it
+# with a flash update boot. Marked try-before-you-buy, the new firmware must call explicit_buy within 16.7 s or the
+# boot ROM goes back to the old one (RP2350 datasheet 5.1.17). The IMAGE_DEF's VERSION item, by which the boot ROM
+# picks the newer slot at a normal boot, is X.Y.Z encoded as major X, minor Y * 1000 + Z (core/fw_image.h,
+# fw_image_version_encode, which checks an update's against its version string).
+math(EXPR RMFE_IMAGE_MINOR "${PROJECT_VERSION_MINOR} * 1000 + ${PROJECT_VERSION_PATCH}")
+target_compile_definitions(rmfloppyemulator PRIVATE PICO_CRT0_IMAGE_TYPE_TBYB=1
+                                               PICO_CRT0_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+                                               PICO_CRT0_VERSION_MINOR=${RMFE_IMAGE_MINOR})
+
+# For the bench's test of the fall back only (docs/testing.md, "Firmware updates"): a firmware that never confirms
+# itself, so the boot ROM goes back to the one before.
+option(RMFE_FW_TEST_NO_BUY "Test build: never confirm a newly installed firmware" OFF)
+if(RMFE_FW_TEST_NO_BUY)
+    target_compile_definitions(rmfloppyemulator PRIVATE RMFE_FW_TEST_NO_BUY=1)
+endif()
+
 pico_add_extra_outputs(rmfloppyemulator)
+
+# The partition table, for installing it once (docs/firmware.md): as a UF2 for BOOTSEL, and as a .bin for the
+# bench's OpenOCD (tests/pico/flash_unit.py).
+set(RMFE_PT_JSON ${CMAKE_CURRENT_SOURCE_DIR}/src/pico/partitions.json)
+add_custom_command(OUTPUT rmfloppyemulator-partitions.uf2 rmfloppyemulator-partitions.bin
+                   COMMAND picotool partition create ${RMFE_PT_JSON} rmfloppyemulator-partitions.uf2
+                   COMMAND picotool partition create ${RMFE_PT_JSON} rmfloppyemulator-partitions.bin
+                   DEPENDS ${RMFE_PT_JSON}
+                   COMMENT "Partition table (src/pico/partitions.json)")
+add_custom_target(rmfloppyemulator_partitions ALL DEPENDS rmfloppyemulator-partitions.uf2
+                                                          rmfloppyemulator-partitions.bin)

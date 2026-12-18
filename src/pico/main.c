@@ -38,6 +38,7 @@
 #include "core/config.h"
 #include "core/idc.h"
 #include "core/version.h"
+#include "pico/fw_update.h"
 #include "pico/link_uart.h"
 #include "pico/mailbox.h"
 #include "pico/menu_host.h"
@@ -74,6 +75,7 @@ static void apply_settings(void) {
  * from what core 0 posts (pico/mailbox.h). */
 static bool card_back(void) {
     if (!sd_store_mount()) return false;
+    fw_update_scan();
     sd_store_read_config(&cfg);
     apply_settings();
     size_t rom_len = 0, boot_len = 0;
@@ -91,11 +93,13 @@ int main(void) {
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
     link_uart_init(); /* first: the 480Z sees the unit isn't listening (CTS down) while the card is read */
     printf("RMFloppyEmulator v" RMFE_VERSION " " RMFE_COPYRIGHT "\n");
+    fw_update_init();
 
     const uint8_t *boot = NULL;
     size_t boot_len = 0, rom_len = 0;
     bool card = sd_store_mount();
     sd_store_read_config(&cfg); /* with no card, the settings saved in the flash still apply (core/saved_config.h) */
+    if (card) fw_update_scan();
     if (card && sd_store_read_rom(&cfg, rom, &rom_len)) (void)idc_find_boot_block(rom, rom_len, &boot, &boot_len);
     sd_store_insert_startup_images(&cfg);
 
@@ -113,6 +117,7 @@ int main(void) {
     link_uart_set_idle(menu_host_poll);
     link_uart_set_stalled(menu_host_poll_usb); /* a command left open (CP/M's printer) mustn't lose USB */
     panel_start(&cfg);
+    fw_update_buy(); /* with core 1 started, as writing the flash needs; within the boot ROM's 16.7 s */
     printf(
         "RMFloppyEmulator: serving the 480Z link on UART1, going fast at %lu baud, the ROS's boot block at %lu baud\n",
         (unsigned long)cfg.fast_baud, (unsigned long)cfg.boot_baud);

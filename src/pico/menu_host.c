@@ -19,24 +19,29 @@
 /* Core 0's half of the menu: see menu_host.h. */
 #include "pico/menu_host.h"
 
+#include "core/disk_blank.h"
 #include "core/saved_config.h"
 #include "core/usb_share.h"
 #include "pico/flash_store.h"
+#include "pico/fw_update.h"
 #include "pico/mailbox.h"
 #include "pico/sd_store.h"
 #include "pico/usb_disk.h"
 #include "pico/usb_serial.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "pico/time.h"
 
 typedef enum {
     HOST_WAITING, /* for a request */
     HOST_LISTING,
+    HOST_MAKING, /* a blank disc (UI_REQ_NEW), then opened as an insert */
     HOST_OPENING,
     HOST_SAVING,      /* IMAGE_x.CFG, after a change */
     HOST_REINSERTING, /* a card has come back: putting the start-up images back, drive by drive */
+    HOST_UPDATING,    /* installing a firmware update (UI_REQ_FIRMWARE, pico/fw_update.h) */
 } host_state_t;
 
 #define CARD_CHECK_US 2000000u
@@ -62,6 +67,10 @@ static void post_unit(void) {
     u.rom = rom_found;
     u.usb = share.lent;
     u.config = *settings;
+    u.fw_slots = fw_update_slots();
+    fw_image_info_t fw;
+    const char *fw_path = NULL;
+    if (sd_store_mounted() && !share.lent && fw_update_found(&fw, &fw_path)) strcpy(u.fw_version, fw.version);
     mailbox_post_unit(&u);
 }
 
@@ -277,6 +286,7 @@ static void check_card(void) {
     if (sd_store_mounted()) {
         if (sd_store_card_responds()) return;
         sd_store_card_gone(); /* first: so writing back the caches fails at once, not after the card's timeouts */
+        fw_update_forget();
         for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++)
             change_disc(d);
         post_unit();
@@ -286,6 +296,34 @@ static void check_card(void) {
         card_is_back();
         post_unit();
     }
+}
+
+/* ---- the firmware update (UI_REQ_FIRMWARE, pico/fw_update.h) ---------------------------------------------------- */
+
+/* The update the menu showed, if the card still has it. */
+static void begin_update(void) {
+    fw_image_info_t fw;
+    const char *path = NULL, *why = NULL;
+    if (share.lent || !sd_store_mounted()) {
+        finish(false, "the card is away");
+    } else if (!fw_update_found(&fw, &path) || strcmp(fw.version, cur.path) != 0) {
+        finish(false, "the card has changed");
+    } else if (!fw_update_begin(path, &why)) {
+        finish(false, why);
+    } else {
+        state = HOST_UPDATING;
+    }
+}
+
+/* The new firmware is in its slot: write back what the drives hold, as for a change of disc, and restart into it.
+ * The 480Z sees the unit go, as if switched off, for a few seconds. */
+static void restart(void) {
+    for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++)
+        change_disc(d);
+    sd_store_release();
+    mailbox_post_done(true, NULL); /* "Restarting..." */
+    sleep_ms(300);                 /* for core 1 to show it */
+    fw_update_restart();
 }
 
 static void step(void) {
@@ -316,6 +354,14 @@ static void step(void) {
                         finish(false, why);
                     }
                     return;
+                case UI_REQ_NEW:
+                    if (cur.choice < DISK_BLANK_FORMATS &&
+                        sd_store_blank_begin(cur.path, (disk_blank_format_t)cur.choice, &why)) {
+                        state = HOST_MAKING;
+                    } else {
+                        finish(false, why ? why : "can't make that");
+                    }
+                    return;
                 case UI_REQ_EJECT:
                     change_disc(cur.drive);
                     sd_store_eject(cur.drive);
@@ -328,6 +374,21 @@ static void step(void) {
                 case UI_REQ_FLASH:
                     flash_op();
                     return;
+                case UI_REQ_FIRMWARE:
+                    begin_update();
+                    return;
+            }
+            return;
+        case HOST_UPDATING:
+            switch (fw_update_step(&why)) {
+                case SD_STEP_MORE:
+                    return;
+                case SD_STEP_FAILED:
+                    finish(false, why);
+                    return;
+                case SD_STEP_DONE:
+                    restart();
+                    return;
             }
             return;
         case HOST_LISTING:
@@ -339,6 +400,22 @@ static void step(void) {
                     return;
                 case SD_STEP_FAILED:
                     finish(false, "can't read the folder");
+                    return;
+            }
+            return;
+        case HOST_MAKING:
+            switch (sd_store_blank_step(cur.path, &why)) {
+                case SD_STEP_MORE:
+                    return;
+                case SD_STEP_FAILED:
+                    finish(false, why);
+                    return;
+                case SD_STEP_DONE: /* into the drive, as UI_REQ_INSERT */
+                    if (sd_store_insert_begin(cur.drive, cur.path, &why)) {
+                        state = HOST_OPENING;
+                    } else {
+                        finish(false, why);
+                    }
                     return;
             }
             return;

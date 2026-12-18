@@ -56,6 +56,11 @@ timeout 300 ctest --test-dir build-tests --output-on-failure
   (`tests/check_4mation_scp.py`). Dragon World must read every sector good. Flowers of Crystal's one ID that the
   scratch erased on every revolution is declared with `--damaged`, never tolerated silently. Run only these with
   `ctest -L realdata`.
+- `blank_check` (`tests/check_blank.py`): the blank discs the menu makes (`src/core/disk_blank.c`, written by
+  `tests/blank_write.c`) are `tools/imd/make_blank.py`'s, byte for byte after the header, in each format.
+- `fwinfo` (`tools/fwinfo/fwinfo.c`) isn't a test of its own: it runs the unit's checks of a firmware update
+  (`src/core/fw_image.c`, unit-tested in `test_fw_image`) on a UF2, and says whether the unit would install it and
+  as what version. CI runs it on every build's `rmfloppyemulator.uf2`; run it on a release's before publishing.
 - `comms_check` tests `tools/comms/rmfe_comms.py` (`tests/check_comms.py`, Python's `unittest`; needs pyserial):
   every viewdata frame fits the 40-column screen, addresses parse, the services file keeps what the 480Z adds, the
   keys go where Prestel's do, and the program runs end to end (viewdata, a text service, term mode, and printing to
@@ -169,6 +174,46 @@ lead, not the cause. Try again first; if it sticks, load with
 picotool through BOOTSEL (unplug both USB cables, hold BOOTSEL while plugging in the Pico 2's USB, then plug in the
 probe; the firmware has no USB stdio, so each load needs BOOTSEL again), and note what the bench was doing just
 before.
+
+### Firmware updates
+
+A unit has the partition table and two firmware slots (docs/firmware.md, "The flash's two slots"), but anything
+flashed at the flash's start through the probe (`run_on_target.py`, the HIL scripts, the openocd line in
+firmware.md) overwrites the table, and the unit then runs without the slots. To put the bench's unit back as a
+unit is, run
+
+```
+timeout 300 tests/pico/install_slots.py build          # the table, and build/'s firmware in slot A
+```
+
+It writes the firmware with its try-before-you-buy mark cleared, as a confirmed install leaves it (the script says
+why). The console then says `FW: running from slot A` and `FW: an update goes to slot B`.
+
+The updates themselves are tested by hand on the bench, with builds of other versions (edit `RMFE_VERSION` in
+`src/core/version.h` for a build in a scratch directory, and put it back; check each with `fwinfo`). Each case, with
+the file put on the card over USB and installed from the settings' Firmware row (console: `l`, `+` to the last row,
+`p`, `p`):
+
+- **Upgrade**: the console shows the check, the write into the other slot, the restart, `newly installed`, and
+  `installed and confirmed: it stays`; no restart 17 s later; the settings in the flash still apply.
+- **Fall back**: a build configured with `-DRMFE_FW_TEST_NO_BUY=ON` never confirms itself. It starts, and about
+  16.7 s later the boot ROM restarts the firmware before it.
+- **Downgrade**: an older version installs and confirms; after a whole-chip reset it is still the one running, and
+  the other slot's first sector reads erased (`mdw 0x1c182000 4` for slot B, through the untranslated window).
+
+2026-12-18 (on the bench, 1.4.1 in A): an upgrade to 1.4.99 (into B, 3.4 s from the press to the restart), a fall
+back from a 1.4.98 that didn't confirm itself (1.4.99 again 16.8 s after it started), and a downgrade to 1.4.1
+(kept over a reset, B's first sector erased) all behaved so.
+
+The user's path, over BOOTSEL: put the unit in BOOTSEL from the debugger (watchdog scratch 4 to 7 =
+`0xb007c0d3 0xfffffffe 2 0xb007c0d3`, the boot ROM's one-shot BOOTSEL request, then the whole-chip reset without
+clearing scratch 4), and with the Pico 2's USB on the PC, copy the UF2s onto its `RP2350` drive. 2026-12-18, from
+the released 1.4.1 at the flash's start (no table): the partitions UF2 (the drive came back), then 1.5.0, which
+went into slot B and confirmed itself; dragged again later, it went into the free slot. On this chip (RP2350 A2)
+each firmware UF2's E10 block erased the flash's last sector, which is why the settings moved to the next-to-last
+in 1.5.0: settings saved by 1.4.1 in the last were read by 1.5.0 (installed by `install_slots.py`, which doesn't
+touch it); a change was saved in the next-to-last; a BOOTSEL drag then erased the last but not the settings; and
+Clear flash erased both.
 
 ## 3. MAME comparison tests (level 2)
 

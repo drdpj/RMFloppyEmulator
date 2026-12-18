@@ -27,6 +27,7 @@
 #include "pico/sd_store.h"
 
 #include "core/disk.h"
+#include "core/disk_blank.h"
 #include "core/disk_image.h"
 #include "core/saved_config.h"
 #include "pico/flash_store.h"
@@ -611,6 +612,111 @@ sd_step_t sd_store_insert_step(const char **why) {
     return done ? SD_STEP_DONE : SD_STEP_MORE;
 }
 
+/* ---- a blank disc (core/disk_blank.h) --------------------------------------------------------------------------- */
+
+#define BLANK_NUMBER_MAX  999u /* BLANK001.IMD .. BLANK999.IMD */
+#define BLANK_CYLS_A_STEP 8u   /* under 1 KB a step: a few milliseconds of the card */
+
+static FIL blank_f;
+static bool blank_open;    /* blank_f is open */
+static bool blank_ours;    /* blank_path is a file this made, not yet finished: deleted if it can't be */
+static bool blank_started; /* between sd_store_blank_begin and done or failed */
+static disk_blank_format_t blank_format;
+static char blank_folder[CONFIG_PATH_MAX], blank_path[CONFIG_PATH_MAX];
+static unsigned blank_number, blank_cyl;
+
+/* Stops making it: an unfinished file is deleted, so no half disc is left to be chosen. */
+static void blank_abandon(void) {
+    if (blank_open) (void)f_close(&blank_f);
+    if (blank_ours) {
+        if (f_unlink(blank_path) == FR_OK) {
+            printf("SD: deleted %s, unfinished\n", blank_path);
+        } else {
+            printf("SD: %s is unfinished, and couldn't be deleted: delete it on a PC\n", blank_path);
+        }
+    }
+    blank_open = blank_ours = blank_started = false;
+}
+
+static sd_step_t blank_failed(const char *why_now, const char **why) {
+    blank_abandon();
+    *why = why_now;
+    return SD_STEP_FAILED;
+}
+
+bool sd_store_blank_begin(const char *folder, disk_blank_format_t f, const char **why) {
+    blank_abandon();
+    if (!mounted) {
+        *why = "no SD card";
+        return false;
+    }
+    if ((unsigned)f >= DISK_BLANK_FORMATS || strlen(folder) >= sizeof blank_folder) {
+        *why = "can't make that";
+        return false;
+    }
+    strcpy(blank_folder, folder);
+    blank_format = f;
+    blank_number = 1;
+    blank_cyl = 0;
+    blank_started = true;
+    return true;
+}
+
+sd_step_t sd_store_blank_step(char path[CONFIG_PATH_MAX], const char **why) {
+    static uint8_t buf[BLANK_CYLS_A_STEP * DISK_BLANK_CYLINDER_MAX];
+    if (!blank_started) return blank_failed("can't make it", why);
+    if (!mounted) return blank_failed("no SD card", why);
+    UINT put = 0;
+    size_t len = 0;
+    if (!blank_open) { /* a name: one try a step, the first number free */
+        char name[16];
+        snprintf(name, sizeof name, "BLANK%03u.IMD", blank_number);
+        if (!dirlist_path_join(blank_path, sizeof blank_path, blank_folder, name)) {
+            return blank_failed("path too long", why);
+        }
+        FRESULT fr = f_open(&blank_f, blank_path, FA_CREATE_NEW | FA_WRITE);
+        if (fr == FR_EXIST || fr == FR_LOCKED) { /* FR_LOCKED: it is open, in a drive (FF_FS_LOCK) */
+            if (++blank_number > BLANK_NUMBER_MAX) return blank_failed("no BLANKnnn.IMD name free", why);
+            return SD_STEP_MORE;
+        }
+        if (fr != FR_OK) {
+            printf("SD: can't make %s (FatFs %d)\n", blank_path, fr);
+            return blank_failed("can't write the card", why);
+        }
+        blank_open = blank_ours = true;
+        if (disk_blank_header(buf, sizeof buf, &len) != DISK_OK || f_write(&blank_f, buf, (UINT)len, &put) != FR_OK ||
+            put != len) {
+            printf("SD: writing %s failed\n", blank_path);
+            return blank_failed("can't write the card", why);
+        }
+        return SD_STEP_MORE;
+    }
+    unsigned cylinders = disk_blank_cylinders(blank_format);
+    if (blank_cyl < cylinders) {
+        size_t used = 0;
+        for (unsigned k = 0; k < BLANK_CYLS_A_STEP && blank_cyl < cylinders; k++, blank_cyl++) {
+            if (disk_blank_cylinder(blank_format, blank_cyl, buf + used, sizeof buf - used, &len) != DISK_OK) {
+                return blank_failed("can't make it", why); /* buf is sized for it: can't happen */
+            }
+            used += len;
+        }
+        if (f_write(&blank_f, buf, (UINT)used, &put) != FR_OK || put != used) {
+            printf("SD: writing %s failed (the card full?)\n", blank_path);
+            return blank_failed("can't write the card", why);
+        }
+        return SD_STEP_MORE;
+    }
+    blank_open = false;
+    if (f_close(&blank_f) != FR_OK) {
+        printf("SD: writing %s failed\n", blank_path);
+        return blank_failed("can't write the card", why);
+    }
+    blank_ours = blank_started = false;
+    strcpy(path, blank_path);
+    printf("SD: made %s, a blank %s disc\n", blank_path, disk_blank_label(blank_format));
+    return SD_STEP_DONE;
+}
+
 /* Takes a drive's image out: its file closed, the drive empty. */
 static void take_out(unsigned drive) {
     sd_drive_t *d = drives[drive];
@@ -739,6 +845,7 @@ void sd_store_release(void) {
     if (listing) (void)f_closedir(&list_dir);
     listing = false;
     opening = NULL;
+    blank_abandon();
     (void)f_unmount("");
     mounted = false;
     printf("SD: the card is let go: both drives are empty\n");
@@ -751,6 +858,7 @@ void sd_store_card_gone(void) {
     }
     listing = false;
     opening = NULL;
+    blank_open = blank_ours = blank_started = false; /* its file went with the card: nothing to close or delete */
     (void)f_unmount("");
     mounted = false;
     printf("SD: the card has gone: both drives are empty\n");

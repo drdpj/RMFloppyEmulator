@@ -17,9 +17,11 @@
  */
 
 /*
- * The unit's settings in the Pico's flash (core/saved_config.h): the record lives in the flash's last 4 KB sector,
- * which the firmware never reaches, so flashing a new firmware (OpenOCD's program, picotool load, a UF2) leaves it
- * as it was; only an erase of the whole chip loses it.
+ * The unit's settings in the Pico's flash (core/saved_config.h): the record lives in the flash's next-to-last 4 KB
+ * sector, outside the partition table's slots (src/pico/partitions.json), so installing a new firmware leaves it as it
+ * was; only an erase of the whole chip loses it. The last sector is left to the UF2 block for the RP2350 A2's erratum
+ * E10, which a BOOTSEL drag onto an A2 writes there. 1.4.x kept the record in the last sector: while the
+ * next-to-last is blank, it is read from there.
  *
  * Writing it erases the sector and programs it, which takes the flash away from both cores for tens of ms: it is
  * done through the SDK's flash_safe_execute, with core 1 (the display) parked in RAM and core 0's interrupts off,
@@ -34,14 +36,14 @@
 #include <stdint.h>
 
 /* The sector's bytes, to read in place (they are memory-mapped), and how many: saved_config_decode finds a record
- * in them or not. */
+ * in them or not. The last sector's while the next-to-last is blank (1.4.x's record). */
 const uint8_t *flash_store_bytes(size_t *len);
 
 /* Erases the sector and writes the record (len bytes, at most the sector's) at its start. False if it couldn't, or
  * what was written doesn't read back. */
 bool flash_store_write(const uint8_t *rec, size_t len);
 
-/* Erases the sector: no record. False if it couldn't. */
+/* Erases the sector, and 1.4.x's if it holds anything: no record. False if it couldn't. */
 bool flash_store_erase(void);
 
 #endif
