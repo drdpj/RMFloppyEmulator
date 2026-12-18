@@ -16,6 +16,9 @@
  * under the License is distributed on an AS IS BASIS, WITHOUT WARRANTIES OR
  * CONDITIONS OF ANY KIND, either express or implied. See the License for the
  * specific language governing permissions and limitations under the License.
+ *
+ * Modified for RMFloppyEmulator (2026, Daniel Jameson): Standard Capacity cards (SD v1.x, and v2.x up to 2 GB)
+ * are no longer refused; card_address() gives them byte addresses. The changes are marked "RMFloppyEmulator".
  */
 /*
  * This code borrows heavily from the Mbed SDBlockDevice:
@@ -791,6 +794,12 @@ static block_dev_err_t read_bytes(sd_card_t *sd_card_p, uint8_t *buffer, uint32_
     }
     return 0;
 }
+/* RMFloppyEmulator: the address a data command takes for a block. High Capacity cards are addressed by block,
+ * Standard Capacity cards (v1.x, and v2.x with CCS=0) by byte; at most 4 GB, so it fits in 32 bits. */
+static uint32_t card_address(const sd_card_t *sd_card_p, uint32_t block) {
+    if (SDCARD_V2HC == sd_card_p->state.card_type) return block;
+    return block * (uint32_t)sd_block_size;
+}
 /**
  * @brief Read a block of data from the SD card.
  *
@@ -833,9 +842,9 @@ static block_dev_err_t in_sd_read_blocks(sd_card_t *sd_card_p, uint8_t *buffer,
 
     // Send command to receive data
     if (num_rd_blks == 1)
-        status = sd_cmd(sd_card_p, CMD17_READ_SINGLE_BLOCK, data_address, false, 0);
+        status = sd_cmd(sd_card_p, CMD17_READ_SINGLE_BLOCK, card_address(sd_card_p, data_address), false, 0);
     else
-        status = sd_cmd(sd_card_p, CMD18_READ_MULTIPLE_BLOCK, data_address, false, 0);
+        status = sd_cmd(sd_card_p, CMD18_READ_MULTIPLE_BLOCK, card_address(sd_card_p, data_address), false, 0);
     if (SD_BLOCK_DEVICE_ERROR_NONE != status) return status;
 
     /* Optimization:
@@ -1126,7 +1135,8 @@ static block_dev_err_t in_sd_write_blocks(sd_card_t *sd_card_p,
     }
 
     // Send command to perform write operation
-    status = sd_cmd(sd_card_p, CMD25_WRITE_MULTIPLE_BLOCK, *data_address_p, false, 0);
+    status = sd_cmd(sd_card_p, CMD25_WRITE_MULTIPLE_BLOCK, card_address(sd_card_p, *data_address_p),
+                    false, 0);
     if (SD_BLOCK_DEVICE_ERROR_NONE != status) return status;
 
     // Update the number of blocks requested for write
@@ -1192,7 +1202,7 @@ static block_dev_err_t write_block(sd_card_t *sd_card_p, const uint8_t *buffer,
     }
 
     // Send command to perform the write operation
-    status = sd_cmd(sd_card_p, CMD24_WRITE_BLOCK, address, false, 0);
+    status = sd_cmd(sd_card_p, CMD24_WRITE_BLOCK, card_address(sd_card_p, address), false, 0);
     if (SD_BLOCK_DEVICE_ERROR_NONE != status) return status;
 
     // Write data
@@ -1627,9 +1637,10 @@ DSTATUS sd_card_spi_init(sd_card_t *sd_card_p) {
         sd_release(sd_card_p);
         return sd_card_p->state.m_Status;
     }
-    // No support for SDSC Card (CCS=0) with byte unit address
-    if (SDCARD_V2HC != sd_card_p->state.card_type) {
-        EMSG_PRINTF("SD Standard Capacity Memory Card unsupported\n");
+    // RMFloppyEmulator: Standard Capacity cards (CCS=0) are taken too; card_address() gives them byte addresses
+    if (SDCARD_V1 != sd_card_p->state.card_type && SDCARD_V2 != sd_card_p->state.card_type &&
+        SDCARD_V2HC != sd_card_p->state.card_type) {
+        EMSG_PRINTF("SD card of unknown type\n");
         sd_release(sd_card_p);
         return sd_card_p->state.m_Status;
     }

@@ -507,13 +507,22 @@ static bool is_rom_name(const char *name) {
     return dot && name[0] != '.' && strcasecmp(dot, ".rom") == 0;
 }
 
+/* Why the named IDC ROM can't be used, for the console. */
+static const char *rom_problem(const char *path, uint8_t *rom, size_t *len) {
+    FILINFO fi;
+    if (!exists(path, &fi) || (fi.fattrib & AM_DIR)) return "isn't on the card";
+    if (fi.fsize > SD_STORE_ROM_MAX) return "is too big for an IDC ROM";
+    if (!read_file(path, rom, SD_STORE_ROM_MAX, len)) return "can't be read";
+    return "isn't an IDC ROM with a boot block";
+}
+
 bool sd_store_read_rom(const config_t *c, uint8_t rom[SD_STORE_ROM_MAX], size_t *len) {
     if (!mounted) return false;
     if (rom_ok(c->idc_rom, rom, len)) {
         printf("SD: IDC ROM %s\n", c->idc_rom);
         return true;
     }
-    printf("SD: %s isn't an IDC ROM with a boot block; looking for another\n", c->idc_rom);
+    printf("SD: %s %s; looking for another\n", c->idc_rom, rom_problem(c->idc_rom, rom, len));
     char best[CONFIG_PATH_MAX] = "";
     DIR dir;
     FILINFO fi;

@@ -460,6 +460,18 @@ the owner had pointed at an odd sector number).
   game's image, appended as a ninth sector 08 at the end of cylinder 2, both heads), boot in MAME. Dragon World
   reaches its title screen ("Press SPACE BAR to continue") and Flowers of Crystal its menu. They are kept in
   `background-docs/repaired/` and `testdata/images/` as `*_both-sector-08.IMD`.
+- **The retry wait** (Dragon World's decrypted sector 08, 0111–013B; ROS FV20 `RST 30h` service 10h at F5F7):
+  after a failed check the loader adds 15h to a counter at 0080 (it starts at ECh, so the counts run 01h, 16h,
+  2Bh, ...), then calls service 10h with B = 0Fh that many times. Service 10h is a busy loop of B × about 2660
+  T-states, about 10 ms at 4 MHz. So retry k waits about 10 ms × the k-th count, and each try lands about 1/20 of a
+  turn later in the rotation than the last, while the waits grow towards 2.5 s before the count wraps. On a drive
+  whose reply follows the sector, each failure starts the next wait from the wrong copy's position, so how many
+  tries it takes depends only on fixed times (the link, the Z80's decryption), not on chance. Ours replies at once,
+  so the phase also carries over from try to try. A simulation with both 08s at their measured positions (2nd and
+  4th of 9) finds that ours passes within a second half the time, within about 6 s nine times in ten, and at worst after
+  about 20 s.
+  A drive replying after the sector would take 10–35 s on every boot, depending on the fixed times. Not yet
+  timed on a real MD1.
 - After the check, both games also use `0D` (verify track against a list of sector IDs), presumably the cylinder 3 IDs.
 - **Why one copy can never pass:** the loader is itself the decrypted sector 08 (it runs from 0100/0300), and offset
   28 of the sector is the operand of its own `cp` (`FE xx` at offset 27, executed at 0127). Offsets 02 and 28 are two

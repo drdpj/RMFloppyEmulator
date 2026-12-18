@@ -6,7 +6,7 @@ licences allows that; Apache-2.0 code may be combined into a GPL-3.0 work.
 | Component | Version | Licence | Where | Used for |
 |---|---|---|---|---|
 | [Unity](https://github.com/ThrowTheSwitch/Unity) | v2.7.0 (`b6763fbd`) | MIT, see `third_party/unity/LICENSE.txt` | `third_party/unity/` | the unit tests only, on the PC and on the Pico 2; not in the device firmware |
-| [no-OS-FatFS-SD-SDIO-SPI-RPi-Pico](https://github.com/carlk3/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico) (Carl John Kugler III) | v3.6.2 (`6c644cfc`) | Apache-2.0, see `third_party/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico/LICENSE` | `third_party/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico/` | firmware: the SD card (SPI) and its filesystem |
+| [no-OS-FatFS-SD-SDIO-SPI-RPi-Pico](https://github.com/carlk3/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico) (Carl John Kugler III) | v3.6.2 (`6c644cfc`) | Apache-2.0, see `third_party/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico/LICENSE` | `third_party/no-OS-FatFS-SD-SDIO-SPI-RPi-Pico/` | firmware: the SD card (SPI) and its filesystem. One file changed: see below |
 | ↳ FatFs R0.15 (ChaN), inside it | R0.15 | FatFs licence (BSD-style, one clause), see `src/ff15/LICENSE.txt` there | `…/src/ff15/` | FAT32 and exFAT |
 | ↳ SDIO driver, inside it, derived from ZuluSCSI / SdFat / Mbed OS | as shipped | GPL-3.0-or-later (ZuluSCSI), MIT (SdFat), Apache-2.0 (Mbed OS); licences in `src/ZuluSCSI-firmware/`, `src/SdFat/`, `src/mbed-os/` there | `…/src/sd_driver/SDIO/` | compiled into the firmware, not used (the card is on SPI) |
 | FatFs configuration, derived from the library's `src/include/ffconf.h` | as above | as FatFs (the file says so, and marks our one change) | `src/pico/fatfs/ffconf.h` | firmware |
@@ -31,8 +31,10 @@ MAME code.
 Only `unity.c`, `unity.h` and `unity_internals.h` are vendored, unmodified. Update them as a set and record the new
 version and commit here.
 
-The FatFs/SD library is vendored unmodified: the release's `LICENSE`, `README.md` and `src/`, without FatFs's HTML
-documentation (`src/ff15/documents/`). `cmake/fatfs_sd.cmake` builds it from its own list of sources, leaving out
+The FatFs/SD library is vendored as released, with one change: the release's `LICENSE`, `README.md` and `src/`, without FatFs's HTML
+documentation (`src/ff15/documents/`). The change is in `src/sd_driver/SPI/sd_card_spi.c`, which says so at the
+top and marks each place "RMFloppyEmulator": it takes Standard Capacity cards (old cards of 2 GB or less, SD v1.x
+and v2.x), which the release refuses, and gives them byte addresses. Carry it over on an update. `cmake/fatfs_sd.cmake` builds it from its own list of sources, leaving out
 `src/crash.c`, whose HardFault handler would replace ours; `src/pico/sd_hw_config.c` supplies its hooks. To update
 it, replace the directory with a new release's files, check `src/pico/fatfs/ffconf.h` against the new
 `src/include/ffconf.h`, and record the version and commit here.
