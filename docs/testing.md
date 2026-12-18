@@ -186,8 +186,8 @@ unit is, run
 timeout 300 tests/pico/install_slots.py build          # the table, and build/'s firmware in slot A
 ```
 
-It writes the firmware with its try-before-you-buy mark cleared, as a confirmed install leaves it (the script says
-why). The console then says `FW: running from slot A` and `FW: an update goes to slot B`.
+The `.bin` it writes has no try-before-you-buy mark (only the `.uf2` gets one, `tools/fwinfo/mark_tbyb.py`), as a
+confirmed install leaves a slot. The console then says `FW: running from slot A` and `FW: an update goes to slot B`.
 
 The updates themselves are tested by hand on the bench, with builds of other versions (edit `RMFE_VERSION` in
 `src/core/version.h` for a build in a scratch directory, and put it back; check each with `fwinfo`). Each case, with
@@ -196,6 +196,10 @@ the file put on the card over USB and installed from the settings' Firmware row 
 
 - **Upgrade**: the console shows the check, the write into the other slot, the restart, `newly installed`, and
   `installed and confirmed: it stays`; no restart 17 s later; the settings in the flash still apply.
+- **Copied alone over BOOTSEL** onto a unit without the table (the flash erased up to 0x302000, so the Pico
+  starts in BOOTSEL): it confirms itself (`no partition table ...; newly installed`, then `confirmed`), and starts
+  again after a whole-chip reset. 1.5.0 didn't confirm itself without the table, and came up in BOOTSEL after the
+  reset; 1.5.1 fixed it, and also stopped marking the `.elf`, which flashed by the probe hadn't started either.
 - **Fall back**: a build configured with `-DRMFE_FW_TEST_NO_BUY=ON` never confirms itself. It starts, and about
   16.7 s later the boot ROM restarts the firmware before it.
 - **Downgrade**: an older version installs and confirms; after a whole-chip reset it is still the one running, and

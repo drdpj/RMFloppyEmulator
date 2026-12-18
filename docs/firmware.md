@@ -88,7 +88,8 @@ openocd -f interface/cmsis-dap.cfg -f target/rp2350.cfg -c "adapter speed 5000" 
         -c "catch {mww 0x40018008 0x01fffff3; mww 0x400d801c 0; mww 0x400d8000 0x80000000}" -c exit
 ```
 
-The last line restarts the whole chip through its watchdog. Never use OpenOCD's own `reset` on a running Pico 2: it
+The last line restarts the whole chip through its watchdog. The `.elf` isn't marked try-before-you-buy (only the
+`.uf2` is, for BOOTSEL and the card), so it starts at once. Never use OpenOCD's own `reset` on a running Pico 2: it
 resets the two cores one at a time and can leave the flash controller stuck ([testing.md](testing.md), "Resetting
 the Pico 2"). Programming the `.elf` this way puts the firmware at the flash's start, over the partition table: the unit then
 runs without the slots, as before 1.5.0, until the table is installed again (above). The test bench does it with

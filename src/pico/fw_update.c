@@ -75,7 +75,9 @@ void fw_update_init(void) {
     slots = false;
     if (running < 0) {
         printf("FW: no partition table: the firmware can't be updated from the SD card until it is installed once "
-               "(docs/firmware.md)\n");
+               "(docs/firmware.md)%s\n",
+               booted_info && (boot.tbyb_and_update_info & BOOT_TBYB_AND_UPDATE_FLAG_BUY_PENDING) ? "; newly installed"
+                                                                                                  : "");
         return;
     }
     printf("FW: running from slot %c%s\n", 'A' + running,
@@ -109,7 +111,7 @@ static void find_target(void) {
 }
 
 void fw_update_buy(void) {
-    if (running < 0) return;
+    if (!booted_info) return;
 #ifdef RMFE_FW_TEST_NO_BUY /* the bench's test of the fall back (docs/testing.md, "Firmware updates") */
     if (boot.tbyb_and_update_info & BOOT_TBYB_AND_UPDATE_FLAG_BUY_PENDING) {
         printf("FW: a test build that doesn't confirm itself: the old firmware comes back in 16.7 s\n");
@@ -131,7 +133,9 @@ void fw_update_buy(void) {
         watchdog_disable();
         printf("FW: v" RMFE_VERSION " installed and confirmed: it stays\n");
     }
-    find_target();
+    /* Without the partition table too: copied alone in BOOTSEL, this firmware was started for a try as well, and
+     * unconfirmed it wouldn't start again at the next power-on. */
+    if (running >= 0) find_target();
 }
 
 bool fw_update_slots(void) {
