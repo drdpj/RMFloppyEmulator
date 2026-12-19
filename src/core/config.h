@@ -22,10 +22,10 @@
  * second drive. Option names and values are FlashFloppy's where it has the same option; there is only one system
  * to serve, so there are far fewer. docs/sd-card.md is the user's description.
  *
- * RMFE.CFG lives in the card's root, or in RMFE/ if that folder exists (as FF.CFG and FF/); so do the IMAGE and
- * INIT files. Lines are "key = value"; blank lines and lines starting with # are ignored; keys and keywords are
- * case-insensitive, and a value may be in double quotes. An unknown key or a bad value is reported (by line) and
- * ignored, leaving the default.
+ * RMFE.CFG lives in the card's root, and so do the IMAGE and INIT files (one only in RMFE/, where firmware up to
+ * 1.6.1 kept them when that folder existed, is still read: src/pico/sd_store.c). Lines are "key = value"; blank lines
+ * and lines starting with # are ignored; keys and keywords are case-insensitive, and a value may be in double quotes.
+ * An unknown key or a bad value is reported (by line) and ignored, leaving the default.
  *
  *   image-on-startup = last | static | init   (default last)
  *       last: the image named in IMAGE_A.CFG (IMAGE_B.CFG for B), the last one chosen; static: the one in

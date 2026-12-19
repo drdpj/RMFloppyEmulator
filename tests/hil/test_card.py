@@ -17,8 +17,7 @@
 
 The tests that use the card (run_hil_sd.py, run_mame_linked.py) put fresh copies of the system disc in their own
 folder, RMFE-TEST/ (A: the system disc; B: RMFE-TEST-B.IMD, a copy for the tests to change), and point the drives at
-them for the run by IMAGE_A.CFG and IMAGE_B.CFG, wherever the unit reads those (the root, or RMFE/ if the card has
-that folder: docs/sd-card.md). The user's own two files are kept on the PC first, in testdata/linked/card-backup.json,
+them for the run by IMAGE_A.CFG and IMAGE_B.CFG in the card's root (docs/sd-card.md). The user's own two files are kept on the PC first, in testdata/linked/card-backup.json,
 with the user's drive-a/drive-b if a scenario needs another (set_drive_types), and put back afterwards, even after
 a failure; until then the backup stays, and a later set-up keeps it (it never
 saves the test's names over it), so `--restore` (run_mame_linked.py) can put the user's back. The user's images
@@ -63,7 +62,10 @@ def reset_link(link_port):
 
 
 def _cfg_dir(mnt):
-    return os.path.join(mnt, "RMFE") if os.path.isdir(os.path.join(mnt, "RMFE")) else mnt
+    """Where the unit reads IMAGE_A.CFG and IMAGE_B.CFG: the root (docs/sd-card.md). A user's copies only in RMFE/,
+    which the unit still reads when there are none in the root, are never touched: the test's root copies win while
+    it runs, and are deleted again afterwards."""
+    return mnt
 
 
 def set_up(console_port, link_port, testdata):

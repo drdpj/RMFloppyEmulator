@@ -107,7 +107,8 @@ void sd_store_eject(unsigned drive);
 void sd_store_apply_write_protect(void);
 
 /* Sets key = value in RMFE.CFG (core/config.h, config_set_line), keeping the rest of it; makes the file if there
- * is none. On failure *why says why in a few words. One step: a read and a write of at most 2 KB. */
+ * is none. It is written in the card's root, even if it was read from RMFE/. On failure *why says why in a few words.
+ * One step: a read and a write of at most 2 KB. */
 bool sd_store_save_option(const char *key, const char *value, const char **why);
 
 /* Names the drive's image in IMAGE_x.CFG (empty if the drive is), as FlashFloppy remembers the last one chosen. */

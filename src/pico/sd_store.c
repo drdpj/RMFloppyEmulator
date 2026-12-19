@@ -61,7 +61,12 @@ typedef struct {
 
 static FATFS fs;
 static bool mounted;
-static char cfg_dir[8] = ""; /* "" or "RMFE/": where RMFE.CFG and the IMAGE and INIT files are */
+/* RMFE.CFG and the IMAGE and INIT files live in the card's root, and are always written there. Until 1.6.1 they
+ * moved to RMFE/ whenever that folder existed (FlashFloppy's FF/ rule), which a folder made for firmware updates then
+ * triggered unseen; so one found only in RMFE/ is still read, and the unit's next write of it puts it in the root. */
+#define CFG_OLD_DIR  "RMFE/"
+#define CFG_PATH_MAX (sizeof CFG_OLD_DIR + 16)
+static char text_path[CFG_PATH_MAX]; /* where read_text found the file it read last */
 /* Three slots: the two drives' images, and one being opened for the menu (core/ui.h), a step at a time between
  * commands, which then takes a drive's place. */
 static sd_drive_t slots[IDC_PHYS_DRIVES + 1];
@@ -91,10 +96,21 @@ static bool read_file(const char *path, void *buf, size_t cap, size_t *len) {
     return ok;
 }
 
-/* A configuration file's text, or false if it isn't there. One longer than TEXT_MAX is read only that far. */
+/* Where a configuration file is to be read from: the root, or RMFE/ if it is only there (above). Into path; false if
+ * it is in neither. *fi is the file's. */
+static bool find_cfg(const char *name, char path[CFG_PATH_MAX], FILINFO *fi) {
+    snprintf(path, CFG_PATH_MAX, "%s", name);
+    if (exists(path, fi)) return true;
+    snprintf(path, CFG_PATH_MAX, "%s%s", CFG_OLD_DIR, name);
+    return exists(path, fi);
+}
+
+/* A configuration file's text, or false if it isn't there; text_path says where it was. One longer than TEXT_MAX is
+ * read only that far. */
 static bool read_text(const char *name, size_t *len) {
-    char path[sizeof cfg_dir + 16];
-    snprintf(path, sizeof path, "%s%s", cfg_dir, name);
+    char *path = text_path;
+    static FILINFO fi; /* about 290 bytes, with its long name: not on core 0's 4 KB stack */
+    if (!find_cfg(name, path, &fi)) return false;
     FIL f;
     if (f_open(&f, path, FA_READ) != FR_OK) return false;
     UINT got = 0;
@@ -385,7 +401,7 @@ static bool named_image(unsigned n, const config_t *c, char path[CONFIG_PATH_MAX
     size_t len;
     if (!read_text(name, &len)) return false;
     if (config_image_path(text, len, path, CONFIG_PATH_MAX)) return true;
-    printf("SD: %s%s names no image\n", cfg_dir, name);
+    printf("SD: %s names no image\n", text_path);
     return false;
 }
 
@@ -426,7 +442,7 @@ void sd_store_insert_startup_images(const config_t *c) {
 
 static void warn(void *ctx, unsigned line, const char *why) {
     (void)ctx;
-    printf("SD: %sRMFE.CFG line %u ignored: %s\n", cfg_dir, line, why);
+    printf("SD: %s line %u ignored: %s\n", text_path, line, why);
 }
 
 bool sd_store_mount(void) {
@@ -442,8 +458,6 @@ bool sd_store_mount(void) {
         return false;
     }
     mounted = true;
-    FILINFO fi;
-    if (exists("RMFE", &fi) && (fi.fattrib & AM_DIR)) strcpy(cfg_dir, "RMFE/");
     printf("SD: card mounted (%s)\n", fs.fs_type == FS_EXFAT ? "exFAT" : fs.fs_type == FS_FAT32 ? "FAT32" : "FAT");
     return true;
 }
@@ -456,7 +470,7 @@ static void warn_saved(void *ctx, unsigned line, const char *why) {
 void sd_store_read_config(config_t *c) {
     size_t len = 0, rec_len = 0;
     if (mounted && read_text("RMFE.CFG", &len)) {
-        printf("SD: reading %sRMFE.CFG\n", cfg_dir);
+        printf("SD: reading %s\n", text_path);
     } else {
         len = 0;
     }
@@ -750,8 +764,8 @@ void sd_store_eject(unsigned drive) {
 
 bool sd_store_save_choice(unsigned drive) {
     if (!mounted) return false;
-    char name[sizeof cfg_dir + 16];
-    snprintf(name, sizeof name, "%sIMAGE_%c.CFG", cfg_dir, (char)('A' + drive));
+    char name[CFG_PATH_MAX];
+    snprintf(name, sizeof name, "IMAGE_%c.CFG", (char)('A' + drive));
     FIL f;
     if (f_open(&f, name, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) {
         printf("SD: can't write %s\n", name);
@@ -775,13 +789,13 @@ bool sd_store_save_option(const char *key, const char *value, const char **why) 
         *why = "no SD card";
         return false;
     }
-    char path[sizeof cfg_dir + 16];
-    snprintf(path, sizeof path, "%sRMFE.CFG", cfg_dir);
+    char found[CFG_PATH_MAX];
+    const char *path = "RMFE.CFG"; /* written in the root, whichever copy it starts from (find_cfg) */
     FILINFO fi;
     size_t len = 0, out_len = 0;
-    if (exists(path, &fi)) {
+    if (find_cfg(path, found, &fi)) {
         if (fi.fsize > TEXT_MAX) { /* only its start is read: rewriting it would lose the rest */
-            printf("SD: %s is over %u bytes: not changed\n", path, TEXT_MAX);
+            printf("SD: %s is over %u bytes: not changed\n", found, TEXT_MAX);
             *why = "RMFE.CFG is too big";
             return false;
         }

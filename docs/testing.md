@@ -404,8 +404,7 @@ card, through the same adapter. The tests that use the card keep their discs apa
 (`tests/hil/test_card.py`). Before each run, over USB (the card lent from the settings menu, and given back by an
 eject, which needs the bench's udev rule: "Releases", above), fresh copies of `testdata/images/`'s system disc go
 into the card's `RMFE-TEST/` folder, `480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd` for drive A and
-`RMFE-TEST-B.IMD` for B, and `IMAGE_A.CFG` and `IMAGE_B.CFG` are pointed at them, wherever the unit reads those (the
-root, or `RMFE/` if the card has that folder, `docs/sd-card.md`). The user's two files are kept first in
+`RMFE-TEST-B.IMD` for B, and `IMAGE_A.CFG` and `IMAGE_B.CFG` in the root are pointed at them (`docs/sd-card.md`). The user's two files are kept first in
 `testdata/linked/card-backup.json`, and put back at the end, failure or not; `run_mame_linked.py --restore` puts
 them back if a run was cut short. The user's own images are never opened: before anything is written to a drive, the
 start-up report must show the test's two discs in A and B. The card also needs the IDC ROM, `IDC3-1I` as in

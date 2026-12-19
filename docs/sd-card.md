@@ -23,8 +23,11 @@ To copy files from a PC onto an image, or off it, use [CP/M Disk Wrangler](https
 (`cpmdw` on the command line): it recognises RM's 480Z formats and reads and writes IMD and raw images. For a
 blank image, choose `(new disc)` in the menu, or use `tools/imd/make_blank.py` on a PC (below, "Blank discs").
 
-`RMFE.CFG` and the `IMAGE`/`INIT` files go in the root, or in an `RMFE/` folder if there is one, the way FlashFloppy
-uses `FF/`. Other files on the card are left alone.
+`RMFE.CFG` and the `IMAGE`/`INIT` files go in the root, and the unit always writes them there. An `RMFE/` folder is
+only for firmware updates. (Up to 1.6.1, the unit kept these files in `RMFE/` whenever that folder existed, as
+FlashFloppy uses `FF/`; so one found only in `RMFE/` is still read, and moves to the root the first time the unit
+writes it. Once there is a copy in the root, the one in `RMFE/` is no longer read and can be deleted.) Other files on
+the card are left alone.
 
 If `idc-rom` doesn't name a ROM that contains a boot block, the first `*.ROM` in the root (by name) that does is
 used. With no ROM at all, the 480Z can't load the boot block and won't boot, but the drives still work.
@@ -176,7 +179,7 @@ built), and the link's rates, which only an RS-232 interface that can't keep up 
 | Rotate 180 (an OLED's) | `display-type`'s `-rotate`: `yes` adds it, `no` takes it off, keeping the rest (`auto` becomes `auto-rotate`, `oled-128x64` becomes `oled-128x64-rotate`) |
 | Fast baud, Boot baud | `fast-baud`, `boot-baud` |
 
-A change takes effect at once, and is written into `RMFE.CFG` (or the flash: "Settings in flash", below) (in `RMFE/` if that folder exists), the file made if
+A change takes effect at once, and is written into `RMFE.CFG` in the root (or the flash: "Settings in flash", below), the file made if
 there is none. Only that option's line changes, to `key = value`; comments, blank lines and the other options stay
 as they were, and an option that wasn't in the file is added at its end. When the card can't be written (or
 `RMFE.CFG` is over 2 KB, more than the unit reads), the change still holds until the next start and the display
