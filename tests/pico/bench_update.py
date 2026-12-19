@@ -85,6 +85,22 @@ def run(cmd, **kw):
     return r.stdout
 
 
+def mount(part):
+    """Mounts a partition with udisksctl and returns where, or where it already is: the desktop may mount it itself
+    (automount), even between our look and our mount."""
+    for _ in range(10):
+        where = run(["lsblk", "-no", "MOUNTPOINT", part]).strip()
+        if where:
+            return where
+        try:
+            return re.search(r" at (.+?)\.?$", run(["udisksctl", "mount", "-b", part]).strip())[1]
+        except Failed as e:
+            if "AlreadyMounted" not in str(e):
+                raise
+        time.sleep(0.5)
+    raise Failed(f"{part}: mounted, but lsblk doesn't say where")
+
+
 def vtuple(v):
     return tuple(int(x) for x in v.lstrip("v").split("."))
 
@@ -278,10 +294,7 @@ def lend_card(con):
         time.sleep(8)  # long enough for the udev rule's eject, if it is going to
         part = card_part()
         if part:
-            out = run(["lsblk", "-no", "MOUNTPOINT", part]).strip()
-            if not out:
-                out = re.search(r" at (.+?)\.?$", run(["udisksctl", "mount", "-b", part]).strip())[1]
-            return part, out
+            return part, mount(part)
     raise Failed("the card didn't stay lent to the PC")
 
 
@@ -320,10 +333,7 @@ def rp2350_drive(timeout):
         for dev in json.loads(run(["lsblk", "-J", "-o", "PATH,LABEL,MOUNTPOINT"]))["blockdevices"]:
             for d in [dev] + dev.get("children", []):
                 if d.get("label") == "RP2350":
-                    if not d.get("mountpoint"):
-                        run(["udisksctl", "mount", "-b", d["path"]])
-                        continue
-                    return d["mountpoint"]
+                    return d.get("mountpoint") or mount(d["path"])
         time.sleep(0.5)
     return None
 
