@@ -86,6 +86,37 @@ IGNORE with their own message, by name, as they do on the Pico 2, and the job fa
 on the Pico 2, the `realdata` tests, the MAME comparison (level 2) and level 3 are still run on the bench, never
 there. Each run keeps the UF2 and ELF it built.
 
+`.github/workflows/release.yml` makes a release's files when a tag `vX.Y.Z` is pushed (below).
+
+### Releases
+
+A release is the firmware and manual that GitHub's CI builds from the tagged commit, byte for byte, made into a
+draft release by `.github/workflows/release.yml` and published by hand once the bench has installed them:
+
+1. Write the notes in `release-notes/vX.Y.Z.md`, wrapped at 118 columns (GitHub keeps the line breaks), in the
+   last release's shape: which case is yours (a unit on 1.5.0 or later updates from the SD card; a new one, or one
+   on 1.4.1 or earlier, needs the partition table and the firmware over BOOTSEL), what's changed, what was checked
+   and what wasn't, You need, Files. A new setting or feature bumps the minor version; the patch is for fixes only.
+2. Commit "Version X.Y.Z: ...", changing `src/core/version.h` (and adding the notes), and push it. Its Firmware run
+   keeps the UF2 the release will ship, as the tag will be on the same commit.
+3. On the bench, before tagging: the unit tests on the Pico 2 for the modules changed, and the user's update path:
+   the last release installed over BOOTSEL (its partition table, then its UF2; "Firmware updates", below), then
+   this commit's UF2 copied onto the card and installed from the settings' Firmware row. It must restart into the
+   new version, confirm itself and keep its settings.
+4. Tag it, `git tag -a vX.Y.Z -m "RMFloppyEmulator X.Y.Z"`, and push the tag. The workflow builds the firmware and
+   the manual (calling `firmware.yml` and `manual.yml`), and fails if the tag isn't the version in `version.h` or
+   isn't annotated, or if `tools/fwinfo` wouldn't install the UF2 as that version. It names the files
+   (`rmfloppyemulator-X.Y.Z.uf2` and `.elf`, `rmfloppyemulator-partitions.uf2`,
+   `rmfloppyemulator-manual-X.Y.Z.pdf`), writes `SHA256SUMS`, and makes the draft with the notes. Its run warns if
+   the notes are missing or have a line over 118 columns, or if the partition table isn't the last release's (then
+   the notes must tell every unit to install it again). It never changes a published release; run again on a
+   draft, it replaces the draft's files and notes.
+5. Read the run's warnings and the draft, then publish it: `gh release edit vX.Y.Z --draft=false`.
+
+Run by hand (Actions, Release, "Run workflow"), the workflow is a dry run on the branch's commit: the same checks
+and files, kept with the run as an artifact, and no release. If that version has a published release, the dry run
+compares its UF2, ELF and partition table with that release's.
+
 ### On the Pico 2
 
 The same tests also run on the target, so `src/core` is checked as the RP2350 compiles it (32-bit, `-O3`,

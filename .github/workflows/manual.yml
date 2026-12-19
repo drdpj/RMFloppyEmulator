@@ -10,6 +10,7 @@ on:
   pull_request:
     paths: ["**.md", "docs/**", "tools/manual/**", "src/core/version.h", ".github/workflows/manual.yml"]
   workflow_dispatch:
+  workflow_call:  # by release.yml
 
 jobs:
   build:

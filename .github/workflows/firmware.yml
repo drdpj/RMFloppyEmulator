@@ -14,6 +14,7 @@ on:
   pull_request:
     paths-ignore: ["**.md", "docs/**", "tools/comms/**", ".github/workflows/comms.yml", ".github/workflows/publish-comms.yml"]
   workflow_dispatch:
+  workflow_call:  # by release.yml
 
 jobs:
   build:

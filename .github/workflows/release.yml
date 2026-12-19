@@ -1,0 +1,166 @@
+# Makes a firmware release when a tag vX.Y.Z is pushed (docs/testing.md, "Releases"). It builds the firmware and the
+# manual from the tag's commit, by calling the Firmware and Manual workflows, so what it ships is what they build and
+# test. It checks the tag is the version in src/core/version.h, and that the UF2 is one the unit would install from
+# its SD card as that version (tools/fwinfo). Then it names the files for the release, writes SHA256SUMS, and makes
+# a DRAFT release with them, its notes from release-notes/vX.Y.Z.md. Publishing it is left to a person, once the
+# bench has installed the draft's files.
+#
+# Run by hand (Actions, Release, "Run workflow") it is a dry run: the same checks and files, kept with the run as
+# an artifact, and no release. On a commit with an existing release's version, its files are compared with that
+# release's.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    uses: ./.github/workflows/firmware.yml
+  manual:
+    uses: ./.github/workflows/manual.yml
+
+  release:
+    needs: [firmware, manual]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: ${{ github.event_name != 'push' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The version, and the tag that names it
+        run: |
+          version=$(grep -m1 'define RMFE_VERSION' src/core/version.h | cut -d'"' -f2)
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::version.h has '$version'"; exit 1; }
+          tag="v$version"
+          if [ "$DRY_RUN" = false ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "::error::the tag is $GITHUB_REF_NAME, but src/core/version.h says $version"
+              exit 1
+            fi
+            git fetch --quiet --force origin "refs/tags/$tag:refs/tags/$tag"
+            if [ "$(git cat-file -t "refs/tags/$tag")" != tag ]; then
+              echo "::error::$tag is a lightweight tag: make it with git tag -a $tag -m \"RMFloppyEmulator $version\""
+              exit 1
+            fi
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: rmfloppyemulator-${{ github.sha }}
+          path: ci
+      - uses: actions/download-artifact@v7
+        with:
+          name: rmfloppyemulator-manual-${{ github.sha }}
+          path: manual
+
+      - name: The unit would install the UF2 as this version
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build build-essential
+          cmake -S tests -B build-tests -G Ninja -DRMFE_WITHOUT_TESTDATA=ON > /dev/null
+          cmake --build build-tests --target fwinfo > /dev/null
+          build-tests/fwinfo ci/rmfloppyemulator.uf2 | tee fwinfo.txt
+          if ! tail -1 fwinfo.txt | grep -q "^installable: RMFloppyEmulator $VERSION "; then
+            echo "::error::the UF2 isn't installable as $VERSION"
+            exit 1
+          fi
+
+      - name: The release's files
+        run: |
+          mkdir out
+          cp ci/rmfloppyemulator.uf2 "out/rmfloppyemulator-$VERSION.uf2"
+          cp ci/rmfloppyemulator.elf "out/rmfloppyemulator-$VERSION.elf"
+          cp ci/rmfloppyemulator-partitions.uf2 out/
+          cp "manual/rmfloppyemulator-manual-$VERSION.pdf" out/
+          (cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+
+      # The table is the same in every release while the slots don't change (docs/firmware.md); if it does change,
+      # the notes must tell every unit to install it again.
+      - name: The partition table, against the last release's
+        run: |
+          last=$(gh release list --exclude-drafts --exclude-pre-releases -L 50 --json tagName,isLatest \
+                   -q '.[] | select(.isLatest) | .tagName')
+          if [ -z "$last" ]; then
+            echo "::notice::no release to compare the partition table with"
+          elif ! gh release download "$last" -p rmfloppyemulator-partitions.uf2 -D last 2>/dev/null; then
+            echo "::notice::$last has no partition table to compare with"
+          elif cmp -s last/rmfloppyemulator-partitions.uf2 out/rmfloppyemulator-partitions.uf2; then
+            echo "The partition table is $last's."
+          else
+            echo "::warning::the partition table isn't $last's: the notes must tell every unit to install it again"
+          fi
+
+      - name: The notes
+        run: |
+          notes="release-notes/$TAG.md"
+          if [ -f "$notes" ]; then
+            cp "$notes" notes.md
+            # GitHub keeps the notes' line breaks, so a long line shows long
+            awk -v f="$notes" 'length > 118 { printf "::warning file=%s,line=%d::line over 118 columns\n", f, NR }' notes.md
+          else
+            echo "::warning::no $notes: the draft's notes need writing before it is published"
+            printf 'RMFloppyEmulator %s.\n\nThe notes for this release are still to be written.\n' "$VERSION" > notes.md
+          fi
+
+      - name: "Dry run: the files, kept with the run"
+        if: env.DRY_RUN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ env.TAG }}-dry-run
+          path: |
+            out/
+            notes.md
+
+      - name: "Dry run: against the published release of this version, if there is one"
+        if: env.DRY_RUN == 'true'
+        run: |
+          if ! gh release view "$TAG" --json isDraft -q .isDraft > draft.txt 2>/dev/null; then
+            echo "No release $TAG yet."
+            exit 0
+          fi
+          gh release download "$TAG" -D published
+          for f in out/*; do
+            name=$(basename "$f")
+            case "$name" in
+              *.pdf) echo "$name: not compared (the manual names the commit it was built from)" ;;
+              SHA256SUMS) ;;
+              *) if cmp -s "$f" "published/$name"; then echo "$name: the same as $TAG's"
+                 else echo "::error::$name differs from $TAG's"; failed=1; fi ;;
+            esac
+          done
+          exit "${failed:-0}"
+
+      - name: The draft release
+        if: env.DRY_RUN == 'false'
+        run: |
+          if gh release view "$TAG" --json isDraft -q .isDraft > draft.txt 2>/dev/null; then
+            if [ "$(cat draft.txt)" != true ]; then
+              echo "::error::$TAG is published already: a published release is never changed here"
+              exit 1
+            fi
+            gh release upload "$TAG" out/* --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --draft --verify-tag --title "RMFloppyEmulator $VERSION" --notes-file notes.md out/*
+          fi
+          {
+            echo "### Draft release $TAG"
+            echo
+            echo '```'
+            cat fwinfo.txt
+            cat out/SHA256SUMS
+            echo '```'
+            echo
+            echo "Install its files on the bench, then publish it: \`gh release edit $TAG --draft=false\`."
+          } >> "$GITHUB_STEP_SUMMARY"
