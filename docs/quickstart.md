@@ -70,8 +70,9 @@ micro-SD-to-SD adapter there (a full-size SD card works too); a micro-SD breakou
   480Z formats, both sides of a disc, and reads and writes IMD and raw images.
 
 At first start, drive A gets the first image in the root (by name) and drive B starts empty; after that, each drive
-keeps the last image chosen for it. Settings go in an optional `RMFE.CFG`; the defaults suit most units. All of
-this is in [docs/sd-card.md](sd-card.md).
+keeps the last image chosen for it (in `IMAGE_A.CFG` and `IMAGE_B.CFG`, which the unit writes in the card's root).
+Settings go in an optional `RMFE.CFG`, also in the root; the defaults suit most units. An `RMFE/` folder is only for
+firmware updates (section 2). All of this is in [docs/sd-card.md](sd-card.md).
 
 ## 4. Connect it to the 480Z
 

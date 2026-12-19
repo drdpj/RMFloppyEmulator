@@ -505,9 +505,9 @@ tests/hil/run_mame_linked.py --restore                              # the user's
   started by hand (with a window, to use the 480Z interactively).
 - `run_mame_linked.py` sets up the card's test discs as `run_hil_sd.py` does (above), runs each scenario at real
   speed, windowless, and restarts the Pico first through an OpenOCD server, which it needs. Before each, the
-  start-up report must show the test's two discs in A and B, or it stops: the put-back below rewrites whatever disc
-  is in the drive (on 2026-12-19, before the test had its own folder, it rewrote the card's first image, which the
-  unit had put in A for want of an `IMAGE_A.CFG` where it looks). It fails if MAME falls below 95% of real speed, if the link is still busy
+  start-up report must show the test's two discs in A and B, or it stops: the scenario writes to whatever disc is in
+  the drive (on 2026-12-19, before the test had its own folder, an earlier version rewrote the card's first image,
+  which the unit had put in A for want of an `IMAGE_A.CFG` where it then looked). It fails if MAME falls below 95% of real speed, if the link is still busy
   in the last second, or if either test disc, copied off the card over USB afterwards, differs from the disc MAME's
   own unit left (`testdata/traces/<name>.<drive>.imd`; the original for a drive the scenario doesn't use), compared
   as level 2 compares them (`tests/mame/compare.py`: every track's sector IDs in order, each sector's data and
