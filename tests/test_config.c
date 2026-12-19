@@ -238,15 +238,49 @@ static void test_display_type_takes_each_kind_and_an_oled_turned_round(void) {
     TEST_ASSERT_EQUAL_UINT(0, nwarn);
 }
 
-/* Only an OLED turns round; FlashFloppy's LCDs and other suffixes aren't ours. */
+/* auto-rotate is ours (FlashFloppy's auto has no suffix): an OLED found is turned round. */
+static void test_display_type_auto_rotate_is_auto_turned_round(void) {
+    parse("display-type = auto-rotate\n");
+    TEST_ASSERT_EQUAL(CONFIG_DISPLAY_AUTO, c.display);
+    TEST_ASSERT_TRUE(c.display_rotate);
+    TEST_ASSERT_EQUAL_UINT(0, nwarn);
+}
+
+/* The menu's Rotate 180 changes only -rotate: the kind stays, and the TFT, which doesn't turn, stays as it is. */
+static void test_rotate_180_keeps_the_display_kind(void) {
+    static const struct {
+        const char *line;
+        const char *yes, *no;
+        config_display_t kind;
+    } want[] = {
+        {"display-type = oled-128x32\n", "oled-128x32-rotate", "oled-128x32", CONFIG_DISPLAY_OLED_128X32},
+        {"display-type = oled-128x64-rotate\n", "oled-128x64-rotate", "oled-128x64", CONFIG_DISPLAY_OLED_128X64},
+        {"display-type = auto\n", "auto-rotate", "auto", CONFIG_DISPLAY_AUTO},
+        {"display-type = tft\n", "tft", "tft", CONFIG_DISPLAY_TFT},
+    };
+    for (size_t k = 0; k < sizeof want / sizeof want[0]; k++) {
+        parse(want[k].line);
+        TEST_ASSERT_EQUAL_STRING(want[k].yes, config_item_value(&c, CONFIG_ITEM_ROTATE, 0));
+        TEST_ASSERT_EQUAL_STRING(want[k].no, config_item_value(&c, CONFIG_ITEM_ROTATE, 1));
+        config_item_set(&c, CONFIG_ITEM_ROTATE, 0);
+        TEST_ASSERT_EQUAL(want[k].kind, c.display);
+        TEST_ASSERT_EQUAL(want[k].kind != CONFIG_DISPLAY_TFT, c.display_rotate);
+        config_item_set(&c, CONFIG_ITEM_ROTATE, 1);
+        TEST_ASSERT_EQUAL(want[k].kind, c.display);
+        TEST_ASSERT_FALSE(c.display_rotate);
+    }
+    TEST_ASSERT_EQUAL_UINT(0, nwarn);
+}
+
+/* Only an OLED, or auto, turns round; FlashFloppy's LCDs and other suffixes aren't ours. */
 static void test_display_type_rejects_the_rest_and_keeps_the_last(void) {
     parse("display-type = oled-128x32-rotate\ndisplay-type = tft-rotate\ndisplay-type = lcd-16x02\n"
           "display-type = oled-128x64-narrow\ndisplay-type = -rotate\n");
     TEST_ASSERT_EQUAL(CONFIG_DISPLAY_OLED_128X32, c.display);
     TEST_ASSERT_TRUE(c.display_rotate);
     TEST_ASSERT_EQUAL_UINT(4, nwarn);
-    TEST_ASSERT_EQUAL_STRING("display-type must be auto, tft, oled-128x64 or oled-128x32 (an OLED optionally with "
-                             "-rotate)",
+    TEST_ASSERT_EQUAL_STRING("display-type must be auto, tft, oled-128x64 or oled-128x32 (auto or an OLED optionally "
+                             "with -rotate)",
                              warn_why[0]);
     TEST_ASSERT_EQUAL_UINT(2, warn_line[0]);
     TEST_ASSERT_EQUAL_UINT(5, warn_line[3]);
@@ -372,25 +406,28 @@ static void test_the_menus_options_are_the_list_options_with_their_values_in_the
     } want[] = {
         {CONFIG_ITEM_USB_STORAGE, "usb-storage", 2, {"yes", "no"}},
         {CONFIG_ITEM_WRITE_PROTECT, "write-protect", 2, {"yes", "no"}},
+        {CONFIG_ITEM_IMAGE_ON_STARTUP, "image-on-startup", 3, {"last", "static", "init"}},
         {CONFIG_ITEM_DRIVE_A, "drive-a", 3, {"auto", "40", "80"}},
         {CONFIG_ITEM_DRIVE_B, "drive-b", 3, {"auto", "40", "80"}},
-        {CONFIG_ITEM_IMAGE_ON_STARTUP, "image-on-startup", 3, {"last", "static", "init"}},
-        {CONFIG_ITEM_SHOW_COMMANDS, "show-commands", 2, {"yes", "no"}},
         {CONFIG_ITEM_DISPLAY_OFF, "display-off-secs", 6, {"10", "30", "60", "120", "240", "255"}},
-        {CONFIG_ITEM_FAST_BAUD, "fast-baud", 2, {"125000", "62500"}},
-        {CONFIG_ITEM_BOOT_BAUD, "boot-baud", 2, {"125000", "62500"}},
+        {CONFIG_ITEM_SHOW_COMMANDS, "show-commands", 2, {"yes", "no"}},
         {CONFIG_ITEM_ROTARY,
          "rotary",
          6,
          {"full", "half", "quarter", "full,reverse", "half,reverse", "quarter,reverse"}},
+        {CONFIG_ITEM_ROTATE, "display-type", 2, {"auto-rotate", "auto"}}, /* with the default display, auto */
+        {CONFIG_ITEM_FAST_BAUD, "fast-baud", 2, {"125000", "62500"}},
+        {CONFIG_ITEM_BOOT_BAUD, "boot-baud", 2, {"125000", "62500"}},
     };
+    config_t d;
+    config_defaults(&d);
     TEST_ASSERT_EQUAL_UINT(CONFIG_ITEM_COUNT, sizeof want / sizeof want[0]);
     for (unsigned i = 0; i < CONFIG_ITEM_COUNT; i++) {
         TEST_ASSERT_EQUAL(i, want[i].item);
         TEST_ASSERT_EQUAL_STRING(want[i].key, config_item_key(want[i].item));
         TEST_ASSERT_EQUAL_UINT(want[i].n, config_item_choices(want[i].item));
         for (unsigned k = 0; k < want[i].n; k++)
-            TEST_ASSERT_EQUAL_STRING(want[i].values[k], config_item_value(want[i].item, k));
+            TEST_ASSERT_EQUAL_STRING(want[i].values[k], config_item_value(&d, want[i].item, k));
     }
 }
 
@@ -401,8 +438,8 @@ static void test_each_choice_sets_what_its_line_would_and_reads_back(void) {
         for (unsigned k = 0; k < config_item_choices(item); k++) {
             config_t by_line, by_menu;
             char line[64];
-            snprintf(line, sizeof line, "%s = %s\n", config_item_key(item), config_item_value(item, k));
             config_defaults(&by_line);
+            snprintf(line, sizeof line, "%s = %s\n", config_item_key(item), config_item_value(&by_line, item, k));
             config_parse(&by_line, line, strlen(line), on_warn, NULL);
             config_defaults(&by_menu);
             config_item_set(&by_menu, item, k);
@@ -654,6 +691,8 @@ int main(void) {
     RUN_TEST(test_boot_baud_rejects_other_rates_and_keeps_the_last);
     RUN_TEST(test_display_type_is_auto_by_default);
     RUN_TEST(test_display_type_takes_each_kind_and_an_oled_turned_round);
+    RUN_TEST(test_display_type_auto_rotate_is_auto_turned_round);
+    RUN_TEST(test_rotate_180_keeps_the_display_kind);
     RUN_TEST(test_display_type_rejects_the_rest_and_keeps_the_last);
     RUN_TEST(test_rotary_is_full_and_forward_by_default);
     RUN_TEST(test_rotary_takes_each_kind_with_or_without_reverse);

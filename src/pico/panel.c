@@ -86,6 +86,7 @@ static rotary_t knob;
 static tft_controller_t controller;
 static uint32_t tft_hz;
 static bool on_oled;
+static bool oled_rotated;    /* the OLED's picture is turned 180 degrees (display-type's -rotate) */
 static unsigned oled_height; /* 64 or 32 */
 static uint32_t oled_hz;
 static bool lit; /* the display is lit, as last set */
@@ -268,7 +269,7 @@ static void console_key(uint32_t ms) {
             if (on_oled) {
                 uint8_t addr;
                 oled_height = oled_height == 64u ? 32u : 64u;
-                (void)oled_init(oled_height, settings->display_rotate, &addr, &oled_hz);
+                (void)oled_init(oled_height, oled_rotated, &addr, &oled_hz);
                 lit = true; /* oled_init lights it */
                 oled_layout();
                 printf("UI: OLED 128x%u until the next start\n", oled_height);
@@ -301,8 +302,8 @@ static const char *request_name(ui_request_kind_t k) {
     return n ? n : "?";
 }
 
-/* The settings core 1 uses, as core 0 posts them: the knob, and show-commands. Each is taken only when it changes,
- * so the console's c (show-commands until the next start) holds until then. */
+/* The settings core 1 uses, as core 0 posts them: the knob, show-commands, and the OLED turned round. Each is taken
+ * only when it changes, so the console's c (show-commands until the next start) holds until then. */
 static void follow_settings(const config_t *c) {
     static bool seen;
     static config_t last;
@@ -310,6 +311,11 @@ static void follow_settings(const config_t *c) {
         rotary_init(&knob, c->rotary, c->rotary_reverse, now_ms());
     }
     if (seen && c->show_commands != last.show_commands) ui_set_options(&ui, c->show_commands);
+    if (on_oled && c->display_rotate != oled_rotated) {
+        oled_rotated = c->display_rotate;
+        oled_set_rotate(oled_rotated);
+        printf("UI: OLED %s\n", oled_rotated ? "turned round" : "upright");
+    }
     last = *c;
     seen = true;
 }
@@ -330,7 +336,7 @@ static void talk_to_core0(uint32_t ms) {
     ui_request_t r;
     if (ui_take_request(&ui, &r)) {
         if (r.kind == UI_REQ_SET) {
-            printf("UI: set %s = %s\n", config_item_key(r.item), config_item_value(r.item, r.choice));
+            printf("UI: set %s = %s\n", config_item_key(r.item), config_item_value(&ui.unit.config, r.item, r.choice));
         } else if (r.kind == UI_REQ_FLASH) {
             static const char *const ops[] = {[UI_FLASH_USE_CARD] = "use card",
                                               [UI_FLASH_USE_FLASH] = "use flash",
@@ -427,7 +433,8 @@ static void display_init(void) {
     if (want != CONFIG_DISPLAY_TFT) {
         uint8_t addr;
         oled_height = want == CONFIG_DISPLAY_OLED_128X32 ? 32u : 64u;
-        on_oled = oled_init(oled_height, settings->display_rotate, &addr, &oled_hz);
+        oled_rotated = settings->display_rotate;
+        on_oled = oled_init(oled_height, oled_rotated, &addr, &oled_hz);
         if (on_oled) {
             printf("UI: display OLED 128x%u at %02X, I2C %lu kHz\n", oled_height, addr,
                    (unsigned long)(oled_hz / 1000u));

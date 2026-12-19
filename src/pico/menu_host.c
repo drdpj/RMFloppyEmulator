@@ -215,7 +215,7 @@ static void set_option(void) {
     const char *why = NULL;
     bool saved = sd_store_settings_from_flash()
                      ? sd_store_save_flash(settings, true, &why)
-                     : sd_store_save_option(config_item_key(item), config_item_value(item, cur.choice), &why);
+                     : sd_store_save_option(config_item_key(item), config_item_value(settings, item, cur.choice), &why);
     post_unit();
     bool reinserting_after = state == HOST_REINSERTING;
     snprintf(message, sizeof message, "Not saved: %s", why ? why : "?");

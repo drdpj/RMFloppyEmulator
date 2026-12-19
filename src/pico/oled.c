@@ -94,6 +94,15 @@ static bool answers(uint8_t a) {
     return i2c_read_timeout_us(OLED_I2C, a, &status, 1, false, I2C_TIMEOUT_US) == 1;
 }
 
+/* The modules' pins at the left, upright; or turned round. */
+static uint8_t seg_cmd(bool rotate) {
+    return rotate ? CMD_SEG_NORMAL : CMD_SEG_REMAP;
+}
+
+static uint8_t com_cmd(bool rotate) {
+    return rotate ? CMD_COM_UP : CMD_COM_DOWN;
+}
+
 static bool set_up(bool rotate) {
     const uint8_t cmds[] = {CMD_DISPLAY_OFF,
                             CMD_CLOCK_DIV,
@@ -108,8 +117,8 @@ static bool set_up(bool rotate) {
                             CMD_ADDR_MODE,
                             0x02u,
                             CMD_STOP_SCROLL,
-                            rotate ? CMD_SEG_NORMAL : CMD_SEG_REMAP, /* the modules' pins at the left, upright */
-                            rotate ? CMD_COM_UP : CMD_COM_DOWN,
+                            seg_cmd(rotate),
+                            com_cmd(rotate),
                             CMD_COM_PINS,
                             rows == 32u ? 0x02u : 0x12u,
                             CMD_CONTRAST,
@@ -245,6 +254,13 @@ bool oled_flush(void) {
     }
     changed = 0;
     return ok;
+}
+
+void oled_set_rotate(bool rotate) {
+    const uint8_t cmds[] = {seg_cmd(rotate), com_cmd(rotate)};
+    (void)commands(cmds, sizeof cmds); /* counted in errors if not acknowledged */
+    /* the row order turns at once, but the columns only for what is written from now: so every page again */
+    changed = (uint8_t)((1u << (rows / 8u)) - 1u);
 }
 
 void oled_power(bool on) {

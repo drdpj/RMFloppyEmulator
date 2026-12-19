@@ -257,7 +257,8 @@ A small 4-pin I2C OLED can be the display instead of the TFT (`src/pico/oled.c`;
 the I2C bus at 1 MHz, which the firmware uses (`tests/hil/oled_probe.c`, `docs/testing.md`, "The OLED"); a full
 frame takes 12 ms. They go on I2C1, the free GP10/GP11, so nothing else moves, and can be wired alongside the TFT:
 with `display-type = auto` the OLED is used when one answers. The two sizes can't be told apart over I2C, so a
-128 x 32 needs `display-type = oled-128x32`. Plug in one at a time: both usually answer at 0x3C. The 128 x 32's
+128 x 32 needs `display-type = oled-128x32`. One mounted upside down can be turned round: Rotate 180 in the settings
+menu, or `-rotate` on `display-type`. Plug in one at a time: both usually answer at 0x3C. The 128 x 32's
 picture fills only the top half of its glass: that is the panel, not a fault.
 
 | From | To | Pico 2 pin | GPIO |

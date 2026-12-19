@@ -1074,14 +1074,14 @@ static void test_a_long_press_at_home_opens_the_settings_with_each_value(void) {
     row_is(1, UI_ATTR_FAINT, " RMFE.CFG: usb-storage");
     row_is(2, UI_ATTR_CURSOR, "  USB storage  no");
     row_is(3, UI_ATTR_NORMAL, "  Write-prot   no");
-    row_is(4, UI_ATTR_NORMAL, "  Drive A      auto");
-    row_is(5, UI_ATTR_NORMAL, "  Drive B      auto");
-    row_is(6, UI_ATTR_NORMAL, "  Startup      last");
-    row_is(7, UI_ATTR_NORMAL, "  Show cmds    no");
-    row_is(8, UI_ATTR_NORMAL, "  Screen off   1 min");
-    row_is(9, UI_ATTR_NORMAL, "  Fast baud    125000");
-    row_is(10, UI_ATTR_NORMAL, "  Boot baud    125000");
-    tft_row(11, UI_ATTR_NORMAL, "  Knob         full", UI_MORE_DOWN); /* the flash's rows are below */
+    row_is(4, UI_ATTR_NORMAL, "  Startup      last");
+    row_is(5, UI_ATTR_NORMAL, "  Drive A      auto");
+    row_is(6, UI_ATTR_NORMAL, "  Drive B      auto");
+    row_is(7, UI_ATTR_NORMAL, "  Screen off   1 min");
+    row_is(8, UI_ATTR_NORMAL, "  Show cmds    no");
+    row_is(9, UI_ATTR_NORMAL, "  Knob         full"); /* no Rotate 180 after it: an OLED's */
+    row_is(10, UI_ATTR_NORMAL, "  Fast baud    125000");
+    tft_row(11, UI_ATTR_NORMAL, "  Boot baud    125000", UI_MORE_DOWN); /* the flash's rows are below */
     row_is(12, UI_ATTR_FAINT, " (C) 2026 Daniel Jameson, GPLv3+");
     row_is(14, UI_ATTR_FAINT, " Press: change. Hold: back");
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
@@ -1089,7 +1089,7 @@ static void test_a_long_press_at_home_opens_the_settings_with_each_value(void) {
 
 static void test_the_screen_off_option_steps_through_its_times(void) {
     event(ROTARY_LONG_PRESS);
-    for (unsigned i = 0; i < 6; i++)
+    for (unsigned i = 0; i < 5; i++)
         event(ROTARY_CW);
     row_is(1, UI_ATTR_FAINT, " RMFE.CFG: display-off-secs");
     event(ROTARY_PRESS);
@@ -1099,7 +1099,7 @@ static void test_the_screen_off_option_steps_through_its_times(void) {
     for (unsigned k = 0; k < 6; k++) {
         char row[UI_COLS + 1];
         snprintf(row, sizeof row, "  Screen off   %s", want[k]);
-        row_is(8, UI_ATTR_CURSOR, row);
+        row_is(7, UI_ATTR_CURSOR, row);
         event(ROTARY_CW);
     }
     event(ROTARY_PRESS);
@@ -1112,9 +1112,9 @@ static void test_settings_show_the_values_in_force(void) {
     unit.config.fast_baud = 9600; /* no choice of the menu's */
     ui_set_unit(&u, &unit);
     event(ROTARY_LONG_PRESS);
-    row_is(5, UI_ATTR_NORMAL, "  Drive B      80");
-    row_is(9, UI_ATTR_NORMAL, "  Fast baud    ?");
-    tft_row(11, UI_ATTR_NORMAL, "  Knob         quarter rev", UI_MORE_DOWN);
+    row_is(6, UI_ATTR_NORMAL, "  Drive B      80");
+    row_is(10, UI_ATTR_NORMAL, "  Fast baud    ?");
+    row_is(9, UI_ATTR_NORMAL, "  Knob         quarter rev");
 }
 
 static void test_turning_picks_an_option_and_names_its_key_and_stops_at_the_ends(void) {
@@ -1124,16 +1124,16 @@ static void test_turning_picks_an_option_and_names_its_key_and_stops_at_the_ends
     event(ROTARY_CW);
     event(ROTARY_CW);
     row_is(2, UI_ATTR_NORMAL, "  USB storage  no");
-    row_is(4, UI_ATTR_CURSOR, "  Drive A      auto");
-    row_is(1, UI_ATTR_FAINT, " RMFE.CFG: drive-a");
+    row_is(4, UI_ATTR_CURSOR, "  Startup      last");
+    row_is(1, UI_ATTR_FAINT, " RMFE.CFG: image-on-startup");
     for (unsigned i = 0; i < 7; i++)
         event(ROTARY_CW);
-    tft_row(11, UI_ATTR_CURSOR, "  Knob         full", UI_MORE_DOWN);
-    row_is(1, UI_ATTR_FAINT, " RMFE.CFG: rotary");
+    tft_row(11, UI_ATTR_CURSOR, "  Boot baud    125000", UI_MORE_DOWN);
+    row_is(1, UI_ATTR_FAINT, " RMFE.CFG: boot-baud");
     for (unsigned i = 0; i < 10; i++)
         event(ROTARY_CW); /* on to the flash's rows and the firmware's, scrolling, and no further */
-    tft_row(2, UI_ATTR_NORMAL, "  Startup      last", UI_MORE_UP);
-    row_is(7, UI_ATTR_NORMAL, "  Knob         full");
+    tft_row(2, UI_ATTR_NORMAL, "  Drive B      auto", UI_MORE_UP);
+    row_is(7, UI_ATTR_NORMAL, "  Boot baud    125000");
     row_is(8, UI_ATTR_NORMAL, "  Settings     card");
     row_is(9, UI_ATTR_NORMAL, "  Save to flash");
     row_is(10, UI_ATTR_NORMAL, "  Clear flash");
@@ -1167,17 +1167,17 @@ static void test_press_changes_a_value_with_the_knob_and_press_again_saves_it(vo
 
 static void test_each_choice_of_a_list_is_stepped_through(void) {
     event(ROTARY_LONG_PRESS);
-    for (unsigned i = 0; i < 9; i++)
+    for (unsigned i = 0; i < 7; i++)
         event(ROTARY_CW); /* the knob */
     event(ROTARY_PRESS);
     static const char *const want[] = {"<full>", "<half>", "<quarter>", "<full rev>", "<half rev>", "<quarter rev>"};
     for (unsigned k = 0; k < 6; k++) {
         char row[UI_COLS + 1];
         snprintf(row, sizeof row, "  Knob         %s", want[k]);
-        tft_row(11, UI_ATTR_CURSOR, row, UI_MORE_DOWN);
+        row_is(9, UI_ATTR_CURSOR, row);
         event(ROTARY_CW);
     }
-    tft_row(11, UI_ATTR_CURSOR, "  Knob         <quarter rev>", UI_MORE_DOWN);
+    row_is(9, UI_ATTR_CURSOR, "  Knob         <quarter rev>");
     event(ROTARY_PRESS);
     take_set(CONFIG_ITEM_ROTARY, 5);
 }
@@ -1274,17 +1274,17 @@ static void test_oled_64_settings_have_a_title_three_rows_and_the_key_on_the_sta
     row_is(0, UI_ATTR_TITLE, title);                       /* the version at the right of the 18 columns */
     oled_row(1, UI_ATTR_CURSOR, "USB storage    no", ' '); /* the value ends a column short: the marker's */
     oled_row(2, UI_ATTR_NORMAL, "Write-prot     no", ' ');
-    oled_row(3, UI_ATTR_NORMAL, "Drive A      auto", UI_MORE_DOWN);
+    oled_row(3, UI_ATTR_NORMAL, "Startup      last", UI_MORE_DOWN);
     row_is(4, UI_ATTR_FAINT, "(C) 2026 Daniel James"); /* the copyright, its first 21 columns, until the knob */
     blank_from(5);
     event(ROTARY_PRESS);
     oled_row(1, UI_ATTR_CURSOR, "USB storage  <no>", ' ');
     row_is(4, UI_ATTR_FAINT, "usb-storage");
     event(ROTARY_LONG_PRESS);
-    for (unsigned i = 0; i < 9; i++)
+    for (unsigned i = 0; i < 7; i++)
         event(ROTARY_CW);
-    oled_row(1, UI_ATTR_NORMAL, "Fast baud  125000", UI_MORE_UP);
-    oled_row(2, UI_ATTR_NORMAL, "Boot baud  125000", ' ');
+    oled_row(1, UI_ATTR_NORMAL, "Screen off  1 min", UI_MORE_UP);
+    oled_row(2, UI_ATTR_NORMAL, "Show cmds      no", ' ');
     oled_row(3, UI_ATTR_CURSOR, "Knob         full", UI_MORE_DOWN);
     row_is(4, UI_ATTR_FAINT, "rotary");
     event(ROTARY_PRESS);
@@ -1302,8 +1302,8 @@ static void test_oled_32_settings_have_two_rows_and_the_key_on_the_status_line(v
     event(ROTARY_CW);
     event(ROTARY_CW);
     oled_row(0, UI_ATTR_NORMAL, "Write-prot     no", UI_MORE_UP);
-    oled_row(1, UI_ATTR_CURSOR, "Drive A      auto", UI_MORE_DOWN);
-    row_is(2, UI_ATTR_FAINT, "drive-a");
+    oled_row(1, UI_ATTR_CURSOR, "Startup      last", UI_MORE_DOWN);
+    row_is(2, UI_ATTR_FAINT, "image-on-startup");
     blank_from(3);
 }
 
@@ -1544,10 +1544,12 @@ static void test_display_off_secs_sets_the_time_and_255_is_never(void) {
 
 /* --- the settings kept in the Pico's flash (core/saved_config.h) ---------------------------------------------- */
 
-/* Opens the settings and goes to one of the flash's rows: 0 Settings, 1 Save, 2 Clear. */
+/* Opens the settings and goes to one of the flash's rows: 0 Settings, 1 Save, 2 Clear. The options' rows come
+ * first: all of them on an OLED, all but Rotate 180 on the TFT. */
 static void to_flash_row(unsigned k) {
+    unsigned options = u.layout == UI_LAYOUT_TFT ? CONFIG_ITEM_COUNT - 1u : CONFIG_ITEM_COUNT;
     event(ROTARY_LONG_PRESS);
-    for (unsigned i = 0; i < CONFIG_ITEM_COUNT + k; i++)
+    for (unsigned i = 0; i < options + k; i++)
         event(ROTARY_CW);
 }
 
@@ -1705,7 +1707,7 @@ static void test_a_flash_request_while_another_is_under_way_is_refused(void) {
 static void test_oled_64_flash_rows_fit_and_the_status_line_names_the_flash(void) {
     ui_set_layout(&u, UI_LAYOUT_OLED_64);
     to_flash_row(1);
-    oled_row(1, UI_ATTR_NORMAL, "Knob         full", UI_MORE_UP);
+    oled_row(1, UI_ATTR_NORMAL, "Boot baud  125000", UI_MORE_UP);
     oled_row(2, UI_ATTR_NORMAL, "Settings     card", ' ');
     oled_row(3, UI_ATTR_CURSOR, "Save to flash", UI_MORE_DOWN);
     row_is(4, UI_ATTR_FAINT, "Pico's flash");
@@ -1720,6 +1722,58 @@ static void test_oled_64_flash_rows_fit_and_the_status_line_names_the_flash(void
     event(ROTARY_CW);
     oled_row(3, UI_ATTR_CURSOR, "Firmware     none", ' '); /* the last row: nothing below */
     row_is(4, UI_ATTR_FAINT, "Running v" RMFE_VERSION);
+}
+
+/* --- Rotate 180: display-type's -rotate, an OLED's alone ------------------------------------------------------ */
+
+/* Every row of the TFT's settings, from the top to the last, by their text. */
+static void test_the_tft_has_no_rotate_row(void) {
+    event(ROTARY_LONG_PRESS);
+    for (unsigned i = 0; i < 20; i++) {
+        for (unsigned row = UI_LIST_FIRST_ROW; row < UI_LIST_FIRST_ROW + UI_LIST_ROWS - 1u; row++)
+            TEST_ASSERT_NULL(strstr(u.screen.text[row], "Rotate"));
+        event(ROTARY_CW);
+    }
+    row_is(1, UI_ATTR_FAINT, " Update from the SD card (now v" RMFE_VERSION ")"); /* got to the last row */
+}
+
+/* After the knob's row: no, then turned to yes and saved as display-type's choice 0 (yes). */
+static void test_oled_rotate_180_comes_after_the_knob_and_asks_for_yes(void) {
+    oled(UI_LAYOUT_OLED_64);
+    event(ROTARY_LONG_PRESS);
+    for (unsigned i = 0; i < 8; i++)
+        event(ROTARY_CW);
+    oled_row(1, UI_ATTR_NORMAL, "Show cmds      no", UI_MORE_UP);
+    oled_row(2, UI_ATTR_NORMAL, "Knob         full", ' ');
+    oled_row(3, UI_ATTR_CURSOR, "Rotate 180     no", UI_MORE_DOWN);
+    row_is(4, UI_ATTR_FAINT, "display-type");
+    event(ROTARY_PRESS);
+    oled_row(3, UI_ATTR_CURSOR, "Rotate 180   <no>", UI_MORE_DOWN);
+    event(ROTARY_CCW);
+    oled_row(3, UI_ATTR_CURSOR, "Rotate 180  <yes>", UI_MORE_DOWN);
+    event(ROTARY_PRESS);
+    take_set(CONFIG_ITEM_ROTATE, 0);
+}
+
+static void test_oled_rotate_180_shows_the_setting_in_force(void) {
+    unit.config.display = CONFIG_DISPLAY_OLED_128X64;
+    unit.config.display_rotate = true;
+    ui_set_unit(&u, &unit);
+    oled(UI_LAYOUT_OLED_64);
+    event(ROTARY_LONG_PRESS);
+    for (unsigned i = 0; i < 8; i++)
+        event(ROTARY_CW);
+    oled_row(3, UI_ATTR_CURSOR, "Rotate 180    yes", UI_MORE_DOWN);
+}
+
+/* A change of layout keeps the cursor on its row, though the rows before it are a different number. */
+static void test_a_change_of_layout_keeps_the_settings_cursor_on_its_row(void) {
+    to_flash_row(0); /* the TFT's Settings row */
+    oled(UI_LAYOUT_OLED_64);
+    oled_row(3, UI_ATTR_CURSOR, "Settings     card", UI_MORE_DOWN); /* the TFT's 11th row, an OLED's 12th */
+    oled_row(2, UI_ATTR_NORMAL, "Boot baud  125000", ' ');
+    ui_set_layout(&u, UI_LAYOUT_TFT);
+    row_is(1, UI_ATTR_FAINT, " From RMFE.CFG, or the Pico's flash");
 }
 
 /* ---- the firmware update (pico/fw_update.h) ---- */
@@ -1947,6 +2001,10 @@ int main(void) {
     RUN_TEST(test_the_flash_rows_are_refused_while_the_card_is_on_usb);
     RUN_TEST(test_a_flash_request_while_another_is_under_way_is_refused);
     RUN_TEST(test_oled_64_flash_rows_fit_and_the_status_line_names_the_flash);
+    RUN_TEST(test_the_tft_has_no_rotate_row);
+    RUN_TEST(test_oled_rotate_180_comes_after_the_knob_and_asks_for_yes);
+    RUN_TEST(test_oled_rotate_180_shows_the_setting_in_force);
+    RUN_TEST(test_a_change_of_layout_keeps_the_settings_cursor_on_its_row);
     RUN_TEST(test_the_firmware_row_shows_the_cards_update);
     RUN_TEST(test_firmware_is_armed_by_a_press_and_installed_by_another);
     RUN_TEST(test_a_long_press_leaves_the_firmware_row_unarmed);

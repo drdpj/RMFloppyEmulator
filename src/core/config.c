@@ -133,8 +133,8 @@ static bool parse_rotary(span_t v, config_rotary_t *kind, bool *reverse) {
     return true;
 }
 
-/* "auto", "tft", "oled-128x64" or "oled-128x32", an OLED optionally followed by "-rotate" (FlashFloppy's
- * display-type, which has more suffixes, and LCDs). */
+/* "auto", "tft", "oled-128x64" or "oled-128x32", auto or an OLED optionally followed by "-rotate" (FlashFloppy's
+ * display-type, which has more suffixes, and LCDs, and no auto-rotate). */
 static bool parse_display(span_t v, config_display_t *kind, bool *rotate) {
     static const char suffix[] = "-rotate";
     const size_t sn = sizeof suffix - 1u;
@@ -144,10 +144,10 @@ static bool parse_display(span_t v, config_display_t *kind, bool *rotate) {
         *kind = CONFIG_DISPLAY_OLED_128X64;
     } else if (is(k, "oled-128x32")) {
         *kind = CONFIG_DISPLAY_OLED_128X32;
-    } else if (*rotate) {
-        return false; /* only an OLED turns round */
     } else if (is(k, "auto")) {
-        *kind = CONFIG_DISPLAY_AUTO;
+        *kind = CONFIG_DISPLAY_AUTO; /* -rotate: if the display found is an OLED */
+    } else if (*rotate) {
+        return false; /* the TFT doesn't turn round */
     } else if (is(k, "tft")) {
         *kind = CONFIG_DISPLAY_TFT;
     } else {
@@ -224,7 +224,8 @@ static const char *parse_option(config_t *c, span_t key, span_t v) {
         config_display_t kind;
         bool rotate;
         if (!parse_display(v, &kind, &rotate)) {
-            return "display-type must be auto, tft, oled-128x64 or oled-128x32 (an OLED optionally with -rotate)";
+            return "display-type must be auto, tft, oled-128x64 or oled-128x32 (auto or an OLED optionally with "
+                   "-rotate)";
         }
         c->display = kind;
         c->display_rotate = rotate;
@@ -375,6 +376,7 @@ static const item_t items[CONFIG_ITEM_COUNT] = {
                              {"full,reverse", "full rev"},
                              {"half,reverse", "half rev"},
                              {"quarter,reverse", "quarter rev"}}},
+    [CONFIG_ITEM_ROTATE] = {"display-type", "Rotate 180", YES_NO}, /* values: display_text's (config_item_value) */
 };
 
 static const item_t *item_of(config_item_t item) {
@@ -394,8 +396,11 @@ unsigned config_item_choices(config_item_t item) {
     return item_of(item)->count;
 }
 
-const char *config_item_value(config_item_t item, unsigned choice) {
-    RMFE_ASSERT(choice < item_of(item)->count);
+static const char *display_text(config_display_t d, bool rotate);
+
+const char *config_item_value(const config_t *c, config_item_t item, unsigned choice) {
+    RMFE_ASSERT(c && choice < item_of(item)->count);
+    if (item == CONFIG_ITEM_ROTATE) return display_text(c->display, choice == 0u);
     return item_of(item)->choices[choice].value;
 }
 
@@ -410,7 +415,7 @@ static span_t span_of(const char *s) {
 
 void config_item_set(config_t *c, config_item_t item, unsigned choice) {
     RMFE_ASSERT(c);
-    const char *why = parse_option(c, span_of(config_item_key(item)), span_of(config_item_value(item, choice)));
+    const char *why = parse_option(c, span_of(config_item_key(item)), span_of(config_item_value(c, item, choice)));
     RMFE_ASSERT(why == NULL); /* the table's values are all ones the parser takes */
 }
 
@@ -468,6 +473,8 @@ unsigned config_item_get(const config_t *c, config_item_t item) {
         case CONFIG_ITEM_ROTARY:
             if (c->rotary > CONFIG_ROTARY_QUARTER) return 6u;
             return (unsigned)c->rotary + (c->rotary_reverse ? 3u : 0u);
+        case CONFIG_ITEM_ROTATE:
+            return yes_no(c->display_rotate);
         case CONFIG_ITEM_COUNT:
             break;
     }
@@ -575,7 +582,7 @@ static const char *rotary_text(config_rotary_t r, bool reverse) {
 static const char *display_text(config_display_t d, bool rotate) {
     switch (d) {
         case CONFIG_DISPLAY_AUTO:
-            return "auto";
+            return rotate ? "auto-rotate" : "auto";
         case CONFIG_DISPLAY_TFT:
             return "tft";
         case CONFIG_DISPLAY_OLED_128X64:

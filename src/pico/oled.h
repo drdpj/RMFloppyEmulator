@@ -57,6 +57,9 @@ typedef enum {
  * *clock_hz. If none does, returns false and leaves GP10/GP11 as inputs with pull-ups. */
 bool oled_init(unsigned height, bool rotate, uint8_t *addr, uint32_t *clock_hz);
 
+/* Turns the picture round 180 degrees, or back, keeping what it shows: at the next oled_flush(), which sends it all. */
+void oled_set_rotate(bool rotate);
+
 /* The height of font's cell, in pixels. */
 unsigned oled_font_height(oled_font_t font);
 

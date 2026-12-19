@@ -124,7 +124,7 @@ display-off-secs = 60
 fast-baud = 125000
 # boot-baud: 125000 | 62500
 boot-baud = 125000
-# display-type: auto | tft | oled-128x64 | oled-128x32, an OLED optionally followed by -rotate
+# display-type: auto | tft | oled-128x64 | oled-128x32, auto or an OLED optionally followed by -rotate
 display-type = auto
 # usb-storage: yes | no
 usb-storage = no
@@ -144,7 +144,7 @@ A `#` starts a comment only at the beginning of a line, because a path may conta
 | `display-off-secs` | `0` to `255` | `60` | as FlashFloppy's option: the display goes dark after this many seconds with nothing happening, its backlight off (TFT) or its panel off (OLED, which would otherwise burn in). Nothing happening is no drive's light or the PC's, no message, nothing being changed or loaded and no knob. Any of them lights it again; the turn or press that lights it does nothing else. `255`: never. `0`: as soon as nothing is happening |
 | `fast-baud` | `125000`, `62500` | `125000` | the rate the link goes fast to. `125000` is the IDC's. The 480Z takes the rate from the unit's reply to `00` (`docs/protocol.md`, "Framing and baud rate"), so `62500` works too, at about half the transfer speed, for an RS-232 interface that can't manage 125000. The level-3 and MAME-in-the-loop tests need `125000` |
 | `boot-baud` | `125000`, `62500` | `125000` | the same, only for the 480Z's ROS loading the boot block (the `00` before `FF`, which the unit tells by its parity: `docs/protocol.md`). `125000` is the IDC's, and MAME in the loop needs it. The block goes two bytes per DTR pulse, as the ROS takes it, so it takes about 0.9 s at either rate. `62500` is a fallback: before the unit paced the block, a real 480Z's ROS lost a byte of it at 125000 |
-| `display-type` | `auto`, `tft`, `oled-128x64`, `oled-128x32`; an OLED type optionally followed by `-rotate` | `auto` | the display, as FlashFloppy's option (which also has LCDs and more suffixes). `auto`: an OLED if one answers on I2C (at `0x3C` or `0x3D`), taken as 128 x 64, otherwise the TFT; FlashFloppy's `auto` takes an OLED as 128 x 32, so a 128 x 32 panel needs `oled-128x32`. `-rotate` turns an OLED's picture round 180 degrees. If an OLED is asked for and none answers, the TFT is used |
+| `display-type` | `auto`, `tft`, `oled-128x64`, `oled-128x32`; `auto` or an OLED type optionally followed by `-rotate` | `auto` | the display, as FlashFloppy's option (which also has LCDs and more suffixes). `auto`: an OLED if one answers on I2C (at `0x3C` or `0x3D`), taken as 128 x 64, otherwise the TFT; FlashFloppy's `auto` takes an OLED as 128 x 32, so a 128 x 32 panel needs `oled-128x32`. `-rotate` turns an OLED's picture round 180 degrees, for one mounted upside down; `auto-rotate` (ours: FlashFloppy's `auto` takes no suffix) turns it if the display found is an OLED. The settings menu's Rotate 180 sets it. If an OLED is asked for and none answers, the TFT is used |
 | `rotary` | `full`, `half`, `quarter`, each optionally followed by `,reverse` | `full` | the knob, as FlashFloppy's option: one step per detent of an encoder with as many detents as pulses (an EC11; `full`), or per half or quarter of a pulse. `,reverse` turns it round, for an encoder that steps the wrong way |
 | `usb-storage` | `yes`, `no` | `no` | ours; FlashFloppy has none. `yes`: a PC on the Pico's USB socket gets the card as a USB drive (below). Off by default, because a PC that powers the unit would otherwise take the card at every start |
 | `usb-serial` | `yes`, `no` | `yes` | ours. `yes`: the Pico's USB socket is also a serial port carrying the unit's aux port, for a program on the PC to play a printer or modem (below). Not in the settings menu, which is full |
@@ -152,7 +152,8 @@ A `#` starts a comment only at the beginning of a line, because a path may conta
 ## Settings
 
 A long press of the knob at home opens the settings: the options above that are a choice from a list, with their
-values. Not `idc-rom`, which is a path, or `display-type`, since the menu is on the display. Turn to pick one (the
+values. Not `idc-rom`, which is a path, or which display `display-type` names, since the menu is on it; an OLED has
+Rotate 180, its `-rotate` (the TFT doesn't turn, and has no such row). Turn to pick one (the
 TFT shows its key in `RMFE.CFG` under the title; an OLED, on its status line), press to change it, turn to step
 through its values, and press again to save the one shown; a long press leaves it as it was. Another long press,
 or half a minute without the knob, goes back home. On the TFT the title bar has the firmware's version at its
@@ -160,16 +161,20 @@ right, as at home, and the copyright is under the options. On a 128 x 64 OLED th
 "Settings" title; on either OLED the status line has the copyright (and on a 128 x 32, the version) until the knob
 is used. An OLED also shows the name, version and copyright for two seconds at start-up, or until the knob is used.
 
+The options come in this order: the two changed most often, then the discs, the panel (set once, when the unit is
+built), and the link's rates, which only an RS-232 interface that can't keep up needs.
+
 | Menu | Key |
 |---|---|
 | USB storage | `usb-storage` |
 | Write-prot | `write-protect` |
-| Drive A, Drive B | `drive-a`, `drive-b` |
 | Startup | `image-on-startup` |
-| Show cmds | `show-commands` |
+| Drive A, Drive B | `drive-a`, `drive-b` |
 | Screen off | `display-off-secs` (10 s, 30 s, 1 min, 2 min, 4 min, never; another number in `RMFE.CFG` shows as `?`) |
-| Fast baud, Boot baud | `fast-baud`, `boot-baud` |
+| Show cmds | `show-commands` |
 | Knob | `rotary` (`full rev` is `full,reverse`) |
+| Rotate 180 (an OLED's) | `display-type`'s `-rotate`: `yes` adds it, `no` takes it off, keeping the rest (`auto` becomes `auto-rotate`, `oled-128x64` becomes `oled-128x64-rotate`) |
+| Fast baud, Boot baud | `fast-baud`, `boot-baud` |
 
 A change takes effect at once, and is written into `RMFE.CFG` (or the flash: "Settings in flash", below) (in `RMFE/` if that folder exists), the file made if
 there is none. Only that option's line changes, to `key = value`; comments, blank lines and the other options stay
@@ -183,7 +188,7 @@ says it wasn't saved. When each takes effect:
   first). CP/M learns the drive's type when it logs the disc in, so type ^C afterwards.
 - `fast-baud`, `boot-baud`: at the 480Z's next `00`, which it sends when it resets or boots.
 - `image-on-startup`: at the next start, or when a card goes back in.
-- `show-commands`, `display-off-secs`, `rotary`, `usb-storage`: at once. `usb-serial` (in `RMFE.CFG` only): when the
+- `show-commands`, `display-off-secs`, `rotary`, `usb-storage`, and Rotate 180: at once. `usb-serial` (in `RMFE.CFG` only): when the
   card is next read.
 
 ### Settings in flash

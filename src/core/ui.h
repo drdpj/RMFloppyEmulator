@@ -38,7 +38,8 @@
  *   choice from a list (core/config.h, config_item_t), each with its value. Turn to pick one, press to change it:
  *   its value goes in angle brackets, turning steps through its choices, a press saves the one shown (a
  *   UI_REQ_SET request; the platform applies it and writes it into RMFE.CFG, or into the flash when the settings
- *   come from there) and a long press leaves it as it was. After the options come three rows for the settings kept
+ *   come from there) and a long press leaves it as it was. Rotate 180 (CONFIG_ITEM_ROTATE) is an OLED's row only:
+ *   the TFT's list leaves it out. After the options come three rows for the settings kept
  *   in the Pico's flash (core/saved_config.h, a UI_REQ_FLASH request each): "Settings", card or flash, where they
  *   come from, changed as an option is; then "Save to flash" and "Clear flash", which a press arms (in angle
  *   brackets, with a question mark) and a second press does (a long press leaves them). Last, "Firmware", with the

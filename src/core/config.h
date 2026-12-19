@@ -50,7 +50,9 @@
  *   boot-baud = 125000 | 62500                (default 125000)
  *       The same, for the 480Z's ROS loading the boot block (core/link.h, link_set_boot_baud). 125000 is the
  *       IDC's; the block goes paced, two bytes per DTR pulse (link_set_paced). 62500 is a fallback.
- *   display-type = auto | tft | oled-128x64 | oled-128x32, an OLED optionally with -rotate   (default auto)
+ *   display-type = auto | tft | oled-128x64 | oled-128x32, auto or an OLED optionally with -rotate (default auto)
+ *       -rotate turns an OLED's picture round 180 degrees. FlashFloppy's option has it for an OLED; auto-rotate is
+ *       ours: rotated if the display found is an OLED.
  *   usb-storage = yes | no                    (default no; ours, FlashFloppy has none)
  *       yes: a PC on the Pico's USB socket gets the card as a USB drive, taking it from the 480Z until the PC
  *       ejects it (core/usb_share.h).
@@ -109,7 +111,7 @@ typedef struct {
     uint32_t fast_baud; /* LINK_BAUD_FAST or LINK_BAUD_HALF */
     uint32_t boot_baud; /* the same, for the ROS's boot block */
     config_display_t display;
-    bool display_rotate; /* an OLED turned 180 degrees */
+    bool display_rotate; /* an OLED turned 180 degrees: never with CONFIG_DISPLAY_TFT */
     bool usb_storage;
     bool usb_serial;
     uint8_t display_off_secs; /* CONFIG_DISPLAY_OFF_NEVER: never */
@@ -156,19 +158,25 @@ int config_compare_names(const char *a, const char *b);
 
 /* ---- the settings menu's options ---------------------------------------------------------------------- */
 
-/* The options the menu changes, in its order: each is a choice from a short list. Not idc-rom (a path) or
- * display-type (the menu is on the display). */
+/* The options the menu changes, in its order (they are kept by key, never by number, so it can change): each is a
+ * choice from a short list. Not idc-rom (a path), or display-type's kind
+ * (the menu is on the display); CONFIG_ITEM_ROTATE is its -rotate, the kind kept. */
 typedef enum {
+    /* the ones changed most often */
     CONFIG_ITEM_USB_STORAGE = 0,
     CONFIG_ITEM_WRITE_PROTECT,
+    /* the discs */
+    CONFIG_ITEM_IMAGE_ON_STARTUP,
     CONFIG_ITEM_DRIVE_A,
     CONFIG_ITEM_DRIVE_B,
-    CONFIG_ITEM_IMAGE_ON_STARTUP,
-    CONFIG_ITEM_SHOW_COMMANDS,
+    /* the panel: set once, when the unit is built */
     CONFIG_ITEM_DISPLAY_OFF,
+    CONFIG_ITEM_SHOW_COMMANDS,
+    CONFIG_ITEM_ROTARY,
+    CONFIG_ITEM_ROTATE, /* display-type's -rotate (the menu shows it only on an OLED) */
+    /* the link: for an RS-232 interface that can't keep up */
     CONFIG_ITEM_FAST_BAUD,
     CONFIG_ITEM_BOOT_BAUD,
-    CONFIG_ITEM_ROTARY,
     CONFIG_ITEM_COUNT
 } config_item_t;
 
@@ -180,9 +188,11 @@ const char *config_item_key(config_item_t item);
 const char *config_item_label(config_item_t item);
 
 /* How many choices the option has; each one's value as RMFE.CFG has it ("full,reverse"), and as the menu shows it
- * ("full rev"). choice must be below config_item_choices(). */
+ * ("full rev"). choice must be below config_item_choices(). The value of CONFIG_ITEM_ROTATE's is display-type's,
+ * with the kind c has ("oled-128x32-rotate", "auto"); with tft, which doesn't turn, "tft" for both. The rest don't
+ * depend on c. */
 unsigned config_item_choices(config_item_t item);
-const char *config_item_value(config_item_t item, unsigned choice);
+const char *config_item_value(const config_t *c, config_item_t item, unsigned choice);
 const char *config_item_choice_label(config_item_t item, unsigned choice);
 
 /* Which of the option's choices c holds: config_item_choices(item) if none. That is a set of settings that
