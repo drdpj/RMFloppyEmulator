@@ -1,0 +1,19 @@
+# RM's FORMAT 4.0E formats drive B double-sided in single density (FM, 16 x 128 on every track), over a copy of
+# the double-density system disc: 06, then 0C and 0D for every track and side, 0F for each side's cylinder 0
+# sector 01. "Format completed". Answers: which disc B, both sides Y, quad N, double N, single Y, Return with the
+# disc in, then Y to reformat a disc of another density.
+drive A 480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd
+drive B 480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd
+# MAME's unit is done at 95 s. Ours takes about 14 s longer: each track it formats changes size (9 x 512 to
+# 16 x 128), so the IMD file is written anew for every one, at about 1.1 s each on the card (disk_imd_rewrite).
+seconds 130
+type 2.0 B
+type 12 FORMAT\r
+type 18 \r
+type 21 B
+type 24 Y
+type 27 N
+type 30 N
+type 33 Y
+type 36 \r
+type 40 Y

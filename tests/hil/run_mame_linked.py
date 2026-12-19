@@ -19,16 +19,21 @@ section 4, "MAME in the loop").
 
 usage: run_mame_linked.py SCENARIO.scn ... [--port LINK_PORT] [--console CONSOLE_PORT] [--out DIR] [--keep-card]
                          [--use-menu]
-       run_mame_linked.py --restore      (put the card's discs back as the original, after --keep-card or a failure)
+       run_mame_linked.py --restore      (put the user's IMAGE_A.CFG and IMAGE_B.CFG back, if a run was cut short)
 
 Each scenario (tests/mame/scenarios/) runs in MAME's rm480z at real speed, windowless, with the rmfe_link device
 (tools/mame/rmfe_link.patch) in place of MAME's own disc unit, and tools/mame/link_bridge.py relaying the link to the
-FT232R on the Pico's link pins. The Pico runs the device firmware (build/rmfloppyemulator.elf) with its card set up as
-for run_hil_sd.py: the system disc in drive A and RMFE-TEST-B.IMD, a copy of it, in drive B. So only scenarios
-with those discs can run; the others are refused.
+adapter on the unit's link socket (docs/testing.md section 4). The Pico runs the device firmware with its card, and
+the test's own discs (tests/hil/test_card.py): first, over USB, fresh copies of the system disc go into the card's
+RMFE-TEST/ folder, the system disc for drive A and RMFE-TEST-B.IMD for B, and the drives are pointed at them for the
+run; the user's IMAGE_A.CFG and IMAGE_B.CFG are put back at the end, and the unit restarted with the user's discs.
+So only scenarios with those discs can run; the others are refused.
 
 For each scenario it:
-  - restarts the Pico through the OpenOCD server, if one is running (else uses it as it is);
+  - sets the unit's drive type for a scenario that says so (drive-type B 80: format_qd), from the settings menu,
+    and back to the user's for the others;
+  - restarts the Pico through the OpenOCD server (which it needs), and stops unless the start-up report shows the
+    test's two discs in A and B;
   - runs the scenario, logging the link from the 480Z's side (MAME's emulated time) and the bridge's turnaround;
   - with --use-menu, works the menu through the console all the while (src/pico/panel.h: lists both drives'
     folders, scrolls, goes home, redraws the whole screen; never changes a disc), so the scenario shows the menu
@@ -37,11 +42,11 @@ For each scenario it:
   - compares the bytes the 480Z sent and received with the MAME reference trace (testdata/traces/<name>.trace),
     reporting each difference. These are not failures: the 480Z may take another path if, say, the drive type
     differs (rm_mq2's drives are 80-track; the card's are what RMFE.CFG says);
-  - reads every record of both drives back through the link and compares them with the discs MAME's own unit
-    left (testdata/traces/<name>.<drive>.imd), or with the original for a drive the scenario doesn't use. A
-    difference fails;
-  - puts both drives back as they were (the original image's records), unless --keep-card, so the card stays set
-    up for run_hil_sd.py and the next scenario.
+  - copies both test discs off the card over USB, into OUT/<name>/A.imd and B.imd, and compares them with the
+    discs MAME's own unit left (testdata/traces/<name>.<drive>.imd; the original for a drive the scenario doesn't
+    use) as level 2 does (tests/mame/compare.py: every track's sector IDs, each sector's data and status, with
+    the scenario's declared differences). A difference fails. Fresh copies go back for the next scenario (after
+    the last, not with --keep-card).
 
 Writes the link log, the bridge's log, MAME's output and the screen snapshots to OUT/<name>/ (default
 testdata/linked/: they hold RM bytes, so they stay out of git).
@@ -55,6 +60,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -70,35 +76,11 @@ import compare  # noqa: E402  (undo_double_step: MAME's 80-track geometry)
 import run_hil  # noqa: E402
 import run_hil_sd  # noqa: E402  (Unit, drive_byte, record_location, the card's images)
 import scenario as scn  # noqa: E402
+import test_card  # noqa: E402  (the test's own discs on the card)
 
 SYSTEM_DISC = run_hil_sd.SYSTEM_DISC
 QUIET_SECONDS = 1.0
 MIN_SPEED = 95.0  # percent: MAME must keep up with real time, or the 480Z's timing isn't real
-
-
-def records(track):
-    return 16 if track == 0 else 36  # FM 16 x 128 on track 0, MFM 9 x 512 elsewhere (docs/protocol.md)
-
-
-def expected_records(disc):
-    """{(track, side, record): 128 bytes} for a disc in the system disc's layout."""
-    out = {}
-    for (track, side), (_, secs) in disc.items():
-        by_id = {r: d for r, d, _ in secs}
-        for rec in range(1, records(track) + 1):
-            sid, off = run_hil_sd.record_location(track, rec)
-            if sid in by_id and by_id[sid] is not None:
-                out[(track, side, rec)] = by_id[sid][off:off + 128]
-    return out
-
-
-def read_drive(u, drive, keys):
-    """{(track, side, record): data or status list}, read through the link."""
-    got = {}
-    for track, side, rec in sorted(keys):
-        st, data = u.read(run_hil_sd.drive_byte(drive, side, track != 0), track, rec)
-        got[(track, side, rec)] = data if st == [0, 0, 0] else st
-    return got
 
 
 def free_port():
@@ -159,6 +141,13 @@ def restart_pico(server, console, far):
     # rmfe_link serialises at the IDC's 125000, and MAME's ROS sends its 00 at 8N2 too (core/link.h)
     if not any("going fast at 125000 baud, the ROS's boot block at 125000 baud" in l for l in report):
         raise SystemExit("this test needs fast-baud and boot-baud = 125000 in RMFE.CFG:\n  " + "\n  ".join(report))
+    # Afterwards every record that differs from the system disc is written back, so the drives must hold the test's
+    # own discs (test_card.py), and nothing else: on 2026-12-19 the card's first image, the unit's fallback when no
+    # IMAGE_x.CFG names one, was in A, and the put-back rewrote it as the system disc.
+    missing = test_card.check_report(report)
+    if missing:
+        raise SystemExit("the drives don't hold the test's discs (A " + test_card.DRIVE_A + ", B " + test_card.DRIVE_B
+                         + "), so nothing is run or written. The start-up report:\n  " + "\n  ".join(report))
     return report
 
 
@@ -223,8 +212,7 @@ def run_scenario(s, args, mame, roms, testdata, server, console):
     problems = []
 
     far = run_hil.Far480Z(args.port)
-    if server:
-        restart_pico(server, console, far)
+    restart_pico(server, console, far)
     if args.save_delay:
         presses = (0, 250, 500, 1000, 2000, 4000).index(args.save_delay)
         end = time.monotonic() + 5  # core 1 reads keys once its display is up: "UI: display ..."
@@ -306,109 +294,42 @@ def run_scenario(s, args, mame, roms, testdata, server, console):
     else:
         print(f"   link: no reference trace ({trace.name}); run tests/mame/make_traces.py for one")
 
-    original = run_hil_sd.check_hfe_vs_imd.read_imd(testdata / "images" / SYSTEM_DISC)
-    orig = expected_records(original)
-    far = run_hil.Far480Z(args.port)
-    u = run_hil_sd.Unit(far, run_hil.Checks())
-    if not u.go_fast():
-        problems.append("the unit didn't answer 00 after the scenario")
-        far.p.close()
-        return problems
-    for drive, letter in ((0, "A"), (1, "B")):
-        want = orig
-        if letter in s.drives:
-            path = s.mame_image_path(testdata, letter)
-            if not path.exists():
-                problems.append(f"no disc from MAME's run: {path}")
-                continue
-            want = expected_records(compare.undo_double_step(run_hil_sd.check_hfe_vs_imd.read_imd(path), original))
-        t1 = time.monotonic()
-        got = read_drive(u, drive, orig.keys())
-        bad = [k for k in sorted(orig) if got.get(k) != want.get(k)]
-        changed = sum(1 for k in orig if want.get(k) != orig[k])
-        print(f"   drive {letter}: {len(got)} records read in {time.monotonic() - t1:.0f} s; "
-              f"{changed} differ from the original in MAME's disc")
-        if bad:
-            problems.append(f"drive {letter}: {len(bad)} records differ from MAME's disc, first "
-                            + ", ".join(f"T{t} S{sd} R{rc}" for t, sd, rc in bad[:5]))
-        if not args.keep_card:
-            restore(u, drive, letter, got, orig, problems)
-    far.p.close()
     return problems
 
 
-def send_paced(far, data, chunk=16):
-    """Sends as the 480Z does, only while the unit asserts CTS (it is waiting for a byte). The unit has only the
-    UART's 32-byte receive FIFO, and its CTS is down while it works on the card (a track written back or loaded),
-    so a sender that ignores CTS overruns it. TIOCMGET is slower than a byte, so CTS is checked every 16 bytes:
-    half the FIFO."""
-    for i in range(0, len(data), chunk):
-        end = time.monotonic() + run_hil_sd.SAVE_TIMEOUT
-        while not far.p.cts and time.monotonic() < end:
-            time.sleep(0.0005)
-        far.send(data[i:i + chunk])
-
-
-def write_record(u, db, track, rec, data):
-    """04 as the 480Z sends it: the record after the unit has answered the command, paced by CTS (run_hil_sd's
-    Unit.write sends everything at once, which only works when the unit has the track already). Returns accept,
-    status, block ack, result."""
-    send_paced(u.far, [0x04, db, track, rec])
-    head = u.far.recv(2, timeout=run_hil_sd.SAVE_TIMEOUT)
-    if [b for b, _ in head] != [0, 0]:
-        return [b for b, _ in head]
-    send_paced(u.far, list(data))
-    return [0, 0] + [b for b, _ in u.far.recv(2, timeout=run_hil_sd.SAVE_TIMEOUT)]
-
-
-def restore_card(args, testdata):
-    """Reads both drives and puts back every record that differs from the original image."""
-    orig = expected_records(run_hil_sd.check_hfe_vs_imd.read_imd(testdata / "images" / SYSTEM_DISC))
-    far = run_hil.Far480Z(args.port)
-    u = run_hil_sd.Unit(far, run_hil.Checks())
+def compare_card(s, args, testdata, console_port, last):
+    """The test's discs, copied off the card over USB (and fresh copies put back for the next scenario), against the
+    discs MAME's own unit left: every track's sector IDs in order, and each sector's data and status, as level 2
+    compares them (tests/mame/compare.py, with the scenario's declared differences). A drive the scenario doesn't
+    use is compared with the original."""
+    out = args.out / s.name
+    t0 = time.monotonic()
+    got = test_card.collect(console_port, args.port, testdata, out, refresh=not (args.keep_card and last))
     problems = []
-    if not u.go_fast():
-        problems.append("the unit didn't answer 00")
-    else:
-        for drive, letter in ((0, "A"), (1, "B")):
-            got = read_drive(u, drive, orig.keys())
-            print(f"   drive {letter}: {sum(1 for k in orig if got[k] != orig[k])} records differ from the original")
-            restore(u, drive, letter, got, orig, problems)
-    far.p.close()
+    for letter in "AB":
+        mames = (s.mame_image_path(testdata, letter) if letter in s.drives
+                 else testdata / "images" / SYSTEM_DISC)
+        if not mames.exists():
+            problems.append(f"no disc from MAME's run: {mames}")
+            continue
+        found = compare.compare_discs(got[letter], mames, letter, s.differs)
+        verdict = "the same" if not found else f"{len(found)} differences"
+        print(f"   drive {letter}: the card's disc against MAME's: {verdict}")
+        problems += found[:10]
+    print(f"   (the discs off the card and fresh ones back: {time.monotonic() - t0:.0f} s)")
     return problems
-
-
-def restore(u, drive, letter, got, orig, problems):
-    """Writes back every record that differs from the original image, a track at a time."""
-    todo = sorted(k for k in orig if got.get(k) != orig[k])
-    if not todo:
-        return
-    for track, side, rec in todo:
-        db = run_hil_sd.drive_byte(drive, side, track != 0)
-        res = write_record(u, db, track, rec, orig[(track, side, rec)])
-        if res != [0, 0, 0, 0]:
-            problems.append(f"restoring drive {letter} T{track} S{side} R{rec}: {res}")
-            return
-    for side in (0, 1):
-        for mfm in (False, True):
-            res = u.flush(run_hil_sd.drive_byte(drive, side, mfm))
-            if res != [0, 0, 0]:
-                problems.append(f"restoring drive {letter}: 08 answered {res}")
-    back = read_drive(u, drive, todo)
-    wrong = [k for k in todo if back[k] != orig[k]]
-    print(f"   drive {letter}: {len(todo)} records put back" + (f", {len(wrong)} still wrong" if wrong else ""))
-    if wrong:
-        problems.append(f"drive {letter}: {len(wrong)} records couldn't be put back")
 
 
 def main():
+    # timeout(1) stops a run with SIGTERM: as an exit, so the card is still put back (test_card.tear_down)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("scenarios", nargs="*", type=pathlib.Path)
-    ap.add_argument("--port", help="the adapter on the link pins (default: found by USB ID, or RMFE_LINK_PORT)")
+    ap.add_argument("--port", help="the adapter on the unit's link socket (default: by USB ID, or RMFE_LINK_PORT)")
     ap.add_argument("--console", help="the probe's console port (default: found by USB ID, or RMFE_CONSOLE_PORT)")
     ap.add_argument("--out", type=pathlib.Path, help="where to put the logs (default RMFE_TESTDATA/linked)")
-    ap.add_argument("--keep-card", action="store_true", help="leave the discs as the scenario left them")
-    ap.add_argument("--restore", action="store_true", help="only put the card's discs back as the original")
+    ap.add_argument("--keep-card", action="store_true", help="leave the test's discs as the last scenario left them")
+    ap.add_argument("--restore", action="store_true", help="only put the user's IMAGE_A.CFG and IMAGE_B.CFG back")
     ap.add_argument("--save-delay", type=int, choices=(0, 250, 500, 1000, 2000, 4000), default=0,
                     help="test hook: make every save on the card take this many ms longer (src/pico/panel.h, key w)")
     ap.add_argument("--use-menu", action="store_true", help="work the menu through the console during each scenario")
@@ -421,34 +342,47 @@ def main():
     if not (testdata / "images" / SYSTEM_DISC).exists():
         sys.exit(f"missing {testdata / 'images' / SYSTEM_DISC}")  # missing data fails (docs/testing.md rule 7)
 
+    console_port = run_hil.PORTS.find_port("console", args.console)
     if args.restore:
-        problems = restore_card(args, testdata)
-        for p in problems:
-            print(f"   FAIL  {p}")
-        sys.exit(1 if problems else 0)
+        done = test_card.tear_down(console_port, args.port, testdata)
+        print("the user's IMAGE files (and drive settings) put back" if done else "nothing to put back: no backup")
+        sys.exit(0)
     if not args.scenarios:
         ap.error("no scenarios")
     found = os.environ.get("RMFE_MAME") or shutil.which("rm480z")
     if not found or not pathlib.Path(found).is_file():
         sys.exit("MAME's rm480z build not found: set RMFE_MAME to it, or put it on the PATH")
     mame = pathlib.Path(found)
+    try:
+        server = socket.create_connection(("localhost", run_hil.run_on_target.TCL_PORT), timeout=60)
+    except OSError:
+        sys.exit("needs an OpenOCD server: the Pico is restarted before each scenario, and its start-up report must"
+                 " show the test's discs in the drives before anything is written to them")
     git = subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--dirty"], capture_output=True,
                          text=True).stdout.strip()
     print(f"git {git}; MAME {mame}")
-    try:
-        server = socket.create_connection(("localhost", run_hil.run_on_target.TCL_PORT), timeout=60)
-        console = serial.Serial(run_hil.PORTS.find_port("console", args.console), 115200, timeout=0.2)
-    except OSError:
-        server = console = None
-        print("no OpenOCD server: the Pico isn't restarted between scenarios")
-        if args.use_menu:
-            sys.exit("--use-menu needs the probe's console (and an OpenOCD server)")
 
+    print(f"the card: fresh test discs in {test_card.TEST_DIR}/, and the drives pointed at them")
+    test_card.set_up(console_port, args.port, testdata)
     results = {}
-    for path in args.scenarios:
-        results[path.stem] = run_scenario(scn.Scenario(path), args, mame, roms, testdata, server, console)
-        for p in results[path.stem] or []:
-            print(f"   FAIL  {p}")
+    try:
+        for path in args.scenarios:
+            s = scn.Scenario(path)
+            if s.drive_types or test_card.has_saved_settings(testdata):
+                test_card.set_drive_types(console_port, args.port, testdata, s.drive_types)
+                if s.drive_types:
+                    print(f"== {s.name}: " + ", ".join(f"drive {k} {v}-track" for k, v in s.drive_types.items()))
+            with serial.Serial(console_port, 115200, timeout=0.2) as console:
+                problems = run_scenario(s, args, mame, roms, testdata, server, console)
+            if problems is not None:
+                problems += compare_card(s, args, testdata, console_port, path is args.scenarios[-1])
+            results[s.name] = problems
+            for p in problems or []:
+                print(f"   FAIL  {p}")
+    finally:
+        test_card.tear_down(console_port, args.port, testdata)
+        print("the card: the user's IMAGE_A.CFG and IMAGE_B.CFG put back")
+        run_hil.run_on_target.reset_chip(server)  # so the unit has the user's discs in again
 
     print("\nsummary")
     for name, problems in results.items():

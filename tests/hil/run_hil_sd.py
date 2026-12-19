@@ -18,9 +18,11 @@
 
 usage: run_hil_sd.py FIRMWARE.elf [--port LINK_PORT] [--console CONSOLE_PORT] [--seed N] [--log FILE]
 
-Flashes the device's own firmware (build/rmfloppyemulator.elf) and plays the 480Z through the USB serial adapter, as
-run_hil.py does. The card must be set up as docs/testing.md section 4 says: drive A the CP/M system disc, drive B a
-scratch copy of it, RMFE-TEST-B.IMD, which this test changes and puts back. Expected data comes from the local
+Flashes the device's own firmware (build/rmfloppyemulator.elf) and plays the 480Z through the USB RS-232 adapter, as
+run_hil.py does. First, over USB, fresh copies of the CP/M system disc go into the card's RMFE-TEST/ folder, and the
+drives are pointed at them (tests/hil/test_card.py): drive A the system disc, drive B RMFE-TEST-B.IMD, a copy which
+this test changes and puts back. The user's IMAGE_A.CFG and IMAGE_B.CFG are put back at the end. The card needs the
+IDC ROM (IDC3-1I, as testdata/roms has it) as RMFE.CFG's idc-rom says. Expected data comes from the local
 copies in testdata/ (read by tests/check_hfe_vs_imd.py's independent IMD reader) and from the ROM's own layout
 (docs/protocol.md: the boot block's length at 1B28, the block at 1B2A), never from the firmware. It checks:
   - the start-up report: the ROM and the two images;
@@ -34,6 +36,7 @@ copies in testdata/ (read by tests/check_hfe_vs_imd.py's independent IMD reader)
 import argparse
 import pathlib
 import random
+import signal
 import sys
 import time
 
@@ -44,11 +47,12 @@ sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "tests" / "hil"))
 import check_hfe_vs_imd  # noqa: E402  (the independent IMD reader)
 import run_hil  # noqa: E402  (the adapter as the 480Z, and the checks)
+import test_card  # noqa: E402  (the test's own discs on the card)
 
 PORTS = run_hil.run_on_target
 
-SYSTEM_DISC = "480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd"
-SCRATCH_B = "RMFE-TEST-B.IMD"
+SYSTEM_DISC = test_card.SYSTEM_DISC
+SCRATCH_B = test_card.SCRATCH_B
 ROM = ROOT / "testdata" / "roms" / "IDC3-1I.ROM"
 TEST_TRACK = 5  # drive B's track that is reformatted and put back
 SAVE_TIMEOUT = 10.0
@@ -119,56 +123,25 @@ def restart(server, console, far):
             lines.append(line)
         if "serving the 480Z link" in line:
             break
+    # With the unit's USB on the PC, it lends the card as soon as the PC configures it, and the drives are empty
+    # until the bench's udev rule ejects it a few seconds later (tests/pico/bench_update.py, card_settled).
+    test_card.bench_update.card_settled()
     far.drop_input()
     return lines
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("firmware", type=pathlib.Path)
-    ap.add_argument("--port", help="the adapter playing the 480Z (default: found by USB ID, or RMFE_LINK_PORT)")
-    ap.add_argument("--console", help="the probe's console port (default: found by USB ID, or RMFE_CONSOLE_PORT)")
-    ap.add_argument("--seed", type=int, default=None, help="for the record written to drive B (default: random)")
-    ap.add_argument("--log", type=pathlib.Path)
-    args = ap.parse_args()
-    args.port = PORTS.find_port("link", args.port)
-    args.console = PORTS.find_port("console", args.console)
-
-    for p in (args.firmware, ROM, ROOT / "testdata" / "images" / SYSTEM_DISC):
-        if not p.exists():
-            sys.exit(f"missing {p}")  # missing data fails (docs/testing.md rule 7)
-    seed = args.seed if args.seed is not None else random.randrange(1 << 30)
-    rng = random.Random(seed)
-    git = run_hil.subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--dirty"], capture_output=True,
-                                 text=True).stdout.strip()
-    print(f"git {git}; {args.firmware.name}; seed {seed}")
-
-    disc = check_hfe_vs_imd.read_imd(ROOT / "testdata" / "images" / SYSTEM_DISC)
-    rom = ROM.read_bytes()
-    boot_len = rom[0x1B28] | rom[0x1B29] << 8
-    boot = rom[0x1B2A:0x1B2A + boot_len]
-
-    def expected(track, side, rec):
-        sid, off = record_location(track, rec)
-        _, secs = disc[(track, side)]
-        data = next(d for r, d, kind in secs if r == sid)
-        return data[off:off + 128]
-
-    far = run_hil.Far480Z(args.port)
-    c = run_hil.Checks()
-    u = Unit(far, c)
-    server = run_hil.run_on_target.socket.create_connection(("localhost", run_hil.run_on_target.TCL_PORT),
-                                                            timeout=60)
+def run_checks(args, server, far, u, c, boot, disc, expected, rng):
+    """The checks, with the test's discs on the card."""
     with serial.Serial(args.console, 115200, timeout=0.2) as console:
         console.reset_input_buffer()
         run_hil.run_on_target.flash(args.firmware.resolve(), server)
         report = restart(server, console, far)
         print("start-up report:\n  " + "\n  ".join(report))
         c.check(any(l.startswith("SD: IDC ROM") for l in report), "the IDC ROM was found")
-        c.check(any(l.startswith(f"SD: A: {SYSTEM_DISC} (IMD") for l in report), f"A is {SYSTEM_DISC}",
-                "set up the card as docs/testing.md section 4 says")
-        c.check(any(l.startswith(f"SD: B: {SCRATCH_B} (IMD") for l in report), f"B is {SCRATCH_B}",
-                "set up the card as docs/testing.md section 4 says")
+        c.check(any(l.startswith(f"SD: A: {test_card.DRIVE_A} (IMD") for l in report), f"A is {test_card.DRIVE_A}",
+                "the test's discs aren't in the drives (tests/hil/test_card.py)")
+        c.check(any(l.startswith(f"SD: B: {test_card.DRIVE_B} (IMD") for l in report), f"B is {test_card.DRIVE_B}",
+                "the test's discs aren't in the drives (tests/hil/test_card.py)")
         c.check(any("going fast at 125000 baud" in l for l in report), "the link goes fast at 125000",
                 "RMFE.CFG must not set fast-baud (the test checks the IDC's 5A 00 01)")
         if c.failures:
@@ -227,7 +200,57 @@ def main():
         bad = [rec for rec in range(1, 37) if u.read(mfm, TEST_TRACK, rec) != ([0, 0, 0], expected(TEST_TRACK, 0, rec))]
         c.check(not bad, "after the restart: the track is as it was", f"records {bad}")
 
-    far.p.close()
+
+
+def main():
+    # timeout(1) stops a run with SIGTERM: as an exit, so the card is still put back (test_card.tear_down)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("firmware", type=pathlib.Path)
+    ap.add_argument("--port", help="the adapter playing the 480Z (default: found by USB ID, or RMFE_LINK_PORT)")
+    ap.add_argument("--console", help="the probe's console port (default: found by USB ID, or RMFE_CONSOLE_PORT)")
+    ap.add_argument("--seed", type=int, default=None, help="for the record written to drive B (default: random)")
+    ap.add_argument("--log", type=pathlib.Path)
+    args = ap.parse_args()
+    args.port = PORTS.find_port("link", args.port)
+    args.console = PORTS.find_port("console", args.console)
+
+    for p in (args.firmware, ROM, ROOT / "testdata" / "images" / SYSTEM_DISC):
+        if not p.exists():
+            sys.exit(f"missing {p}")  # missing data fails (docs/testing.md rule 7)
+    seed = args.seed if args.seed is not None else random.randrange(1 << 30)
+    rng = random.Random(seed)
+    git = run_hil.subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--dirty"], capture_output=True,
+                                 text=True).stdout.strip()
+    print(f"git {git}; {args.firmware.name}; seed {seed}")
+
+    disc = check_hfe_vs_imd.read_imd(ROOT / "testdata" / "images" / SYSTEM_DISC)
+    rom = ROM.read_bytes()
+    boot_len = rom[0x1B28] | rom[0x1B29] << 8
+    boot = rom[0x1B2A:0x1B2A + boot_len]
+
+    def expected(track, side, rec):
+        sid, off = record_location(track, rec)
+        _, secs = disc[(track, side)]
+        data = next(d for r, d, kind in secs if r == sid)
+        return data[off:off + 128]
+
+    server = run_hil.run_on_target.socket.create_connection(("localhost", run_hil.run_on_target.TCL_PORT),
+                                                            timeout=60)
+    print(f"the card: fresh test discs in {test_card.TEST_DIR}/, and the drives pointed at them")
+    test_card.set_up(args.console, args.port, ROOT / "testdata")
+    c = run_hil.Checks()
+    try:
+        far = run_hil.Far480Z(args.port)
+        try:
+            run_checks(args, server, far, Unit(far, c), c, boot, disc, expected, rng)
+        finally:
+            far.p.close()
+    finally:
+        test_card.tear_down(args.console, args.port, ROOT / "testdata")
+        print("the card: the user's IMAGE_A.CFG and IMAGE_B.CFG put back")
+        run_hil.run_on_target.reset_chip(server)  # the user's discs in again
+
     lines = [f"git {git}", f"seed {seed}", f"{c.passed} passed, {len(c.failures)} failed"]
     lines += [f"FAIL {f}" for f in c.failures]
     print("\n" + "\n".join(lines[2:]))

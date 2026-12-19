@@ -19,8 +19,8 @@
 usage: run_hil.py BUILD_DIR [--port LINK_PORT] [--console CONSOLE_PORT] [--log FILE]
 
 Flashes BUILD_DIR/hil_firmware.elf (tests/hil/hil_firmware.c, built by tests/pico/) through the probe, then plays
-the 480Z through a USB serial adapter wired to the link pins at 3.3 V (docs/testing.md section 4): TXD, RXD, RTS,
-DTR, CTS and DCD. It checks, over the real UART and pins:
+the 480Z through a USB RS-232 adapter and a lead into the unit's link socket (docs/testing.md section 4): TXD, RXD,
+RTS, DTR, CTS and DCD. It checks, over the real UART, pins and transceivers:
   - at power-up, nothing but the reset's glitch: at most two bytes, before the link is set up, and nothing after;
   - 8E1 both ways, at 9600 and 125000 baud, and the switch after 00 -> 5A 00 01;
   - single bytes with bad parity are taken (the IDC ignores parity there), and every byte the unit sends has even

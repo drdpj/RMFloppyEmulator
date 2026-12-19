@@ -359,6 +359,10 @@ drive B, MFM tracks (2026-11-21):
 
 An empty IMD, or one in another layout, makes the first format of each missing or different track rewrite the whole
 image: a second or more each time. HFE never needs a rewrite, but every write and every track change costs more.
+So formatting a disc in another density works, but slowly: RM's FORMAT turning a double-density image into a
+single-density one takes about 110 s (a real unit, as MAME emulates it, about 95 s), and into a quad-density one
+about 185 s (131 s). For a single- or quad-density disc, make a blank one of that density with `(new disc)`: it
+can be used at once, and formatting it goes in place.
 
 Don't take the card out while the 480Z is writing. The card can be taken out and put back while the unit runs. Within about two seconds both drives empty (anything
 the 480Z had written that was still in the unit's cache is lost, and the console says so) and the display says "No

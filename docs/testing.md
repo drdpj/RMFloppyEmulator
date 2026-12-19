@@ -7,7 +7,7 @@ running any test.
 |---|---|---|---|---|
 | 1. Unit | each `src/core` module on its own | `tests/test_*.c` (Unity, CTest) | PC; also the Pico 2 (`tests/pico/`) | every change; on the Pico 2 at least before a release |
 | 2. MAME comparison | our drive logic says exactly what the real IDC firmware says, byte for byte | `tests/mame/` (CTest label `mame`) | PC (MAME to make the traces) | every change to link or drive behaviour |
-| 3. Hardware-in-the-loop | the real UART, pins and timing on the Pico 2 | `tests/hil/` | Pico 2 + probe + PC serial adapter (FT232R) | every change to `src/pico`, and before a release |
+| 3. Hardware-in-the-loop | the real UART, pins and timing on the Pico 2 | `tests/hil/` | Pico 2 + probe + a USB RS-232 adapter and lead into the unit's socket | every change to `src/pico`, and before a release |
 | 4. 480Z acceptance | the device works as an MD1 on a real 480Z | `docs/acceptance.md` checklist | real 480Z | before a release |
 
 ## 1. Rules
@@ -102,7 +102,26 @@ draft release by `.github/workflows/release.yml` and published by hand once the 
 3. On the bench, before tagging: the unit tests on the Pico 2 for the modules changed, and the user's update path:
    the last release installed over BOOTSEL (its partition table, then its UF2; "Firmware updates", below), then
    this commit's UF2 copied onto the card and installed from the settings' Firmware row. It must restart into the
-   new version, confirm itself and keep its settings.
+   new version, confirm itself and keep its settings. `tests/pico/bench_update.py` does all of it, with CI's UF2
+   for the pushed HEAD (after its Firmware run), listening on the link through the restart:
+
+   ```
+   timeout 900 tests/pico/bench_update.py            # [--last vX.Y.Z] [--uf2 FILE] [--keep-file] [--no-link]
+   ```
+
+   It needs an OpenOCD server and `build-tests/fwinfo`, and a udev rule on the PC that gives the card straight back
+   to the unit when it connects (the unit lends it whenever it connects to the PC, which the script makes it do
+   many times). As `/etc/udev/rules.d/99-rmfe-bench.rules`, with the unit's USB serial number (`udevadm info -a`
+   on its disk, `ATTRS{serial}`), then `udevadm control --reload`:
+
+   ```
+   ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1209", ATTR{idProduct}=="0001", ATTR{serial}=="SERIAL", RUN+="/usr/bin/touch /run/rmfe-bench-fresh"
+   SUBSYSTEM=="block", ENV{ID_VENDOR_ID}=="1209", ENV{ID_MODEL_ID}=="0001", ENV{ID_SERIAL_SHORT}=="SERIAL", ENV{UDISKS_AUTO}="0"
+   ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_VENDOR_ID}=="1209", ENV{ID_MODEL_ID}=="0001", ENV{ID_SERIAL_SHORT}=="SERIAL", RUN+="/bin/sh -c 'if rm /run/rmfe-bench-fresh 2>/dev/null; then /usr/bin/eject /dev/$parent; fi; true'"
+   ```
+
+   The first notes each connection; the third ejects the card the first time it appears after one, which gives it
+   back; the second stops the desktop mounting it. A lend from the menu (USB storage off, then on) stays the PC's.
 4. Tag it, `git tag -a vX.Y.Z -m "RMFloppyEmulator X.Y.Z"`, and push the tag. The workflow builds the firmware and
    the manual (calling `firmware.yml` and `manual.yml`), and fails if the tag isn't the version in `version.h` or
    isn't annotated, or if `tools/fwinfo` wouldn't install the UF2 as that version. It names the files
@@ -278,6 +297,7 @@ timeout 300 ctest --test-dir build-tests -L mame --output-on-failure
   | `verify` | RM's VERIFY, both sides (A: and C:): `06`, `0E`, and `02` for every record |
   | `format` | RM's FORMAT of drive B, double density: `0C`, `0D`, `0F`, and the formatted disc |
   | `format_qd` | the same in quad density: 80 tracks a side, drive bytes `41`/`43`; one declared difference (below) |
+  | `format_sd` | the same in single density: FM 16 x 128 on every track |
   | `fastcopy` | RM's FASTCOPY A to B, reformatting: `0C`, `0E`, `0F`, `03` |
   | `sysgen` | RM's SYSGEN A to B: `0E`, `03` |
   | `copyfile` | RM's COPYFILE A to B |
@@ -325,30 +345,37 @@ ninja -C build-pico-tests                                   # builds hil_firmwar
 timeout 300 tests/hil/run_hil.py build-pico-tests [--port LINK_PORT] [--console CONSOLE_PORT] [--log FILE]
 ```
 
-A USB serial adapter plays the 480Z on the link pins, at 3.3 V TTL, before the RS-232 transceiver. The tests were
-developed with an FTDI FT232R, which does 8E1 at exactly 125000. Since 2026-11-22 the link pins go through the
-transceivers to the real 480Z, so these tests and MAME in the loop need the adapter wired back in place of the
-transceivers' logic side; the real 480Z (`docs/acceptance.md`) stands in for them meanwhile. Its handshake pins are active low, like the
-transceiver's logic side, so the firmware is unchanged:
+A USB RS-232 adapter plays the 480Z through a lead into the unit's own link socket, so the tests take in the whole
+unit: the Pico 2, the board's two MAX3232s and the socket, at RS-232 levels. The adapter must do 8E1 at exactly
+125000 baud and bring out all of RTS, DTR, CTS and DCD; FTDI's FT232 adapters do (125000 is their 3 MHz / 24), but
+many cheap adapters leave out the handshake lines. A PC's DE-9 is a DTE, like the 480Z, so the lead is wired as the
+480Z's end of RM's lead (`docs/hardware.md`, "The unit's socket and the lead"), from a female DE-9 for the adapter
+to an 8-pin 262° DIN plug for the unit:
 
-| FT232R | Pico 2 | 480Z role |
-|---|---|---|
-| TXD → | GP5 (UART1 RX), pin 7 | TxD |
-| RXD ← | GP4 (UART1 TX), pin 6 | RxD |
-| RTS# → | GP8, pin 11 | RTS (reset) |
-| DTR# → | GP9, pin 12 | DTR (the unit may send) |
-| CTS# ← | GP6, pin 9 | CTS (the unit is waiting) |
-| DCD# ← | GP7, pin 10 | DCD |
-| GND | GND, pin 8 | |
+| Adapter DE-9 | | Unit DIN | The unit's signal | 480Z role |
+|---|---|---|---|---|
+| 3 TxD | → | 8 | TxD in (GP5) | TxD |
+| 2 RxD | ← | 3 | RxD out (GP4) | RxD |
+| 7 RTS | → | 5 | RTS in (GP8) | RTS (reset) |
+| 4 DTR | → | 7 | DTR in (GP9) | DTR (the unit may send) |
+| 8 CTS | ← | 1 | CTS out (GP6) | CTS (the unit is waiting) |
+| 1 DCD | ← | 2 | DCD out (GP7) | DCD |
+| 5 GND | — | 4 | signal earth | |
 
-The I/O voltage jumper is at 3.3 V, and VCC isn't connected.
+DE-9 pins 6 (DSR) and 9 (RI), and DIN pin 6, aren't connected. As with any lead, go by the numbers moulded on the
+connectors (a plug seen from its pins is the mirror image of the socket), and check each wire with a meter, DE-9
+pin to DIN pin, before plugging it in. At RS-232 levels an asserted line is
+positive at both ends, so the scripts' `rts`, `dtr`, `cts` and `cd` mean what they would at a real 480Z. The unit
+runs from its own supply as usual; the lead carries no power.
 
-The scripts find the probe's console port and the adapter by USB ID (the probe is `2e8a:000c`; the adapter is the
-one other USB serial port); `--console`/`--port`, or `RMFE_CONSOLE_PORT`/`RMFE_LINK_PORT`, name them instead.
+The lead was first used on 2026-12-19. Before that the tests ran with an FT232R wired to the link pins at 3.3 V
+TTL, in place of the transceivers' logic side (its handshake pins are active low, like that side's, so the firmware
+was the same). That rig didn't test the transceivers, and it didn't see the reset's glitch on the TX line (below).
 
 The scripts find the probe's console port and the adapter by USB ID: the probe is `2e8a:000c`, and the adapter is
-the one other USB serial port. `--console` and `--port`, or `RMFE_CONSOLE_PORT` and `RMFE_LINK_PORT`, name them
-instead.
+the one other USB serial port, leaving out the unit's own (`1209:0001`, the aux port). `--console` and `--port`, or
+`RMFE_CONSOLE_PORT` and `RMFE_LINK_PORT`, name them instead. While the tests run, nothing else may hold either port
+(a stray `rmfe-comms` or `minicom`), and the unit's link must be free: no 480Z on it.
 
 `run_hil.py` flashes `hil_firmware.elf` (`tests/hil/hil_firmware.c`), which is the real link driver and command layer
 with a made-up disc in drive A, shaped like the RM system disc and in the same pattern as `test_idc_disk`. The
@@ -373,14 +400,17 @@ adapter flags each received byte that has bad parity (termios `PARMRK`). The scr
 
 
 **With the SD card** (`tests/hil/run_hil_sd.py build/rmfloppyemulator.elf`): the device's own firmware, with its
-card, through the same adapter. The card has to be set up as follows (`docs/sd-card.md`):
-
-- `IDC.ROM`: a copy of `testdata/roms/IDC3-1I.ROM`.
-- `480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd`, the same as in `testdata/images/`.
-- `RMFE-TEST-B.IMD`: a copy of it, for the test to change.
-- `IMAGE_A.CFG` naming the first, and `IMAGE_B.CFG` naming the second.
-
-The test fails at once if the start-up report doesn't show these. It checks:
+card, through the same adapter. The tests that use the card keep their discs apart from the user's
+(`tests/hil/test_card.py`). Before each run, over USB (the card lent from the settings menu, and given back by an
+eject, which needs the bench's udev rule: "Releases", above), fresh copies of `testdata/images/`'s system disc go
+into the card's `RMFE-TEST/` folder, `480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd` for drive A and
+`RMFE-TEST-B.IMD` for B, and `IMAGE_A.CFG` and `IMAGE_B.CFG` are pointed at them, wherever the unit reads those (the
+root, or `RMFE/` if the card has that folder, `docs/sd-card.md`). The user's two files are kept first in
+`testdata/linked/card-backup.json`, and put back at the end, failure or not; `run_mame_linked.py --restore` puts
+them back if a run was cut short. The user's own images are never opened: before anything is written to a drive, the
+start-up report must show the test's two discs in A and B. The card also needs the IDC ROM, `IDC3-1I` as in
+`testdata/roms/`, where `RMFE.CFG`'s `idc-rom` says. `run_hil_sd.py` flashes the `.elf` at the flash's start, so
+put the unit back with `install_slots.py` afterwards ("Firmware updates", above). It checks:
 
 - `FF` sends the boot block, byte for byte against the ROM's own layout (length at `1B28`, block at `1B2A`)
 - every record of CP/M's A: and C:, the two sides of drive A's disc (2840: on each, track 0 FM, then 1–39 MFM),
@@ -458,8 +488,8 @@ firmware with its card, as for `run_hil_sd.py`, plays the disc unit instead of M
 
 ```
 cd $RMFE_MAME_SRC && git apply $REPO/tools/mame/rmfe_link.patch     # once; MAME's tree, then rebuild rm480z
-RMFE_MAME=.../rm480z timeout 3000 tests/hil/run_mame_linked.py tests/mame/scenarios/{boot,read,pip_b,write,verify,format}.scn
-tests/hil/run_mame_linked.py --restore                              # put the card back after --keep-card or a failure
+RMFE_MAME=.../rm480z timeout 4000 tests/hil/run_mame_linked.py tests/mame/scenarios/{boot,read,pip_b,write,verify,format,format_sd,format_qd}.scn
+tests/hil/run_mame_linked.py --restore                              # the user's IMAGE files back, if a run was cut short
 ```
 
 - `tools/mame/rmfe_link.patch` adds `rmfe_link`, an RS-232 slot device for the 480Z's disc port. It relays bytes
@@ -471,15 +501,24 @@ tests/hil/run_mame_linked.py --restore                              # put the ca
   unit only learns of a change a millisecond or so later through USB (`docs/protocol.md`, "Flow control").
   `RMFE_LINK_LOG` logs the link with MAME's emulated time; `RMFE_LINK_DTR_SLACK=n` lets n more bytes through after
   DTR drops, to test what the 480Z tolerates.
-- `tools/mame/link_bridge.py` connects that socket to the FT232R (low-latency mode), mirrors the 480Z's RTS and DTR
+- `tools/mame/link_bridge.py` connects that socket to the adapter (low-latency mode), mirrors the 480Z's RTS and DTR
   onto the adapter's, and polls the adapter's CTS and DCD back into MAME. It can be used on its own, with MAME
   started by hand (with a window, to use the 480Z interactively).
-- `run_mame_linked.py` runs each scenario at real speed, windowless, and restarts the Pico first if an OpenOCD
-  server is running. It fails if MAME falls below 95% of real speed, if the link is still busy in the last
-  second, or if any record of either drive, read back through the link afterwards, differs from the disc MAME's
-  own unit left (`testdata/traces/<name>.<drive>.imd`; the original for a drive the scenario doesn't use). It
-  then puts every changed record back, paced by CTS as the 480Z sends, so the card stays set up. Only scenarios
-  whose discs are the card's (the system disc in A, a copy in B) can run; the others are refused.
+- `run_mame_linked.py` sets up the card's test discs as `run_hil_sd.py` does (above), runs each scenario at real
+  speed, windowless, and restarts the Pico first through an OpenOCD server, which it needs. Before each, the
+  start-up report must show the test's two discs in A and B, or it stops: the put-back below rewrites whatever disc
+  is in the drive (on 2026-12-19, before the test had its own folder, it rewrote the card's first image, which the
+  unit had put in A for want of an `IMAGE_A.CFG` where it looks). It fails if MAME falls below 95% of real speed, if the link is still busy
+  in the last second, or if either test disc, copied off the card over USB afterwards, differs from the disc MAME's
+  own unit left (`testdata/traces/<name>.<drive>.imd`; the original for a drive the scenario doesn't use), compared
+  as level 2 compares them (`tests/mame/compare.py`: every track's sector IDs in order, each sector's data and
+  status, with the scenario's declared differences). So a reformat in single or quad density is checked like any
+  other; the copies are kept in `testdata/linked/<name>/`. Fresh copies then go onto the card for the next
+  scenario. Only scenarios whose discs are the test's (the system disc in A, a copy in B) can run; the others are
+  refused. A scenario with `drive-type B 80` (`format_qd`) has the unit's drive B set 80-track from the settings
+  menu while it runs (with `auto`, the card's 40-cylinder disc makes it a 40-track drive, and FORMAT wouldn't offer
+  quad density), and the user's setting is put back; the user's value is kept in the same backup. At the end it
+  puts the user's `IMAGE_A.CFG` and `IMAGE_B.CFG` back and restarts the unit with the user's discs.
 - It compares the bytes the 480Z sent and received with the MAME reference trace, and prints each difference, but
   they aren't failures: with the card's drives 40-track (`drive-a = auto`), `06`'s format byte is `02`, not
   MAME's `0A`, and CP/M then takes a slightly different path (an extra log-in and read after each warm boot).

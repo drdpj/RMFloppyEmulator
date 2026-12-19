@@ -3,7 +3,9 @@
 # side's cylinder 0 sector 01. "Format completed".
 drive A 480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd
 drive B 480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd
-seconds 160
+# MAME's unit is done at 131 s. Ours takes nearer 185 s: the image grows from 40 cylinders to 80, so the IMD file is
+# written anew for each track formatted (disk_imd_rewrite), 1.1 s rising to 2.2 s as it grows.
+seconds 210
 type 2.0 B
 type 12 FORMAT\r
 type 18 \r
@@ -16,3 +18,6 @@ type 34 Y
 # sectors there; we format the track asked for (docs/protocol.md, "Switching a drive from double to quad
 # density"; owner's decision, 2026-11-21).
 differs B 0 0 02-10 IDC seek bug after DD->QD: MAME keeps the old data, we format the track (docs/protocol.md)
+# Linked to the real unit, drive B is set 80-track for this (drive-b = 80): with auto, the card's 40-cylinder
+# disc would make it 40-track, and FORMAT wouldn't offer quad density.
+drive-type B 80

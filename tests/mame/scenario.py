@@ -39,6 +39,11 @@ material: image names, timings and keystrokes only.
                                                                what it has
     snap 20 30                                                 screen snapshots at those times, kept by
                                                                make_traces.py (for writing scenarios)
+    drive-type B 80                                            the scenario needs that drive 80-track (quad
+                                                               density). Only the linked run (tests/hil/
+                                                               run_mame_linked.py) uses it, setting the unit's
+                                                               drive-b for the scenario: MAME's drives, and our
+                                                               replay's, are always 80-track
 
 The trace and the images MAME leaves are kept in testdata/traces/ as <name>.trace and <name>.<drive>.<ext>.
 """
@@ -68,6 +73,7 @@ class Scenario:
         self.drops = []  # (drive, cylinder, side, sector ID)
         self.differs = []  # (drive, cylinder, side, first ID, last ID, reason)
         self.busy_at_end = None  # the reason, if the link may be busy at the end
+        self.drive_types = {}  # 'A'/'B' -> '40' or '80': the unit's drive-a/drive-b in the linked run
         for n, line in enumerate(self.path.read_text().splitlines(), 1):
             line = line.strip()
             if not line or line.startswith("#"):
@@ -97,6 +103,11 @@ class Scenario:
                     if not rest.strip():
                         raise ValueError("busy-at-end needs a reason")
                     self.busy_at_end = rest.strip()
+                elif word == "drive-type":
+                    letter, kind = rest.split()
+                    if letter not in ("A", "B") or kind not in ("40", "80"):
+                        raise ValueError("drive-type takes A or B, then 40 or 80")
+                    self.drive_types[letter] = kind
                 elif word == "snap":
                     self.snaps += [float(x) for x in rest.split()]
                 elif word == "seconds":

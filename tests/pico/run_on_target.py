@@ -46,6 +46,7 @@ OPENOCD = ["openocd", "-f", "interface/cmsis-dap.cfg", "-f", "target/rp2350.cfg"
 TCL_PORT = 6666
 
 PROBE_USB_ID = (0x2E8A, 0x000C)  # Raspberry Pi Debugprobe (CMSIS-DAP): its USB serial port bridges the console
+UNIT_USB_ID = (0x1209, 0x0001)  # the unit's own USB serial (the aux port, src/pico/usb_disk.c): never the link
 
 # Resetting the RP2350 (docs/testing.md, "Resetting the Pico 2"). OpenOCD's `reset` asserts SYSRESETREQ on each core in
 # turn, 50 ms apart, and on the RP2350 SYSRESETREQ resets only its own core (datasheet; raspberrypi/openocd PR 153).
@@ -66,12 +67,12 @@ RESET_CHIP = (f"mww 0x{PSM_WDSEL:08x} 0x{WDSEL_ALL_BUT_OSCILLATORS:08x}; mww 0x{
 def find_port(what, given=None):
     """The serial port for 'console' (the probe's bridge to the target's debug console) or 'link' (the USB serial
     adapter playing the 480Z): as given, else from RMFE_CONSOLE_PORT / RMFE_LINK_PORT, else found by USB ID (the
-    probe's, and the one other USB serial port). Stops if that isn't clear."""
+    probe's, and the one other USB serial port that isn't the unit's own). Stops if that isn't clear."""
     env = "RMFE_CONSOLE_PORT" if what == "console" else "RMFE_LINK_PORT"
     if given or os.environ.get(env):
         return given or os.environ[env]
     from serial.tools import list_ports
-    usb = [p for p in list_ports.comports() if p.vid is not None]
+    usb = [p for p in list_ports.comports() if p.vid is not None and (p.vid, p.pid) != UNIT_USB_ID]
     found = [p for p in usb if ((p.vid, p.pid) == PROBE_USB_ID) == (what == "console")]
     if len(found) != 1:
         sys.exit(f"can't tell which serial port is the {'probe' if what == 'console' else '480Z adapter'}: "

@@ -27,8 +27,8 @@ Unless --once, the bridge waits for MAME again after it disconnects, so a hard r
 reconnects, carries on. After restarting the bridge itself, hard-reset MAME.
 
 The bridge relays the 480Z's bytes to the adapter and the unit's back, mirrors the 480Z's RTS and DTR onto the
-adapter's, and reports the adapter's CTS and DCD (the unit's DTR and RTS) back to MAME. The adapter is wired to the
-Pico's link pins as for the level-3 tests (docs/testing.md section 4), and follows the link's rate (9600 or
+adapter's, and reports the adapter's CTS and DCD (the unit's DTR and RTS) back to MAME. The adapter is connected to the
+unit's link socket as for the level-3 tests (docs/testing.md section 4), and follows the link's rate (9600 or
 125000, 8E1) as MAME's device tells it. Messages are two bytes, a type and a value (rmfe_link.cpp):
 
     MAME -> bridge   'T' b  byte from the 480Z     'H' l  bit 0 RTS, bit 1 DTR     'B' f  0 = 9600, 1 = 125000
@@ -158,7 +158,7 @@ class Bridge:
             self.send(b"".join(bytes([ord("R"), b]) for b in out))
 
     def watch_lines(self):
-        """The unit's lines, polled: each TIOCMGET asks the FT232R for its modem status (a USB control transfer,
+        """The unit's lines, polled: each TIOCMGET asks the adapter for its modem status (a USB control transfer,
         a few hundred microseconds). TIOCMIWAIT would be cheaper, but ftdi_sio misses changes with it: it never
         woke for the unit's CTS coming back after go-fast, so the 480Z waited for ever."""
         buf = struct.pack("I", 0)
@@ -193,7 +193,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--listen", default=os.environ.get("RMFE_LINK", "127.0.0.1:4480"),
                     help="where MAME connects (default RMFE_LINK, or 127.0.0.1:4480)")
-    ap.add_argument("--port", help="the adapter on the link pins (default: found by USB ID, or RMFE_LINK_PORT)")
+    ap.add_argument("--port", help="the adapter on the unit's link socket (default: by USB ID, or RMFE_LINK_PORT)")
     ap.add_argument("--log", type=pathlib.Path, help="log every event with its time")
     ap.add_argument("--once", action="store_true", help="exit when MAME disconnects (default: wait for another)")
     args = ap.parse_args()
