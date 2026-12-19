@@ -25,12 +25,17 @@
  * FM 16 x 128, the rest MFM 9 x 512, IDs from 1. Every data byte says where it is (hil_pattern below; run_hil.py
  * has its own copy). Tracks are made from the pattern on demand; written tracks are kept, up to HIL_KEPT.
  * Drive B is empty.
+ *
+ * Console key R restarts the chip the way the firmware does after an update from the card (link_uart_hold_for_restart,
+ * then the boot ROM's reboot), for run_hil.py's check that the 480Z hears nothing then.
  */
 #include <stdio.h>
 #include <string.h>
 
+#include "boot/picoboot_constants.h"
 #include "core/disk.h"
 #include "core/idc.h"
+#include "pico/bootrom.h"
 #include "pico/link_uart.h"
 #include "pico/stdlib.h"
 
@@ -122,12 +127,22 @@ static uint32_t d_position(void *ctx, unsigned drive) {
 
 static const idc_drives_t drives = {NULL, d_present, d_cylinders, d_load, d_save, d_position};
 
+/* The link's idle function: between commands. */
+static void poll_console(void) {
+    if (getchar_timeout_us(0) != 'R') return;
+    printf("RMFE-HIL restarting\n");
+    stdio_flush();
+    link_uart_hold_for_restart();
+    (void)rom_reboot(REBOOT2_FLAG_REBOOT_TYPE_NORMAL | REBOOT2_FLAG_NO_RETURN_ON_SUCCESS, 10, 0, 0);
+}
+
 int main(void) {
     stdio_init_all();
     gpio_init(PICO_DEFAULT_LED_PIN);
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
 
     link_uart_init();
+    link_uart_set_idle(poll_console);
     idc_init(&idc, link_uart_io(), NULL, 0);
     idc_set_drives(&idc, &drives);
     printf("RMFE-HIL ready: made-up disc in drive A\n");

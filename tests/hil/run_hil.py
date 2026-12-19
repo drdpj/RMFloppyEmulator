@@ -21,14 +21,16 @@ usage: run_hil.py BUILD_DIR [--port LINK_PORT] [--console CONSOLE_PORT] [--log F
 Flashes BUILD_DIR/hil_firmware.elf (tests/hil/hil_firmware.c, built by tests/pico/) through the probe, then plays
 the 480Z through a USB serial adapter wired to the link pins at 3.3 V (docs/testing.md section 4): TXD, RXD, RTS,
 DTR, CTS and DCD. It checks, over the real UART and pins:
-  - the unit sends nothing at power-up;
+  - at power-up, nothing but the reset's glitch: at most two bytes, before the link is set up, and nothing after;
   - 8E1 both ways, at 9600 and 125000 baud, and the switch after 00 -> 5A 00 01;
   - single bytes with bad parity are taken (the IDC ignores parity there), and every byte the unit sends has even
     parity (the adapter, set to odd, flags each one);
   - CTS asserted only while the unit waits for a byte, and the unit sending only while DTR is asserted;
   - records read (02) with the right data, and the time each takes;
   - a record written (04) with one bad-parity byte is answered FF and taken again, then reads back right;
-  - RTS asserted mid-command abandons it and puts the unit back at 9600.
+  - RTS asserted mid-command abandons it and puts the unit back at 9600;
+  - a restart by the firmware itself (console key R, as after an update from the card) sends nothing at all, and
+    the unit answers at 9600 afterwards.
 Expected data comes from the disc's pattern (hil_firmware.c, copied here) and the 2:1 MFM skew
 (docs/protocol.md), not from the unit. Fails on any mismatch; prints the git hash with the results.
 """
@@ -237,6 +239,50 @@ def run(far, c):
     c.check(bytes(b for b, _ in got[3:]) == expected_record(8, 2), "the abandoned write changed nothing")
 
 
+def wait_ready(console, timeout=5):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if b"RMFE-HIL ready" in console.readline():
+            return True
+    return False
+
+
+# At power-up the link's TX pin is at the RP2350's reset default, a pull-down, until link_uart_init: through the
+# transceiver the far end hears a space, read as a byte or two (00, or what a shorter dip makes of one: 18 00 has been
+# seen). That is the hardware, and no firmware runs early enough to stop it (docs/testing.md section 4). So: at most
+# two bytes, all of them before the link is set up, and nothing after.
+POWER_UP_GLITCH_MAX = 2
+
+
+def check_power_up(c, far, console):
+    if not wait_ready(console):
+        sys.exit("the HIL firmware didn't start (no 'RMFE-HIL ready' on the console)")
+    time.sleep(0.1)  # the adapter hands on what it has within its 16 ms latency timer
+    glitch = far.recv(16, timeout=0.05)  # DTR has been up all along, so the unit could have sent
+    c.check(len(glitch) <= POWER_UP_GLITCH_MAX, f"at power-up, no more than the reset's glitch ({POWER_UP_GLITCH_MAX}"
+            " bytes at most, before the link is set up)", f"it sent {hexs(glitch)}")
+    if glitch:
+        print(f"        the reset's glitch: {hexs(glitch)}")
+    after = far.recv(16, timeout=0.5)
+    c.check(after == [], "nothing once the link is set up", f"it sent {hexs(after)}")
+    far.drop_input()
+
+
+def check_own_restart(c, far, console):
+    print("the firmware's own restart")
+    far.line(9600, serial.PARITY_EVEN)
+    far.drop_input()
+    console.reset_input_buffer()
+    console.write(b"R")
+    ok = wait_ready(console)
+    c.check(ok, "the unit restarts on console key R")
+    time.sleep(0.5)
+    said = far.recv(16, timeout=0.05)
+    c.check(said == [], "the firmware's own restart sends nothing at all", f"it sent {hexs(said)}")
+    far.send([0x11])
+    expect(c, far, 2, [0x00, 0x31], "after it, 11 at 9600: 00 31")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("build", type=pathlib.Path)
@@ -261,19 +307,13 @@ def main():
             server = run_on_target.socket.create_connection(("localhost", run_on_target.TCL_PORT), timeout=60)
         except OSError:
             server = None
+        far.drop_input()
         run_on_target.flash(elf, server)
-        end, ready = time.monotonic() + 5, False
-        while time.monotonic() < end and not ready:
-            ready = b"RMFE-HIL ready" in console.readline()
-        if not ready:
-            sys.exit("the HIL firmware didn't start (no 'RMFE-HIL ready' on the console)")
-
-    c = Checks()
-    time.sleep(0.1)
-    said = far.recv(16, timeout=0.1)  # DTR has been up all along, so the unit could have sent
-    c.check(said == [], "the unit says nothing at power-up", f"it sent {hexs(said)}")
-    far.drop_input()
-    run(far, c)
+        c = Checks()
+        print("power-up")
+        check_power_up(c, far, console)
+        run(far, c)
+        check_own_restart(c, far, console)
     far.p.close()
     lines = [f"git {git}", f"{c.passed} passed, {len(c.failures)} failed"] + [f"FAIL {f}" for f in c.failures]
     print("\n" + "\n".join(lines[1:]))

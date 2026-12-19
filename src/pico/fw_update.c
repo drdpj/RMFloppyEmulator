@@ -392,6 +392,7 @@ sd_step_t fw_update_step(const char **why) {
 _Noreturn void fw_update_restart(void) {
     printf("FW: restarting into slot %c\n", 'A' + target);
     stdio_flush();
+    link_uart_hold_for_restart(); /* the 480Z hears nothing */
     (void)rom_reboot(REBOOT2_FLAG_REBOOT_TYPE_FLASH_UPDATE | REBOOT2_FLAG_NO_RETURN_ON_SUCCESS, 10,
                      XIP_BASE + target_start, 0);
     for (;;)

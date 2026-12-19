@@ -35,6 +35,7 @@
 #include <stdio.h>
 
 #include "hardware/gpio.h"
+#include "hardware/structs/pads_bank0.h"
 #include "hardware/sync.h"
 #include "hardware/timer.h"
 #include "hardware/uart.h"
@@ -334,6 +335,16 @@ static void init_output(unsigned pin, bool asserted) {
 static void init_input(unsigned pin) {
     gpio_init(pin);
     gpio_pull_up(pin); /* an unplugged 480Z reads as deasserted (link_uart.h) */
+}
+
+/* The pin is driven at mark by its IO_BANK0 override, then its pad is isolated, which latches the pad as it is
+ * through the reset and the boot ROM. link_uart_init's gpio_set_function gives the pin to the UART (which idles at
+ * mark) and only then takes the isolation off, so the line never drops. */
+void link_uart_hold_for_restart(void) {
+    gpio_set_outover(LINK_UART_PIN_TX, GPIO_OVERRIDE_HIGH);
+    gpio_set_oeover(LINK_UART_PIN_TX, GPIO_OVERRIDE_HIGH);
+    busy_wait_us(10); /* the pad driving mark, before it is latched */
+    hw_set_bits(&pads_bank0_hw->io[LINK_UART_PIN_TX], PADS_BANK0_GPIO0_ISO_BITS);
 }
 
 void link_uart_init(void) {

@@ -80,6 +80,12 @@ void link_uart_set_stalled(void (*fn)(void));
  * the idle function returns. Core 0 only. */
 void link_uart_hold_off(void);
 
+/* For just before the firmware restarts the chip itself (a watchdog reset): holds the 480Z's RxD at mark through the
+ * reset and the boot ROM, until link_uart_init gives the pin to the UART again. Otherwise the pin is at its reset
+ * default from the reset on, a pull-down, which the transceiver sends as a space: a stray byte (00) at the 480Z. A
+ * power-on can't be helped: there the pin is at its default before anything runs (docs/testing.md, section 4). */
+void link_uart_hold_for_restart(void);
+
 /* Prints the last few exchanges (from one reset by the 480Z to the next) on the console: bytes in and out, bad
  * parity, waits for DTR, and how long the link was quiet before each ended. For debugging on the real 480Z; may be
  * called from either core. */

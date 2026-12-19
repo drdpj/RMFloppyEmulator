@@ -354,7 +354,12 @@ instead.
 with a made-up disc in drive A, shaped like the RM system disc and in the same pattern as `test_idc_disk`. The
 adapter flags each received byte that has bad parity (termios `PARMRK`). The script checks:
 
-- the unit sends nothing at power-up
+- at power-up, nothing but the reset's glitch: at most two bytes, all before the link is set up, and nothing after.
+  From reset until `link_uart_init` the link's TX pin is at the RP2350's reset default, a pull-down, which the
+  transceiver sends as a space, so the far end hears a byte or two (`00`; `18 00` has been seen). That is the
+  hardware, which is settled, and no firmware runs early enough to stop it; it has never troubled a real 480Z,
+  including the acceptance checks that switch the unit off and on in the middle of things (`docs/acceptance.md`).
+  (A rig wired to the pins without the transceiver hears nothing at all.)
 - 8E1 at 9600 and at 125000, and the switch after `00` → `5A 00 01`
 - a single byte with bad parity is taken, as the IDC does; everything the unit sends has even parity, so the adapter,
   set to odd, flags every byte
@@ -362,6 +367,9 @@ adapter flags each received byte that has bad parity (termios `PARMRK`). The scr
 - 36 records read (`02`), with the data checked against the pattern and the 2:1 skew, and their times
 - a record written (`04`) with one bad-parity byte is answered `FF` and taken again, and reads back after `08`
 - RTS asserted in the middle of a write abandons it, and a `00` sent at 9600 straight away is answered
+- a restart by the firmware itself (console key `R`, the way the firmware restarts after an update from the card)
+  sends nothing at all: `link_uart_hold_for_restart` holds the line at mark through the reset; then `11` at 9600 is
+  answered
 
 
 **With the SD card** (`tests/hil/run_hil_sd.py build/rmfloppyemulator.elf`): the device's own firmware, with its
