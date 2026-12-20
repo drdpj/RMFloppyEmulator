@@ -32,7 +32,8 @@ usage: bench_update.py [--last vX.Y.Z] [--uf2 FILE] [--keep-file] [--console POR
   5. Installs it from the settings' Firmware row, listening on the link as a 480Z would (unless --no-link). The
      console must show it written, restarted into, newly installed and confirmed, and no restart in the 20 s after
      (a firmware that didn't confirm itself would be replaced by the old one at 16.7 s).
-  6. Reads the settings again: they must be as before. The link must have been quiet through the restart if the
+  6. Reads the settings again: each must be as before (matched by label: a new version may add options, which are
+     printed). The link must have been quiet through the restart if the
      version restarting (the last one) holds the line through it (1.6.1 and later; before, one 00 is expected).
   7. Deletes the UF2 from the card (unless --keep-file) and gives the card back.
 
@@ -224,6 +225,19 @@ def settings_rows(con):
             return seen
         con.keys("+")
     raise Failed("no Firmware row in the settings")
+
+
+def settings_by_label(rows):
+    """The settings' rows (settings_rows) as label: value, without the scroll markers, which move with the rows, or
+    the Firmware row, which names the update on the card. Every option the old version has must come back with its
+    value; a new version may add options (a row the old one hasn't got), which are printed."""
+    out = {}
+    for t in rows:
+        if t.startswith(("Firmware", "Running")):
+            continue
+        label, _, value = t.rstrip(" \x04\x05").partition("  ")
+        out[label] = value.strip()
+    return out
 
 
 def to_row(con, label):
@@ -480,10 +494,11 @@ def check(args, con, server, link, work):
     print(f"{new} installed from the card, confirmed, and still running 20 s later")
 
     after = settings_rows(con)
-    same = [a for a in after if not a.startswith(("Firmware", "Running"))]
-    if same != [b for b in before if not b.startswith(("Firmware", "Running"))]:
+    was, now = settings_by_label(before), settings_by_label(after)
+    if any(now.get(label) != value for label, value in was.items()):
         raise Failed(f"the settings changed:\n  before {before}\n  after  {after}")
-    print("the settings are as before")
+    added = [f"{label} {value}".strip() for label, value in now.items() if label not in was]
+    print("the settings are as before" + (f"; new in {new}: {', '.join(added)}" if added else ""))
 
     if link:
         if vtuple(last) >= QUIET_FROM and heard:
