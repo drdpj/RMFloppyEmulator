@@ -96,7 +96,8 @@ draft release by `.github/workflows/release.yml` and published by hand once the 
 1. Write the notes in `release-notes/vX.Y.Z.md`, wrapped at 118 columns (GitHub keeps the line breaks), in the
    last release's shape: which case is yours (a unit on 1.5.0 or later updates from the SD card; a new one, or one
    on 1.4.1 or earlier, needs the partition table and the firmware over BOOTSEL), what's changed, what was checked
-   and what wasn't, You need, Files. A new setting or feature bumps the minor version; the patch is for fixes only.
+   and what wasn't, You need, Files. A new feature bumps the minor version. The patch is for fixes, and for small
+   completions of an existing feature (1.6.3 gave the TFT 1.6.0's Rotate 180), even when they add a setting's value.
 2. Commit "Version X.Y.Z: ...", changing `src/core/version.h` (and adding the notes), and push it. Its Firmware run
    keeps the UF2 the release will ship, as the tag will be on the same commit.
 3. On the bench, before tagging: the unit tests on the Pico 2 for the modules changed, and the user's update path:
