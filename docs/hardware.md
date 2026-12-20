@@ -30,7 +30,8 @@ B changing before A.
   driver keeps ST7789 possible. The module also has an SD slot on its own pins and an XPT2046 touch controller
   (`T_` pins). **The touch controller is not used** (owner, 2026-11-21): the knob is the only input, and its own chip select
   keeps it off the bus. Its pins stay unconnected. The module's SD slot can hold the card, or a separate socket can
-  ("Wiring the SD card").
+  ("Wiring the SD card"). One mounted upside down can be turned round: Rotate 180 in the settings menu, or
+  `display-type = tft-rotate` (`docs/sd-card.md`).
   Or instead, a small I2C OLED, 128 x 64 or 128 x 32 (below, "An OLED instead of the TFT").
 - **Backlight:** the module switches its own. Its `LED` pin goes through a 1 kΩ resistor (R6) to the base of an
   S8050 (Q1, marked `J3Y`), which switches the LEDs' cathodes through 10 Ω (R5). The anodes are fed from the

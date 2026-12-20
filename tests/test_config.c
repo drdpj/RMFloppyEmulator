@@ -238,7 +238,7 @@ static void test_display_type_takes_each_kind_and_an_oled_turned_round(void) {
     TEST_ASSERT_EQUAL_UINT(0, nwarn);
 }
 
-/* auto-rotate is ours (FlashFloppy's auto has no suffix): an OLED found is turned round. */
+/* auto-rotate is ours (FlashFloppy's auto has no suffix): whichever display is found is turned round. */
 static void test_display_type_auto_rotate_is_auto_turned_round(void) {
     parse("display-type = auto-rotate\n");
     TEST_ASSERT_EQUAL(CONFIG_DISPLAY_AUTO, c.display);
@@ -246,7 +246,15 @@ static void test_display_type_auto_rotate_is_auto_turned_round(void) {
     TEST_ASSERT_EQUAL_UINT(0, nwarn);
 }
 
-/* The menu's Rotate 180 changes only -rotate: the kind stays, and the TFT, which doesn't turn, stays as it is. */
+/* tft-rotate is ours too (FlashFloppy has no TFT): the TFT turned round. */
+static void test_display_type_tft_rotate_is_the_tft_turned_round(void) {
+    parse("display-type = TFT-Rotate\n");
+    TEST_ASSERT_EQUAL(CONFIG_DISPLAY_TFT, c.display);
+    TEST_ASSERT_TRUE(c.display_rotate);
+    TEST_ASSERT_EQUAL_UINT(0, nwarn);
+}
+
+/* The menu's Rotate 180 changes only -rotate: the kind stays. */
 static void test_rotate_180_keeps_the_display_kind(void) {
     static const struct {
         const char *line;
@@ -256,7 +264,7 @@ static void test_rotate_180_keeps_the_display_kind(void) {
         {"display-type = oled-128x32\n", "oled-128x32-rotate", "oled-128x32", CONFIG_DISPLAY_OLED_128X32},
         {"display-type = oled-128x64-rotate\n", "oled-128x64-rotate", "oled-128x64", CONFIG_DISPLAY_OLED_128X64},
         {"display-type = auto\n", "auto-rotate", "auto", CONFIG_DISPLAY_AUTO},
-        {"display-type = tft\n", "tft", "tft", CONFIG_DISPLAY_TFT},
+        {"display-type = tft\n", "tft-rotate", "tft", CONFIG_DISPLAY_TFT},
     };
     for (size_t k = 0; k < sizeof want / sizeof want[0]; k++) {
         parse(want[k].line);
@@ -264,7 +272,7 @@ static void test_rotate_180_keeps_the_display_kind(void) {
         TEST_ASSERT_EQUAL_STRING(want[k].no, config_item_value(&c, CONFIG_ITEM_ROTATE, 1));
         config_item_set(&c, CONFIG_ITEM_ROTATE, 0);
         TEST_ASSERT_EQUAL(want[k].kind, c.display);
-        TEST_ASSERT_EQUAL(want[k].kind != CONFIG_DISPLAY_TFT, c.display_rotate);
+        TEST_ASSERT_TRUE(c.display_rotate);
         config_item_set(&c, CONFIG_ITEM_ROTATE, 1);
         TEST_ASSERT_EQUAL(want[k].kind, c.display);
         TEST_ASSERT_FALSE(c.display_rotate);
@@ -272,15 +280,14 @@ static void test_rotate_180_keeps_the_display_kind(void) {
     TEST_ASSERT_EQUAL_UINT(0, nwarn);
 }
 
-/* Only an OLED, or auto, turns round; FlashFloppy's LCDs and other suffixes aren't ours. */
+/* FlashFloppy's LCDs and other suffixes aren't ours, nor is a suffix on its own. */
 static void test_display_type_rejects_the_rest_and_keeps_the_last(void) {
-    parse("display-type = oled-128x32-rotate\ndisplay-type = tft-rotate\ndisplay-type = lcd-16x02\n"
-          "display-type = oled-128x64-narrow\ndisplay-type = -rotate\n");
+    parse("display-type = oled-128x32-rotate\ndisplay-type = lcd-16x02\ndisplay-type = oled-128x64-narrow\n"
+          "display-type = -rotate\ndisplay-type = tft-rotate-rotate\n");
     TEST_ASSERT_EQUAL(CONFIG_DISPLAY_OLED_128X32, c.display);
     TEST_ASSERT_TRUE(c.display_rotate);
     TEST_ASSERT_EQUAL_UINT(4, nwarn);
-    TEST_ASSERT_EQUAL_STRING("display-type must be auto, tft, oled-128x64 or oled-128x32 (auto or an OLED optionally "
-                             "with -rotate)",
+    TEST_ASSERT_EQUAL_STRING("display-type must be auto, tft, oled-128x64 or oled-128x32, optionally with -rotate",
                              warn_why[0]);
     TEST_ASSERT_EQUAL_UINT(2, warn_line[0]);
     TEST_ASSERT_EQUAL_UINT(5, warn_line[3]);
@@ -692,6 +699,7 @@ int main(void) {
     RUN_TEST(test_display_type_is_auto_by_default);
     RUN_TEST(test_display_type_takes_each_kind_and_an_oled_turned_round);
     RUN_TEST(test_display_type_auto_rotate_is_auto_turned_round);
+    RUN_TEST(test_display_type_tft_rotate_is_the_tft_turned_round);
     RUN_TEST(test_rotate_180_keeps_the_display_kind);
     RUN_TEST(test_display_type_rejects_the_rest_and_keeps_the_last);
     RUN_TEST(test_rotary_is_full_and_forward_by_default);

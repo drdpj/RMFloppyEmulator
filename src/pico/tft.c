@@ -94,6 +94,7 @@ static const uint32_t clocks_hz[] = {37500000u, 25000000u, 18750000u, 12500000u}
 static int dma_chan = -1;
 static uint32_t write_hz;
 static tft_controller_t identified;         /* what answered at the last tft_init */
+static bool rotated;                        /* the picture is turned 180 degrees (tft_set_rotate) */
 static uint8_t ramrd_shift;                 /* panels[identified].ramrd_shift */
 static uint16_t line[2][TFT_W * TFT_ROW_H]; /* one sent by DMA while the other is drawn */
 static unsigned next_line;
@@ -280,7 +281,15 @@ static tft_controller_t reset_and_identify(unsigned attempt) {
     return identify();
 }
 
-tft_controller_t tft_init(uint32_t *clock_hz) {
+/* The panel's MADCTL, turned round if rotated: the row and column orders both reversed, a 180-degree turn of the whole
+ * panel, which needs no window offset on either controller (each has exactly 320 x 240 of RAM). */
+static uint8_t madctl(void) {
+    uint8_t m = panels[identified].madctl;
+    return rotated ? (uint8_t)(m ^ (MADCTL_MX | MADCTL_MY)) : m;
+}
+
+tft_controller_t tft_init(bool rotate, uint32_t *clock_hz) {
+    rotated = rotate;
     gpio_set_function(TFT_PIN_LED, GPIO_FUNC_PWM);
     uint slice = pwm_gpio_to_slice_num(TFT_PIN_LED);
     pwm_config pc = pwm_get_default_config();
@@ -316,7 +325,7 @@ tft_controller_t tft_init(uint32_t *clock_hz) {
     command(CMD_SLPOUT, NULL, 0);
     sleep_ms(120);
     command1(CMD_COLMOD, COLMOD_16BIT);
-    command1(CMD_MADCTL, panel->madctl);
+    command1(CMD_MADCTL, madctl());
     if (panel->invert) command(CMD_INVON, NULL, 0);
     command(CMD_NORON, NULL, 0);
     command(CMD_DISPON, NULL, 0);
@@ -326,6 +335,12 @@ tft_controller_t tft_init(uint32_t *clock_hz) {
     fill(0, 0, TFT_W, TFT_H, 0);
     *clock_hz = write_hz;
     return ctrl;
+}
+
+void tft_set_rotate(bool rotate) {
+    tft_wait(); /* a row still going is drawn the way it was started */
+    rotated = rotate;
+    command1(CMD_MADCTL, madctl());
 }
 
 bool tft_answering(void) {

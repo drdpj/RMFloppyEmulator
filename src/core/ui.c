@@ -378,38 +378,10 @@ static unsigned settings_rows(const ui_t *u) {
     return oled(u) ? list_rows(u) : UI_LIST_ROWS - 1u;
 }
 
-/* The settings' rows are numbered SET_ROW_* (the options' by config_item_t, then the flash's and the firmware's);
- * set_cursor and set_top count the rows shown, which on the TFT leave out Rotate 180, an OLED's alone. */
-static bool row_shown(const ui_t *u, unsigned row) {
-    return row != CONFIG_ITEM_ROTATE || oled(u);
-}
-
-static unsigned set_rows(const ui_t *u) {
-    unsigned n = 0;
-    for (unsigned row = 0; row < SET_ROWS; row++)
-        n += row_shown(u, row) ? 1u : 0u;
-    return n;
-}
-
-/* The row at a place in those shown (below set_rows), and the place of a row shown. */
-static unsigned row_at(const ui_t *u, unsigned at) {
-    for (unsigned row = 0; row < SET_ROWS; row++) {
-        if (row_shown(u, row) && at-- == 0) return row;
-    }
-    RMFE_ASSERT(false);
-    return 0u;
-}
-
-static unsigned place_of(const ui_t *u, unsigned row) {
-    unsigned at = 0;
-    for (unsigned r = 0; r < row; r++)
-        at += row_shown(u, r) ? 1u : 0u;
-    return at;
-}
-
-/* The row the cursor is on. */
+/* The settings' rows are numbered SET_ROW_*: the options' by config_item_t, then the flash's and the firmware's.
+ * set_cursor and set_top count them; every layout shows them all. */
 static unsigned picked(const ui_t *u) {
-    return row_at(u, u->set_cursor);
+    return u->set_cursor;
 }
 
 /* The choice shown for an option: the one being picked, the one being saved, or the one in force. */
@@ -507,7 +479,7 @@ static void row_hint(const ui_t *u, bool tft, char *out, size_t cap) {
 }
 
 static void draw_settings_rows(ui_t *u) {
-    unsigned shown = settings_rows(u), rows = set_rows(u);
+    unsigned shown = settings_rows(u), rows = SET_ROWS;
     /* the scroll marker's column: an OLED's last (it has none to spare), the TFT's next-to-last (in from the edge) */
     int width = oled(u) ? (int)UI_OLED_COLS - 1 : (int)UI_COLS - 2;
     for (unsigned k = 0; k < shown; k++) {
@@ -516,9 +488,8 @@ static void draw_settings_rows(ui_t *u) {
             set_row(u, row, UI_ATTR_NORMAL, "");
             continue;
         }
-        unsigned i = row_at(u, at);
         char text[UI_COLS + 1];
-        row_text(u, i, text, sizeof text);
+        row_text(u, at, text, sizeof text);
         char mark = ' ';
         if (strlen(text) > (size_t)width) {
             mark = text[width]; /* the row needs the last column itself */
@@ -928,7 +899,7 @@ static void move_setting(ui_t *u, int by) {
         return;
     }
     if (by < 0 && u->set_cursor > 0) u->set_cursor--;
-    if (by > 0 && u->set_cursor + 1 < set_rows(u)) u->set_cursor++;
+    if (by > 0 && u->set_cursor + 1 < SET_ROWS) u->set_cursor++;
     if (u->set_cursor < u->set_top) u->set_top = u->set_cursor;
     if (u->set_cursor >= u->set_top + settings_rows(u)) u->set_top = u->set_cursor - settings_rows(u) + 1;
 }
@@ -1051,14 +1022,7 @@ void ui_init(ui_t *u, dirlist_t *list, uint32_t now_ms) {
 
 void ui_set_layout(ui_t *u, ui_layout_t layout) {
     RMFE_ASSERT(u);
-    unsigned on = picked(u), top = row_at(u, u->set_top);
-    u->layout = layout;
-    /* the same rows, where the new layout has them (a row it hides: the next) */
-    u->set_cursor = place_of(u, on);
-    u->set_top = place_of(u, top);
-    if (u->set_cursor >= set_rows(u)) u->set_cursor = set_rows(u) - 1u;
-    if (u->set_top > u->set_cursor) u->set_top = u->set_cursor;
-    if (!row_shown(u, on)) u->editing = false;
+    u->layout = layout; /* the settings' cursor stays on its row: every layout has them all */
     for (unsigned row = 0; row < UI_ROWS; row++) {
         u->screen.text[row][0] = '\0'; /* not a padded row: drawn again whatever it holds */
         u->screen.attr[row] = 0xFF;

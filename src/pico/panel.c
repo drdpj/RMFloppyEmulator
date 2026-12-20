@@ -86,7 +86,7 @@ static rotary_t knob;
 static tft_controller_t controller;
 static uint32_t tft_hz;
 static bool on_oled;
-static bool oled_rotated;    /* the OLED's picture is turned 180 degrees (display-type's -rotate) */
+static bool rotated;         /* the picture, the OLED's or the TFT's, is turned 180 degrees (display-type's -rotate) */
 static unsigned oled_height; /* 64 or 32 */
 static uint32_t oled_hz;
 static bool lit; /* the display is lit, as last set */
@@ -269,7 +269,7 @@ static void console_key(uint32_t ms) {
             if (on_oled) {
                 uint8_t addr;
                 oled_height = oled_height == 64u ? 32u : 64u;
-                (void)oled_init(oled_height, oled_rotated, &addr, &oled_hz);
+                (void)oled_init(oled_height, rotated, &addr, &oled_hz);
                 lit = true; /* oled_init lights it */
                 oled_layout();
                 printf("UI: OLED 128x%u until the next start\n", oled_height);
@@ -302,8 +302,8 @@ static const char *request_name(ui_request_kind_t k) {
     return n ? n : "?";
 }
 
-/* The settings core 1 uses, as core 0 posts them: the knob, show-commands, and the OLED turned round. Each is taken
- * only when it changes, so the console's c (show-commands until the next start) holds until then. */
+/* The settings core 1 uses, as core 0 posts them: the knob, show-commands, and the display turned round. Each is
+ * taken only when it changes, so the console's c (show-commands until the next start) holds until then. */
 static void follow_settings(const config_t *c) {
     static bool seen;
     static config_t last;
@@ -311,10 +311,15 @@ static void follow_settings(const config_t *c) {
         rotary_init(&knob, c->rotary, c->rotary_reverse, now_ms());
     }
     if (seen && c->show_commands != last.show_commands) ui_set_options(&ui, c->show_commands);
-    if (on_oled && c->display_rotate != oled_rotated) {
-        oled_rotated = c->display_rotate;
-        oled_set_rotate(oled_rotated);
-        printf("UI: OLED %s\n", oled_rotated ? "turned round" : "upright");
+    if (c->display_rotate != rotated) {
+        rotated = c->display_rotate;
+        if (on_oled) {
+            oled_set_rotate(rotated); /* the OLED turns what it shows */
+        } else {
+            tft_set_rotate(rotated);
+            ui.screen.dirty = (1u << UI_ROWS) - 1u; /* the TFT doesn't: drawn again, the new way up */
+        }
+        printf("UI: display %s\n", rotated ? "turned round" : "upright");
     }
     last = *c;
     seen = true;
@@ -395,7 +400,7 @@ static void draw(void) {
 static void tft_recover_if_deaf(void) {
     if (tft_answering() || tft_answering()) return;
     printf("UI: display not answering: starting it again\n");
-    controller = tft_init(&tft_hz);
+    controller = tft_init(rotated, &tft_hz);
     printf("UI: display %s, %lu kHz\n", controller == TFT_UNKNOWN ? "still not answering" : "answers again",
            (unsigned long)(tft_hz / 1000u));
     ui.screen.dirty = (1u << UI_ROWS) - 1u;
@@ -430,11 +435,11 @@ static void oled_layout(void) {
 /* The OLED if display-type allows one and one answers; else the TFT. */
 static void display_init(void) {
     config_display_t want = settings->display;
+    rotated = settings->display_rotate;
     if (want != CONFIG_DISPLAY_TFT) {
         uint8_t addr;
         oled_height = want == CONFIG_DISPLAY_OLED_128X32 ? 32u : 64u;
-        oled_rotated = settings->display_rotate;
-        on_oled = oled_init(oled_height, oled_rotated, &addr, &oled_hz);
+        on_oled = oled_init(oled_height, rotated, &addr, &oled_hz);
         if (on_oled) {
             printf("UI: display OLED 128x%u at %02X, I2C %lu kHz\n", oled_height, addr,
                    (unsigned long)(oled_hz / 1000u));
@@ -442,7 +447,7 @@ static void display_init(void) {
         }
         if (want != CONFIG_DISPLAY_AUTO) printf("UI: no OLED answers at 3C or 3D: using the TFT\n");
     }
-    controller = tft_init(&tft_hz);
+    controller = tft_init(rotated, &tft_hz);
     printf("UI: display %s, %lu kHz\n",
            controller == TFT_ILI9341  ? "ILI9341"
            : controller == TFT_ST7789 ? "ST7789"

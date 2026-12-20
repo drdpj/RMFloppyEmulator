@@ -133,8 +133,8 @@ static bool parse_rotary(span_t v, config_rotary_t *kind, bool *reverse) {
     return true;
 }
 
-/* "auto", "tft", "oled-128x64" or "oled-128x32", auto or an OLED optionally followed by "-rotate" (FlashFloppy's
- * display-type, which has more suffixes, and LCDs, and no auto-rotate). */
+/* "auto", "tft", "oled-128x64" or "oled-128x32", each optionally followed by "-rotate" (FlashFloppy's display-type,
+ * which has more suffixes, and LCDs, and no auto-rotate or TFT). */
 static bool parse_display(span_t v, config_display_t *kind, bool *rotate) {
     static const char suffix[] = "-rotate";
     const size_t sn = sizeof suffix - 1u;
@@ -145,9 +145,7 @@ static bool parse_display(span_t v, config_display_t *kind, bool *rotate) {
     } else if (is(k, "oled-128x32")) {
         *kind = CONFIG_DISPLAY_OLED_128X32;
     } else if (is(k, "auto")) {
-        *kind = CONFIG_DISPLAY_AUTO; /* -rotate: if the display found is an OLED */
-    } else if (*rotate) {
-        return false; /* the TFT doesn't turn round */
+        *kind = CONFIG_DISPLAY_AUTO; /* -rotate: whichever display is found */
     } else if (is(k, "tft")) {
         *kind = CONFIG_DISPLAY_TFT;
     } else {
@@ -224,8 +222,7 @@ static const char *parse_option(config_t *c, span_t key, span_t v) {
         config_display_t kind;
         bool rotate;
         if (!parse_display(v, &kind, &rotate)) {
-            return "display-type must be auto, tft, oled-128x64 or oled-128x32 (auto or an OLED optionally with "
-                   "-rotate)";
+            return "display-type must be auto, tft, oled-128x64 or oled-128x32, optionally with -rotate";
         }
         c->display = kind;
         c->display_rotate = rotate;
@@ -584,7 +581,7 @@ static const char *display_text(config_display_t d, bool rotate) {
         case CONFIG_DISPLAY_AUTO:
             return rotate ? "auto-rotate" : "auto";
         case CONFIG_DISPLAY_TFT:
-            return "tft";
+            return rotate ? "tft-rotate" : "tft";
         case CONFIG_DISPLAY_OLED_128X64:
             return rotate ? "oled-128x64-rotate" : "oled-128x64";
         case CONFIG_DISPLAY_OLED_128X32:

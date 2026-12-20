@@ -53,10 +53,14 @@ typedef enum {
 } tft_controller_t;
 
 /* Sets up SPI1, the pins, DMA and the backlight's PWM (off); resets, identifies and switches on the controller (up to
- * TFT_RESET_ATTEMPTS resets, each longer, if nothing answers); and chooses the clock. Clears the screen. *clock_hz is
- * the clock chosen. It can be called again to bring a controller that has stopped answering back; the screen is then
- * blank and the caller redraws it. */
-tft_controller_t tft_init(uint32_t *clock_hz);
+ * TFT_RESET_ATTEMPTS resets, each longer, if nothing answers), its picture turned 180 degrees if rotate; and chooses
+ * the clock. Clears the screen. *clock_hz is the clock chosen. It can be called again to bring a controller that has
+ * stopped answering back; the screen is then blank and the caller redraws it. */
+tft_controller_t tft_init(bool rotate, uint32_t *clock_hz);
+
+/* Turns the picture 180 degrees, or back upright. What is on the screen stays where it is in the panel's memory, so
+ * it shows upside down: the caller redraws it. */
+void tft_set_rotate(bool rotate);
 
 /* False if a controller that answered at the last tft_init no longer does (it has wedged, or lost power). True if it
  * does, or if nothing ever answered, which can't be told from a board with no MISO wire. */
