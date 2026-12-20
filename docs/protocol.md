@@ -724,6 +724,12 @@ Whether the 480Z ever sends with RTS down is an open question.
       buffer; the fourth record of the sector writes it and answers `10`. A part-written buffer fails on `08` with
       `11` [IDC3 112a, 109f]. Implemented; the `missing_sector` scenario matches.
 - [ ] Record mapping for MFM on track 0, and what the IDC does with record 0 (see "Parameter bytes").
+- [ ] **A record that lies past the end of its sector** (2026-12-20): an image whose sectors are shorter than RM's,
+      such as MFM with 256-byte sectors, where records 3 and 4 of each 512-byte buffer have no bytes on the disc.
+      What the IDC does then isn't known: the WD1793 would read or write only the sector's own length. We answer
+      such a record as a missing sector (`10`: a read at once, a write when its buffer completes or is written
+      back), and leave the rest of the track alone (`src/core/idc_disk.c`, `sector_status`). Commands `0E`, `0F`
+      and `10` take a sector whole, by its own length, and are unchanged. RM's own formats never have such sectors.
 
 ## Tracing with MAME
 

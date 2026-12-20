@@ -438,6 +438,54 @@ static void test_a_partial_write_to_a_missing_sector_fails_on_flush_with_bit_0(v
     TEST_ASSERT_EQUAL_HEX8_ARRAY(want, f.out, sizeof want);
 }
 
+/* Makes drive A's cylinder c side 0 an MFM track of 16 x 256-byte sectors, IDs 1-16 (a format other than RM's), with
+ * the fixture's pattern for data. */
+static void make_short_sectors(unsigned c) {
+    disk_track_t *t = disc(0, c, 0);
+    disk_track_clear(t, (uint8_t)c, 0);
+    t->fm = false;
+    t->rate_kbps = 250;
+    for (unsigned i = 0; i < 16; i++) {
+        uint8_t buf[256];
+        for (unsigned k = 0; k < sizeof buf; k++)
+            buf[k] = pattern(0, c, 0, i + 1, k);
+        disk_sector_t sec = {
+            .c = (uint8_t)c, .h = 0, .r = (uint8_t)(i + 1), .n = 1, .size = 256, .pos = i * DISK_CELLS_PER_REV / 16};
+        TEST_ASSERT_EQUAL(DISK_OK, disk_track_add(t, &sec, buf));
+    }
+}
+
+static void test_a_record_past_the_end_of_a_short_sector_reads_as_not_found(void) {
+    /* MFM record 3 is bytes 256-383 of logical sector 0, ID 1 ("Parameter bytes"): past a 256-byte sector's end.
+     * Record 2, bytes 128-255, is inside it. */
+    make_short_sectors(9);
+    size_t n = cmd(0, 0x02, 0x20, 9, 3);
+    n = cmd(n, 0x02, 0x20, 9, 2);
+    script[n++] = (fake_in_t)FB(0x00); /* ack */
+    run(n);
+    TEST_ASSERT_EQUAL_size_t(3 + 3 + 128, f.nout);
+    const uint8_t want[] = {0x00, 0x00, IDC_STATUS_NOT_FOUND, 0x00, 0x00, 0x00};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, f.out, sizeof want);
+    expect_record(6, 0, 9, 0, 1, 128);
+}
+
+static void test_a_write_past_the_end_of_a_short_sector_fails_and_leaves_the_track_whole(void) {
+    /* Records 3 and 4 don't fit in ID 1, so its buffer fails as a missing sector's does when the fourth completes it
+     * (test_a_write_to_a_missing_sector_fails_when_the_sector_is_complete). Nothing past the sector changes. */
+    make_short_sectors(9);
+    size_t n = write_records(0, 9, 1, 4, 0x5A);
+    script[n++] = (fake_in_t)FB(0x08);
+    script[n++] = (fake_in_t)FB(0x20);
+    run(n);
+    TEST_ASSERT_EQUAL_size_t(16 + 3, f.nout);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_NOT_FOUND, f.out[15]);
+    const disk_track_t *t = disc(0, 9, 0);
+    for (unsigned i = 1; i < t->count; i++) {
+        for (unsigned k = 0; k < 256; k++)
+            TEST_ASSERT_EQUAL_HEX8(pattern(0, 9, 0, i + 1, k), t->data[t->secs[i].data_off + k]);
+    }
+}
+
 static void test_drive_map_from_05_swaps_drives(void) {
     size_t n = 0;
     script[n++] = (fake_in_t)FB(0x05);
@@ -1057,6 +1105,8 @@ int main(void) {
     RUN_TEST(test_a_write_completing_a_sector_on_a_protected_disc_is_40);
     RUN_TEST(test_a_write_to_a_missing_sector_fails_when_the_sector_is_complete);
     RUN_TEST(test_a_partial_write_to_a_missing_sector_fails_on_flush_with_bit_0);
+    RUN_TEST(test_a_record_past_the_end_of_a_short_sector_reads_as_not_found);
+    RUN_TEST(test_a_write_past_the_end_of_a_short_sector_fails_and_leaves_the_track_whole);
     RUN_TEST(test_drive_map_from_05_swaps_drives);
     RUN_TEST(test_duplicate_ids_are_chosen_by_rotation);
     RUN_TEST(test_crc_error_sector_reads_as_08);

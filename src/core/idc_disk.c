@@ -257,12 +257,18 @@ static void rw_log_error(idc_t *d, const rw_t *rw, uint8_t res) {
     if (res != IDC_STATUS_OK && rw->track_status == IDC_STATUS_OK) log_error(d, rw->tg.phys, rw->tg.side, res);
 }
 
-/* Result of reaching the sector: 00, or the WD1793 status a real read/write would give. */
+/*
+ * Result of reaching the sector: 00, or the WD1793 status a real read/write would give. A record (02, 03, 04;
+ * not 0E, 0F, 10, which take the sector whole) that doesn't fit
+ * in its sector (an image's sector shorter than RM's: 256 bytes in MFM, say, whose records 3 and 4 would lie past
+ * it) is answered as a missing sector. What the IDC does then isn't known (docs/protocol.md, "Open questions").
+ */
 static uint8_t sector_status(const rw_t *rw, bool for_write) {
     if (rw->track_status != IDC_STATUS_OK) return rw->track_status;
     if (rw->idx < 0 || rw->t->fm == rw->tg.mfm) return IDC_STATUS_NOT_FOUND; /* missing, or wrong density */
     const disk_sector_t *s = &rw->t->secs[rw->idx];
     if (s->flags & DISK_SEC_NO_DATA) return IDC_STATUS_NOT_FOUND;
+    if (!rw->by_id && rw->offset + LINK_RECORD > s->size) return IDC_STATUS_NOT_FOUND;
     if (!for_write && (s->flags & DISK_SEC_CRC_ERROR)) return IDC_STATUS_CRC;
     return IDC_STATUS_OK;
 }
@@ -503,10 +509,12 @@ link_status_t idc_cmd_format(idc_t *d, bool verify_only) {
         set_sticky(d, IDC_STATUS_BAD_PARAM);
         ok = false;
     }
-    unsigned want = tg.mfm ? 9u : 16u;
+    unsigned want = tg.mfm ? IDC_MFM_SECTORS : IDC_FM_RECORDS; /* FM: a sector a record */
     if (ok && n != want) set_sticky(d, IDC_STATUS_BAD_PARAM);
     st = link_put(&d->link, d->sticky);
-    if (st != LINK_OK || d->sticky != IDC_STATUS_OK) return st;
+    /* n != want has set the status already; tested again here, as it is what keeps n within ids */
+    if (st != LINK_OK || d->sticky != IDC_STATUS_OK || n != want) return st;
+    _Static_assert(IDC_FM_RECORDS <= DISK_MAX_SECTORS && IDC_MFM_SECTORS <= DISK_MAX_SECTORS, "ids holds a track");
     uint8_t ids[DISK_MAX_SECTORS];
     for (unsigned i = 0; i < n; i++) {
         st = link_get(&d->link, &ids[i]);
