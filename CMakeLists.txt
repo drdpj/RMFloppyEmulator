@@ -116,7 +116,7 @@ add_custom_command(TARGET rmfloppyemulator POST_BUILD
                    COMMENT "Marking rmfloppyemulator.uf2 try-before-you-buy")
 
 # The partition table, for installing it once (docs/firmware.md): as a UF2 for BOOTSEL, and as a .bin for the
-# bench's OpenOCD (tests/pico/flash_unit.py).
+# bench's OpenOCD (tests/pico/install_slots.py).
 set(RMFE_PT_JSON ${CMAKE_CURRENT_SOURCE_DIR}/src/pico/partitions.json)
 add_custom_command(OUTPUT rmfloppyemulator-partitions.uf2 rmfloppyemulator-partitions.bin
                    COMMAND picotool partition create ${RMFE_PT_JSON} rmfloppyemulator-partitions.uf2

@@ -36,7 +36,6 @@
 #define UF2_MAGIC_END        0x0AB16F30u
 #define UF2_FLAG_NOT_MAIN    0x00000001u /* not for the main flash: skipped */
 #define UF2_FLAG_FAMILY      0x00002000u /* the file size field holds a family ID */
-#define UF2_DATA_OFFSET      32u
 #define UF2_DATA_MAX         476u
 #define UF2_MAGIC_END_OFFSET 508u
 
@@ -208,7 +207,7 @@ bool fw_image_uf2_read(void *reader, uint32_t offset, void *buf, uint32_t len) {
     while (len) {
         uint32_t block = r->first_block + offset / FW_IMAGE_UF2_PAYLOAD, in = offset % FW_IMAGE_UF2_PAYLOAD;
         uint32_t n = FW_IMAGE_UF2_PAYLOAD - in < len ? FW_IMAGE_UF2_PAYLOAD - in : len;
-        if (!r->read_file(r->ctx, block * FW_IMAGE_UF2_BLOCK + UF2_DATA_OFFSET + in, out, n)) return false;
+        if (!r->read_file(r->ctx, block * FW_IMAGE_UF2_BLOCK + FW_IMAGE_UF2_DATA_OFFSET + in, out, n)) return false;
         out += n;
         offset += n;
         len -= n;

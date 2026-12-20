@@ -57,7 +57,11 @@ static bool erased(const uint8_t *p) {
     return true;
 }
 
-/* Whether the firmware ends before the sector: if it doesn't, writing the sector would overwrite it. */
+/* Whether the firmware ends before the sector: if it doesn't, writing the sector would overwrite it. This catches
+ * only a firmware too big when it runs from the flash's start (no partition table): __flash_binary_end is a linked
+ * address, and from a slot of the partition table that is the slot's, not the flash's. There, what keeps the
+ * settings safe is the table itself: src/pico/partitions.json's two 1536 KB slots end about 1 MB short of the settings'
+ * sector. */
 static bool sector_free(void) {
     if ((uintptr_t)&__flash_binary_end <= XIP_BASE + SECTOR_OFFSET) return true;
     printf("FLASH: the firmware reaches the settings' sector: not written\n");

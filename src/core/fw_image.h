@@ -41,6 +41,7 @@
 
 #define FW_IMAGE_UF2_BLOCK           512u
 #define FW_IMAGE_UF2_PAYLOAD         256u        /* data bytes a block, as picotool writes them */
+#define FW_IMAGE_UF2_DATA_OFFSET     32u         /* where a block's data starts (the UF2 specification) */
 #define FW_IMAGE_FLASH_BASE          0x10000000u /* the runtime address of an image's first byte */
 #define FW_IMAGE_FAMILY_RP2350_ARM_S 0xe48bff59u /* RP2350 datasheet, table 469 */
 #define FW_IMAGE_FAMILY_ABSOLUTE     0xe48bff57u

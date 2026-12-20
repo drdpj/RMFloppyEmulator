@@ -231,8 +231,8 @@ void idc_set_aux(idc_t *d, const aux_io_t *aux);
 /* Sets a drive's type (what the IDC's stepping test finds). drive is 0 (A:) or 1 (B:). */
 void idc_set_drive_type(idc_t *d, unsigned drive, idc_drive_type_t type);
 
-/* Writes every changed cached track back (the platform calls this before swapping an image). Returns
- * the first error as an IDC status byte, or IDC_STATUS_OK. */
+/* Writes every changed cached track back, as command 08 does with its all-drives bit. Returns the first error as
+ * an IDC status byte, or IDC_STATUS_OK. (Before swapping an image the platform calls idc_change_disc instead.) */
 uint8_t idc_flush_all(idc_t *d);
 
 /*

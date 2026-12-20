@@ -33,6 +33,7 @@
 #include "pico/stdlib.h"
 
 #define FAULT_STACK_WORDS 128u
+_Static_assert(FAULT_STACK_WORDS * 4u == 512u, "isr_hardfault's assembly puts the stack's top at +512: change both");
 
 void isr_hardfault(void);
 _Noreturn void rmfe_fault_report(uint32_t sp);

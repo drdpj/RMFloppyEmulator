@@ -369,7 +369,7 @@ static sd_step_t write_step(const char **why) {
             sector_no = n;
             memset(sector_buf, 0xFF, sizeof sector_buf);
         }
-        memcpy(sector_buf + offset % FLASH_SECTOR_SIZE, blk + 32, FW_IMAGE_UF2_PAYLOAD);
+        memcpy(sector_buf + offset % FLASH_SECTOR_SIZE, blk + FW_IMAGE_UF2_DATA_OFFSET, FW_IMAGE_UF2_PAYLOAD);
         if (offset % FLASH_SECTOR_SIZE + FW_IMAGE_UF2_PAYLOAD == FLASH_SECTOR_SIZE)
             return SD_STEP_MORE; /* a sector a step */
     }
