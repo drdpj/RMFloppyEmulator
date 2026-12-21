@@ -26,17 +26,14 @@
 #define AUX_NO             0x00u /* 14 and 17 [IDC3 0e3d, 0e4b] */
 #define AUX_YES            0xFFu
 
-/* The Prestel routine (docs/protocol.md, "Something does use them"): uploaded to E200, 01FE bytes. */
-#define PRESTEL_ADDRESS     0xE200u
-#define PRESTEL_BYTES       0x01FEu
-#define PRESTEL_FINGERPRINT 0xA3B2DAD7u /* FNV-1a (32-bit) of its 01FE bytes; the same in both packages */
-#define PRESTEL_OPEN        0x17u       /* must come first: type, receive rate, transmit rate */
-#define PRESTEL_STATUS      0x18u
-#define PRESTEL_RECEIVE     0x19u
-#define PRESTEL_TRANSMIT    0x1Au
-#define PRESTEL_CLOSE       0x1Bu /* ROM service 9: back to the idle loop, nothing more sent */
-#define PRESTEL_RETURN      0x1Cu /* returns 00, which 0B sends */
-#define PRESTEL_ACK         0x00u
+/* The Prestel routine (docs/protocol.md, "Something does use them"), uploaded to E200 (core/idc_routine.c). */
+#define PRESTEL_OPEN     0x17u /* must come first: type, receive rate, transmit rate */
+#define PRESTEL_STATUS   0x18u
+#define PRESTEL_RECEIVE  0x19u
+#define PRESTEL_TRANSMIT 0x1Au
+#define PRESTEL_CLOSE    0x1Bu /* ROM service 9: back to the idle loop, nothing more sent */
+#define PRESTEL_RETURN   0x1Cu /* returns 00, which 0B sends */
+#define PRESTEL_ACK      0x00u
 /* Its status byte: the SIO's RR0 and RR1 rearranged into an 8251's order */
 #define PRESTEL_ST_TX_READY  0x01u /* RR0 bit 2, transmit buffer empty */
 #define PRESTEL_ST_RX_READY  0x02u /* RR0 bit 0, character available */
@@ -145,16 +142,6 @@ link_status_t idc_cmd_aux_tx_status(idc_t *d) {
 
 /* ---- the Prestel routine ------------------------------------------------------------------------------------------
  */
-
-idc_routine_t idc_routine_identify(const uint8_t ram[IDC_RAM_BYTES], uint16_t address) {
-    if (address != PRESTEL_ADDRESS) return IDC_ROUTINE_NONE;
-    uint32_t h = 0x811C9DC5u; /* FNV-1a's offset basis and prime */
-    for (uint32_t i = 0; i < PRESTEL_BYTES; i++) {
-        h ^= ram[(address + i) % IDC_RAM_BYTES];
-        h *= 0x01000193u;
-    }
-    return h == PRESTEL_FINGERPRINT ? IDC_ROUTINE_PRESTEL : IDC_ROUTINE_NONE;
-}
 
 static uint8_t prestel_status(const idc_t *d) {
     uint8_t s = 0;

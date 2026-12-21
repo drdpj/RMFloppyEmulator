@@ -191,6 +191,7 @@ typedef struct {
     double now; /* time of the last event consumed */
     bool failed;
     size_t resets_in_send;
+    unsigned long pauses_in_a_row; /* link_pause calls since the last byte either way */
     size_t rx, tx;
 } replay_t;
 
@@ -229,6 +230,7 @@ static link_status_t r_recv(void *ctx, uint8_t *byte, bool *parity_error) {
             *parity_error = false; /* the trace can't show parity errors; the 480Z's software never makes them */
             r->pos++;
             r->rx++;
+            r->pauses_in_a_row = 0;
             r->now = e->t;
             return LINK_OK;
         case EV_RESET:
@@ -254,6 +256,7 @@ static link_status_t r_send(void *ctx, uint8_t byte) {
     if (e->kind == EV_TX && e->value == byte) {
         r->pos++;
         r->tx++;
+        r->pauses_in_a_row = 0;
         r->now = e->t;
         return LINK_OK;
     }
@@ -286,6 +289,49 @@ static void r_set_baud(void *ctx, uint32_t baud) {
     char d[64] = "end of trace";
     if (e) ev_describe(e, d, sizeof d);
     replay_fail(r, "our unit sets %u baud; the IDC: %s", baud, d);
+}
+
+/*
+ * Code run in the unit pausing (link_pause): the time passes while the IDC's next event is its own (a byte it sends,
+ * a baud change), and the pause ends at an NMI there. A byte the IDC read instead is a mismatch: the code we run
+ * doesn't listen where the IDC's did. A pause that could only be followed by another pause (code that never
+ * returns, and a trace that never resets it) ends the replay after many, so that it fails instead of hanging.
+ */
+#define REPLAY_MAX_PAUSES 1000000u
+
+static link_status_t r_pause(void *ctx, uint32_t us) {
+    replay_t *r = ctx;
+    (void)us;
+    if (r->failed) return LINK_CLOSED;
+    const ev_t *e = next_ev(r);
+    if (!e) return LINK_CLOSED; /* the end of the trace */
+    if (e->kind == EV_RESET) {
+        r->pos++;
+        r->now = e->t;
+        return LINK_RESET;
+    }
+    if (e->kind == EV_RX || ++r->pauses_in_a_row > REPLAY_MAX_PAUSES) {
+        char d[64];
+        ev_describe(e, d, sizeof d);
+        replay_fail(r, "our unit pauses, running code; the IDC: %s", d);
+        return LINK_CLOSED;
+    }
+    return LINK_OK;
+}
+
+/* ROM service 3 [IDC3 0a46] in code run in the unit: a byte is waiting if the IDC read one next. */
+static link_status_t r_poll(void *ctx, bool *waiting) {
+    replay_t *r = ctx;
+    if (r->failed) return LINK_CLOSED;
+    const ev_t *e = next_ev(r);
+    if (!e) return LINK_CLOSED;
+    if (e->kind == EV_RESET) {
+        r->pos++;
+        r->now = e->t;
+        return LINK_RESET;
+    }
+    *waiting = e->kind == EV_RX;
+    return LINK_OK;
 }
 
 /* Pacing (link_set_paced) changes only when bytes start, which the trace's byte order doesn't show. */
@@ -547,7 +593,7 @@ int main(int argc, char **argv) {
         if (!drive_open(&drives.drive[letter - 'A'], argv[i] + 2, argv[3], letter)) return 2;
     }
     const idc_drives_t ops = {&drives, d_present, d_cylinders, d_load, d_save, d_position, d_eight_inch};
-    const link_io_t io = {&replay, r_recv, r_send, r_drain, r_set_baud, r_set_paced};
+    const link_io_t io = {&replay, r_recv, r_send, r_drain, r_set_baud, r_set_paced, r_pause, r_poll};
 
     static idc_t unit; /* about 17 KB of track caches */
     idc_init(&unit, &io, block, block_len);

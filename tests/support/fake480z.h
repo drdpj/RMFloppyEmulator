@@ -20,6 +20,10 @@
  * Test-only: a scripted 480Z on the far end of a link_io_t. The script is what the 480Z sends,
  * including bytes with parity errors and RTS resets; everything the unit sends is recorded, with
  * each baud change and drain noted at its position in the output, and which bytes went out paced.
+ * A pause (link_pause) ends at once: with the reset if the script's next item is one, else after the time has
+ * passed (counted in paused_us); at the script's end the link closes, as for a byte. A poll (link_poll) sees a byte
+ * if the script's next item is one. A reset at the script's head reaches a pause or a poll only once the unit has
+ * sent reset_after_out bytes (0 unless a test sets it), so a test can let code that never returns send some first.
  */
 #ifndef RMFE_TESTS_FAKE480Z_H
 #define RMFE_TESTS_FAKE480Z_H
@@ -57,9 +61,15 @@ typedef struct {
     size_t nbauds;
     size_t drains;
     uint32_t baud;
-    bool paced;         /* link_set_paced: now */
-    size_t paced_out;   /* bytes sent while paced */
-    size_t paced_since; /* bytes sent before the last change to pacing */
+    bool paced;                       /* link_set_paced: now */
+    size_t paced_out;                 /* bytes sent while paced */
+    size_t paced_since;               /* bytes sent before the last change to pacing */
+    uint64_t paused_us;               /* the time the unit has paused for, in all */
+    size_t pauses;                    /* link_pause calls; each pause is noted in pause_at, as far as it goes */
+    size_t pause_at[FAKE_MAX_EVENTS]; /* bytes sent before each pause */
+    uint32_t pause_us[FAKE_MAX_EVENTS];
+    size_t polls;           /* link_poll calls */
+    size_t reset_after_out; /* see above */
     link_io_t io;
 } fake480z_t;
 

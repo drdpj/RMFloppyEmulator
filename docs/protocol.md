@@ -12,6 +12,9 @@ Each fact is tagged with its source:
 - **[sch]**: from the 480Z main board schematic, D10829 sheet 6 (`background-docs/10829-6.png`).
 - **[IDC sch]**: from the IDC's circuit diagram, D12794 sheet 2 ("CPU, serial interface & clocks"), page 95 of the
   480Z service manual (`background-docs/RM_480Z_Service_Manual-PN13821B_text.pdf`). The IDC is the MD1's board.
+  Sheet 3 ("Memory, wait state & internal decode") is page 97.
+- **[MOTOR xxxx]**, **[IDC4FT xxxx]**: RM's test programs, at that address as CP/M loads them (from 0100);
+  **[routine Exxx]**: in the code they upload to the unit ("RM's test programs").
 
 Anything without a tag is inference and should be confirmed.
 
@@ -209,7 +212,7 @@ intercept commands [IDC3 0055, 0a97].
 | `08` | 0C8C | **Flush the write cache.** Parameter: drive byte. Bit 3 set: flush the dirty buffers of **all** drives (FE9E = FF skips the per-drive check at 1067). Clear: flush only this drive's. Replies: parameter status, then the result once the physical writes (and verifies) are done; an error has bit 0 added (`41` for a write-protected disc) | yes, after writes (`20`) | trace + IDC3 |
 | `09` | 0CA3 | **Read the error log.** Parameter: drive byte; after the parity swap, `AND 1F` must be below 8 (else `20`). Replies: status, then 7 bytes, the counters of that logical drive (through the drive map) [IDC3 0ca3, 0527]: total errors (2 bytes, low first), seek/record-not-found errors (WD1793 status bit 4), CRC errors (bit 3), verify errors (bit 1), then retries used on operations that succeeded (2 bytes) [IDC3 0814–0832, 07f5–0811]. A failed physical operation (after its retries, where it has them) adds 1 to the total and to the counter for each of those bits; `80` or `40` add to the total only. They are counted by record I/O and cache write-back (07aa), `0E`, `0F`/`10`, `0C`/`0D`, and a failed `06`. `01` clears both sides of the drive it logs in [IDC3 0210], `05` with bit 3 clear clears every drive [IDC3 0b8d, FEAD–FF2C]. DOC 1.0b's "Error log" shows them as Total, Seek, CRC, Verify, Retries [DOC 0b6a, MAME 2026-12-14: `<09 >00 <00 >00 00 00 00 00 00 00 00`]. Implemented (`src/core/idc.c`; what we count: "Implementation status") | DOC | IDC3, trace |
 | `0A` | 0CC0 | **Upload to unit RAM.** Address and length (2 bytes each, low byte first), then status `00` or `20`. On `20` (address below E000, or address + length past FFFF) one more byte follows, from `A`: `20` on overflow, otherwise the length's high byte, and the command ends. On `00`: the data, then a 16-bit check, where the data's byte sum plus the check must be 0 mod 65536; reply `00`, or `10` if not [IDC3 0cc0, 0ef6, 0ee3, 0e78]. The 2 KB RAM is mirrored through E000–FFFF. Implemented exactly (`src/core/idc.c`) | not seen | IDC3 |
-| `0B` | 0CF0 | **Execute code in unit RAM.** Address (2 bytes, low byte first). Below E000 the IDC returns to its idle loop with no reply. Otherwise it replies `00`, `CALL`s the address, and sends whatever the code leaves in `A` [IDC3 0cf0, 0ce7]. **Our device can't run Z80 code** (see "Implementation decision"): it replies `00`; RM's Prestel modem routine, recognised by its fingerprint, is then done in C; anything else is reported on the console (address only; saving the 2 KB RAM to the card is still to do) and gets `40` as the result | Prestel software | IDC3 |
+| `0B` | 0CF0 | **Execute code in unit RAM.** Address (2 bytes, low byte first). Below E000 the IDC returns to its idle loop with no reply. Otherwise it replies `00`, `CALL`s the address, and sends whatever the code leaves in `A` [IDC3 0cf0, 0ce7]. **Our device can't run Z80 code** (see "Implementation decision"): it replies `00`; RM's Prestel modem routine and the code of RM's test programs MOTOR and IDC4FT ("RM's test programs"), recognised by their fingerprints, are then done in C; anything else is reported on the console (address only; saving the 2 KB RAM to the card is still to do) and gets `40` as the result | Prestel software, MOTOR, IDC4FT | IDC3 |
 | `0C` | 0D01 | **Format track.** Drive, track, `n` (must equal the format's sector count, else `20`), then `n` bytes into E400: the sector numbers in the order they are laid on the track (the interleave). Builds the track and writes it with FDC Write Track (`F4`) [IDC3 0317, 0363–03b7]; then re-initialises the drive tables | FORMAT, FASTCOPY | IDC3 |
 | `0D` | 0D35 | **Verify track.** The same parameters as `0C` (drive, track, `n`, `n` sector numbers). Reads each listed sector in turn and stops at the first error [IDC3 04e8–0507] | FORMAT | IDC3 |
 | `0E` | 0D6B | **Read a physical sector by its ID.** Drive/flags, track, **sector ID** (the ID as recorded, any value, not a record number). Reads that one sector (FDC Read Sector `80`) [IDC3 02a1], then sends the result, `n` (= 128-byte blocks in the sector: `04` for 512 bytes) and `n` × (128 bytes + ack). Seen: `<0E >00 <20 01 05 >00 >00 04 [4 × (128 <00)]`. This is how software reaches non-standard sector IDs | 4MATION games, VERIFY, FASTCOPY, SYSGEN | trace + IDC3 |
@@ -255,15 +258,15 @@ after a missing sector by `0E` and by `02`, after a write-protected `0F`, and af
 scenario `doc`). **On a real 480Z** (2026-12-14, our unit, the same discs and keys as the scenario): DOC showed the
 same counts at every step.
 
-**`0A`/`0B` (code run inside the unit) have not been seen**: not in CP/M, the 4MATION loaders, FORMAT, VERIFY,
-FASTCOPY, COPYFILE or SYSGEN. They can't be ruled out by reading the boot block either: it sends command bytes passed
+**`0A`/`0B` (code run inside the unit)** are not used by CP/M, the 4MATION loaders, FORMAT, VERIFY, FASTCOPY,
+COPYFILE or SYSGEN; the Prestel software and RM's test programs, MOTOR and IDC4FT, do use them ("Implementation
+decision", "RM's test programs"). They can't be ruled out by reading the boot block either: it sends command bytes passed
 in by its callers (no `ld a,04` exists in it, yet CP/M sends `04`). Other software could still use them.
 
 **Commands needed for ordinary CP/M use** (boot, `DIR`, `TYPE`, `SAVE`, `ERA`, loading programs):
 `00`, `FF`, `01`, `02`, `04`, `05`, `06` and `08` [trace, 2026-11-20]. The rest are probably used by RM's utilities
 (`FORMAT`, `VERIFY`, `FASTCOPY`, `COPYFILE` and `SYSGEN` are all on the system disk). `0A`/`0B` would let 480Z software
-run Z80 code inside the unit, which a C reimplementation can't do. **We need to find out whether anything uses
-them.**
+run Z80 code inside the unit, which a C reimplementation can't do: we do the known routines in C instead.
 
 **The aux port:** commands `12`–`15` and `17` make SIO channel A a second serial port, presumably for a printer.
 Channel A isn't set up at reset: only `12` (or the Prestel routine) does it. Our device carries it over USB, as a
@@ -297,7 +300,7 @@ invisible to the 480Z, apart from the result of `08`.
 
 ### Implementation status (2026-11-21)
 
-`src/core/idc.c`, `src/core/idc_disk.c` and `src/core/idc_aux.c` implement every command. `0B` runs the Prestel routine, recognised by its fingerprint, and reports anything else, unrun. Choices made where the ROM leaves the device free, or where the image stands in for hardware:
+`src/core/idc.c`, `src/core/idc_disk.c` and `src/core/idc_aux.c` implement every command. `0B` runs the Prestel routine and the test programs' code (`src/core/idc_routine.c`), recognised by their fingerprints, and reports anything else, unrun. Choices made where the ROM leaves the device free, or where the image stands in for hardware:
 
 - **Drive type is a setting** (`idc_set_drive_type`), standing in for what the IDC finds out about its drives:
   40-track, 80-track, or (the default) following the image, where more than 42 cylinders makes an 80-track drive.
@@ -716,6 +719,102 @@ reproduced: dropping a byte wrongly would hang the exchange. The real 480Z doesn
 record ("Flow control"), so CTS can't be relied on to hold it off.
 Whether the 480Z ever sends with RTS down is an open question.
 
+## RM's test programs: MOTOR and IDC4FT
+
+Two programs on the MQ-22f system disc (`480Z-MQ-22f-130B-8Dr`) test the unit itself, by running code in it
+(`0A`/`0B`). Read from their code (`unidasm -arch z80`) and traced in MAME, 2026-12-21. Both reach the link through
+the boot block's driver, ROS calls `FA` (send) and `FB` (receive); on a 380Z (ROS call `33` below 70h) they use
+ports EC and E8 instead [MOTOR 05c7-065e, IDC4FT 1542]. **Our unit runs neither program's code**: it recognises each
+piece by a fingerprint of its bytes (`src/core/idc_routine.c`, as for the Prestel routine) and gives what a healthy
+unit gives, which is what the program passes. Where a real unit's answer comes from its hardware (a motor's speed,
+the CTC's clocks), we give the design's value and say so below.
+
+**MOTOR 1.0a** ("Motor speed test for 5" drives (380Z/Server/480Z)", 21.9.83, 2048 bytes). A menu: `T` tests
+drives A and B, `A`/`B`/`E`/`F` set one up (a bar with brackets, updated continuously, until a key), `Q` quits. It
+uploads 196 bytes to E200 (`0A E200 00C4`) and runs them (`0B E200`); one byte, E2C2, names the drive, active low
+(`0E` A, `0D` B, `0B` E, `07` F) [MOTOR 01df-0213, 0227, 0251]. The routine [routine E200-E2C2]:
+
+- selects the drive (port 0E: the bits, plus 90h) and the density register (0D `FF`, `FB`, then `0A`), waits for an
+  index pulse to end and the next to begin (FDC status bit 1, with `D0` written in each pass to keep type I status),
+  then counts passes of a loop of 400 T states until the next index;
+- **the count is the revolution in units of 100 us**: the loop runs from RAM, which has no wait state (below), so
+  each pass is 100 us at 4 MHz, and the delay before counting (about 10 ms) is made up by adding 100. It sends the
+  count + 100 − 1900 (076C): `64` for 200.0 ms; `FF` if the count + 100 is 1899 or less ("TOO FAST"), `FE` above
+  2153 ("TOO SLOW") [routine E24F-E294]. MOTOR shows (1900 + the byte) / 10 ms and passes `5A`-`6E`, 199.0-200.9 ms
+  ("ACCEPTABLE LIMITS ARE 199 - 201 ms") [MOTOR 0308-0322, 0432-0446];
+- then polls the 480Z (ROM service 3, which pulses DTR and reports a waiting byte [IDC3 0a46]): `AA` ends the
+  routine with `AA` in A (the 380Z's way out [MOTOR 05ce]); any other byte restarts it; with none it measures again;
+- with no index pulse (no disc), the wait gives up after 65536 polls of 55 T states, 0.9 s, and it sends `00`
+  [routine E21C-E229].
+
+Each measurement starts at the index that ended the last, so the drive goes round twice per byte: **one byte every
+400 ms** [trace: `64` every 0.4000 s for both drives]. The 480Z never sends `AA`: it reads five bytes per drive for
+`T` (keeping the fifth) or one per update for setting up, then **ends the routine with a reset**: it resets its SIO
+(which drops RTS), sends `00` at 9600 and reads `5A 00 01` [MOTOR 05e1-0623]. Seen in MAME (`T`, then A and B set up):
+`0A`, `0B E200` → `00`, then `64` every 400 ms, five, then the reset; a byte sent just before the reset is simply
+lost. MAME's drives turn at exactly 300 rpm, and its IDC gives `64`: **we give `64`**, at the same pace (the next
+index from the drive's rotational position, then one revolution, on `link_pause`), and `00` after 0.9 s for an empty
+drive or one we don't have (E, F).
+
+**IDC4FT 1.0a** ("480Z Disc Unit Final Test", 21.10.83, 7296 bytes): RM's factory test of the unit, run with "the
+IDC SIO4 shorting plug connected" (a loopback on the aux port). Twelve tests in turn; a key at its checklist starts
+at test 1, or Line Feed then a number starts at that test [IDC4FT 019e-021b]. A test that passes may repeat (passes
+counted at 1C65); a failure prints its message, marks the test `*` and goes on; the summary names the failed ones.
+Each piece of code is uploaded to E000 and run (`0B E000`), and what it leaves in A judged [IDC4FT 153f, 154d]; a
+480Z-side watchdog (its CTC channel 1, about 4 s) reports "DISC EMT TIMED OUT" if the unit doesn't answer
+[IDC4FT 199e-19eb]:
+
+| Test | What the code does | A healthy unit | MAME's IDC |
+|---|---|---|---|
+| 1 Self test | the 480Z only: ROS 1.2 or later, 64K | — | OK |
+| 2 Downloading & RAM, 10 passes | `LD A,02`; 8 to E400 then 2 to EC00, read E400 (the RAM's size); a pseudo-random pattern over E048-E568, read back three times; RAM filled with NOPs from E0BF and run through, checking every register survives (the 480Z first puts the count 0521, for 2K, into the last two [IDC4FT 033f-034a]) | `02` each ("Size = 2k") | `02`, OK |
+| 3 CTC, 200 passes | CTC channels 1 and 2 against each other and the 4 MHz clock | `00`; `10`-`12` name a fault [IDC4FT 057b-059e] | `12`, FAILED |
+| 4 SIO/RS232, 6 passes | the aux port through the shorting plug: bytes at 300-125000 baud, then the handshake lines | `55`, then `AA` [IDC4FT 0692-06ec] | `20` "RS232 DEAD", FAILED |
+| 5 IDC firmware/waits, 10 passes | sums ROM 0000-1FFD against the word at 1FFE, timing the loop with CTC1; then ROM service 0's L; then `11` | `65` [IDC4FT 0910]; L = `4D` | `31` "NO/TOO FEW WAITS", FAILED |
+| 6 Motor-on monostable | sets and clears it 20 times through port 0E bit 4, checking port 04 bit 0; then times it with CTC1 (16 ms a count) and sends `40`, the count's low byte, and returns the high | `40 FB 02` after 12.2 s | `42` "MOTOR MONO CLEAR FAULTY", FAILED |
+| 7 Init & index pulse | `05`, `01` per drive, `06` per drive (bit 0 must be clear: no 8-inch index; bit 2 gives "TPI = 96" or "48") | ROM commands | OK |
+| 8 5" read, 6 passes | `0E` of SD and DD sectors on both sides of both drives, then `09` must show no errors | ROM commands | OK on 48 tpi discs |
+| 9 5" write, 10 passes | `10` of random data and `0E` to read it back, on tracks 0 and 38 of all four sides | ROM commands | OK on 48 tpi discs |
+| 10 Format and verify | `0C`/`0D` of track 39 on all four sides, then `0D` of track 38 ("singularity") | ROM commands | OK on 48 tpi discs |
+| 11 LED/reset | the LED's code (port 0E bit 6 toggled every 106 ms, for ever); the 480Z resets the unit after about 2 ms and wants `5A 00 01` for its `00` | never returns | OK |
+| 12 Single drive test | `02` of drive B track 39 | ROM commands | OK |
+
+- **The ROM has a wait state, the RAM none**: inferred from both programs' timings (the schematic's sheet 3 is titled
+  "Memory, wait state & internal decode", but its detail isn't legible). Test 5's code [routine E00E-E03D] runs CTC1
+  as a timer (prescale 256: a tick every 64 us at 4 MHz, counting down from 256), sums the ROM in a loop of 86 T
+  states from RAM with one read from the ROM, 8190 passes, and then wants CTC1 at 1F-22. With no wait state the loop
+  takes 704,340 T states, 2751.6 ticks, which leaves CTC1 at about 40: "too few waits" (`31`, as MAME's IDC gives).
+  To leave 1F-22 the pass must be 0.93-1.05 T states longer: one wait state, on the ROM read alone. MOTOR's loop,
+  all in RAM, is exactly 100 us (400 T states) only with no wait state there.
+- **The motor-on monostable** is a 74LS123 (IC21) with R11 220K and C25 150 uF, cleared by SMOTOR (port 0E bit 4)
+  [IDC sch sheet 3]: about 0.37 R C = 12.2 s by the LS123's data sheet for a large capacitor (others give 0.45,
+  14.9 s); IDC4FT passes 8.0-15.0 s [IDC4FT 0ad2-0ae1]. We give 12.2 s, `40 FB 02` after that long.
+- **Service 0** returns HL = `314D` in IDC 3.1 and `5157` in IDC 5.1 [IDC3, IDC5 01f4]. IDC4FT takes L's bit 1 as one
+  drive (IDC 5.1, the single-drive units' ROM) and L shifted right three plus `@` as the revision letter, which must
+  be `C` or later; it shows "Vers.=" with `11`'s answer [IDC4FT 093b-0986]. We answer `11` as IDC 3.1 (`31`), so
+  `4D`: revision I, two drives.
+- **On a quad-density disc** tests 8-10 fail on the real IDC too, as MAME's did on the MQ-22f disc (`0E 20 14 04` →
+  `10`): IDC4FT never sets the drive byte's bit 6, so an 80-track drive double-steps, for a 48 tpi disc. It wants
+  48 tpi discs (it reports the drives' TPI). Our drives don't model the head, so they'd read a QD disc there anyway.
+- **What these answers can't show**: everything in the table's "healthy" column for tests 3-6 is what the hardware
+  should do, not a measurement: our unit has no CTC, no SIO on the aux port (it is USB), no ROM wait state and no
+  monostable. The LED test's LED isn't shown (this version of IDC4FT never asks about it: its "Check LED is
+  flashing" strings are unused). The code's side effects on the unit's RAM (patterns, NOPs) aren't kept, as nothing
+  reads them back except more uploaded code.
+
+- **Starting at a later test crashes the 480Z** (a bug in IDC4FT 1.0a): test 1 copies the handler for its
+  watchdog's interrupt (19C2, 2C bytes) to C000 and points the vector (FC02) at it [IDC4FT 0299-02b5]; Line Feed and
+  a number jump past that [IDC4FT 0207-021b, 01ef-0204]. The watchdog (CTC1 interrupting every 16 ms [IDC4FT 199e])
+  then runs whatever is at C000: in MAME, `FF` (`RST 38`), and the 480Z stops in its monitor with BREAK (2026-12-21,
+  started at test 7). It works only if C000 still holds the handler from an earlier run.
+
+In MAME with two 48 tpi discs (the CP/M system disc with both programs added in A, a blank DD disc in B), run from
+test 1: tests 1, 2 and 7-12 pass and 3-6 fail, as in the table (2026-12-21). The MAME comparison covers tests 1-2
+(`idc4ft_ram`, cut during test 2) and MOTOR (`motor`). Tests 3-6 can't be compared, as MAME's MQ2 has none of that
+hardware, and a run can't reach test 7 without them (above); tests 7-12 send only the ROM's disc commands, which
+other scenarios compare (`docs/testing.md`, section 3). The unit tests check our answers against IDC4FT's pass
+tests, and the LED code's wait for the reset (`tests/test_idc_routine.c`).
+
 ## Open questions
 
 - [x] Which IDC revision: **3.1 (`IDC3-1I`) was in the double-drive units, 5.1 (`IDC5-1J`) in the single-drive
@@ -732,7 +831,8 @@ Whether the 480Z ever sends with RTS down is an open question.
       so far"). `03` is used (SYSGEN, FASTCOPY); `07`, `09` and `10` are not (DOC sends both, below).
 - [x] **Does anything use `0A`/`0B` (code executed inside the unit)?** Not CP/M, the 4MATION loaders, or any of RM's
       utilities above. **Yes, the Prestel software** (2026-12-11): the Telesoftware 3.00 BASIC and Microviewdata 2.0
-      load a modem driver for channel A ("Implementation decision"). Still to check: other protected titles.
+      load a modem driver for channel A ("Implementation decision"). **And RM's test programs** (2026-12-21), MOTOR and
+      IDC4FT ("RM's test programs"), done in C. Still to check: other protected titles.
 - [x] **Support the Prestel software's channel-A routine** (the command table under "Implementation decision"):
       2026-12-11, over USB. Not yet tried on a real 480Z.
 - [ ] **What the IDC's SIO gives as a 7-bit character's eighth bit** (channel A at 7E1, for the Prestel routine).

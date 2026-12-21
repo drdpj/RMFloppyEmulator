@@ -33,19 +33,11 @@ link_status_t idc_cmd_aux_rx_status(idc_t *d); /* 14 */
 link_status_t idc_cmd_aux_receive(idc_t *d);   /* 15 */
 link_status_t idc_cmd_aux_tx_status(idc_t *d); /* 17 */
 
-/* Code in unit RAM that we know and do ourselves. */
-typedef enum {
-    IDC_ROUTINE_NONE = 0,
-    IDC_ROUTINE_PRESTEL, /* the modem routine of RM's Prestel software, at E200 */
-} idc_routine_t;
-
-/* Which routine the code at address is, by a fingerprint of its bytes in ram (docs/protocol.md). */
-idc_routine_t idc_routine_identify(const uint8_t ram[IDC_RAM_BYTES], uint16_t address);
-
 /*
- * Runs the Prestel modem routine, as the unit would once 0B has sent its 00 and CALLed it. It ends one of two ways:
- * returning, when *has_result is set and *result is what it left in A, for 0B to send; or going back to the idle
- * loop through ROM service 9 [IDC3 0077], when *has_result is false and nothing more is sent.
+ * Runs the Prestel modem routine (recognised by core/idc_routine.h), as the unit would once 0B has sent its 00 and
+ * CALLed it. It ends one of two ways: returning, when *has_result is set and *result is what it left in A, for 0B to
+ * send; or going back to the idle loop through ROM service 9 [IDC3 0077], when *has_result is false and nothing more is
+ * sent.
  */
 link_status_t idc_routine_prestel(idc_t *d, uint8_t *result, bool *has_result);
 

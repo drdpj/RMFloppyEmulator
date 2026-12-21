@@ -1,0 +1,13 @@
+# RM's IDC4FT 1.0a, the disc unit's final test: a key at its checklist starts test 1 (the 480Z alone), then test 2
+# uploads (0A) and runs (0B E000) four pieces of code in turn, each answering 02: an acknowledgement, the RAM's size
+# (2 KB, mirrored), a pattern over the RAM, and a run through RAM filled with NOPs. Our unit recognises each and
+# answers as the real one does (core/idc_routine.c). The run is cut during test 2's passes, before test 3, whose
+# code measures CTC clocks MAME's unit doesn't have (docs/protocol.md, "RM's test programs").
+# Drive A: idctest_480z.IMD (docs/testing.md section 5).
+drive A idctest_480z.IMD
+seconds 21
+busy-at-end test 2 repeats its four uploads for ten passes; the run is cut during them, before test 3
+type 2.0 B
+type 12 IDC4FT\r
+type 19.94 \r
+snap 19 20.9

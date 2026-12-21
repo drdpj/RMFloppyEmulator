@@ -60,11 +60,43 @@ static void f_set_paced(void *ctx, bool paced) {
     f->paced_since = f->nout;
 }
 
+/* A unit that waits for ever (code that never returns, with no reset in the script) is a failing test, not a hang. */
+#define FAKE_MAX_PAUSES 100000u
+
+static link_status_t f_pause(void *ctx, uint32_t us) {
+    fake480z_t *f = ctx;
+    if (f->pauses < FAKE_MAX_EVENTS) {
+        f->pause_at[f->pauses] = f->nout;
+        f->pause_us[f->pauses] = us;
+    }
+    f->pauses++;
+    if (f->pos >= f->nin || f->pauses > FAKE_MAX_PAUSES) return LINK_CLOSED;
+    if (f->in[f->pos].kind == FAKE_RESET && f->nout >= f->reset_after_out) {
+        f->pos++;
+        return LINK_RESET;
+    }
+    f->paused_us += us;
+    return LINK_OK;
+}
+
+static link_status_t f_poll(void *ctx, bool *waiting) {
+    fake480z_t *f = ctx;
+    f->polls++;
+    if (f->pos >= f->nin) return LINK_CLOSED;
+    if (f->in[f->pos].kind == FAKE_RESET) {
+        if (f->nout < f->reset_after_out) return LINK_OK;
+        f->pos++;
+        return LINK_RESET;
+    }
+    *waiting = true;
+    return LINK_OK;
+}
+
 void fake480z_init(fake480z_t *f, const fake_in_t *script, size_t n) {
     memset(f, 0, sizeof *f);
     f->in = script;
     f->nin = n;
-    f->io = (link_io_t){f, f_recv, f_send, f_drain, f_set_baud, f_set_paced};
+    f->io = (link_io_t){f, f_recv, f_send, f_drain, f_set_baud, f_set_paced, f_pause, f_poll};
 }
 
 size_t fake_bytes(fake_in_t *buf, size_t at, const uint8_t *bytes, size_t n) {

@@ -24,13 +24,14 @@ usage: run_mame_linked.py SCENARIO.scn ... [--port LINK_PORT] [--console CONSOLE
 Each scenario (tests/mame/scenarios/) runs in MAME's rm480z at real speed, windowless, with the rmfe_link device
 (tools/mame/rmfe_link.patch) in place of MAME's own disc unit, and tools/mame/link_bridge.py relaying the link to the
 adapter on the unit's link socket (docs/testing.md section 4). The Pico runs the device firmware with its card, and
-the test's own discs (tests/hil/test_card.py): first, over USB, fresh copies of the system disc go into the card's
-RMFE-TEST/ folder, the system disc for drive A and RMFE-TEST-B.IMD for B, and the drives are pointed at them for the
-run; the user's IMAGE_A.CFG and IMAGE_B.CFG are put back at the end, and the unit restarted with the user's discs.
-A scenario with other discs in A and B (eight_inch_*) has copies of them put in those two files first, under the
-same names. A scenario without a disc in A, or with a write-protected disc or a dropped sector, is refused.
+the test's own discs (tests/hil/test_card.py): first, over USB, fresh copies of every scenario's discs go into the
+card's RMFE-TEST/ folder at once (S01-A.IMD, S01-B.IMD, ...; B the system disc when a scenario names none), and
+the drives are pointed at the first's; at the end they all come off the card together, the user's IMAGE_A.CFG and
+IMAGE_B.CFG are put back, and the unit restarted with the user's discs. So the card is lent to the PC twice in a
+run. A scenario without a disc in A, or with a write-protected disc or a dropped sector, is refused.
 
 For each scenario it:
+  - puts its two discs in the drives from the menu, through the console (test_card.choose), unless they are in;
   - sets the unit's drive type for a scenario that says so (drive-type B 80: format_qd; B 8in: eight_inch_*),
     from the settings menu, and back to the user's for the others;
   - restarts the Pico through the OpenOCD server (which it needs), and stops unless the start-up report shows the
@@ -39,15 +40,15 @@ For each scenario it:
   - with --use-menu, works the menu through the console all the while (src/pico/panel.h: lists both drives'
     folders, scrolls, goes home, redraws the whole screen; never changes a disc), so the scenario shows the menu
     doesn't hold up the link; then prints the firmware's report (STATS: peak stacks, the longest menu step);
-  - checks MAME kept real speed and the link was idle for the last second;
+  - checks MAME kept real speed and the link was idle for the last second (unless the scenario says busy-at-end);
   - compares the bytes the 480Z sent and received with the MAME reference trace (testdata/traces/<name>.trace),
     reporting each difference. These are not failures: the 480Z may take another path if, say, the drive type
     differs (rm_mq2's drives are 80-track; the card's are what RMFE.CFG says);
-  - copies both test discs off the card over USB, into OUT/<name>/A.imd and B.imd, and compares them with the
-    discs MAME's own unit left (testdata/traces/<name>.<drive>.imd; the original for a drive the scenario doesn't
-    use) as level 2 does (tests/mame/compare.py: every track's sector IDs, each sector's data and status, with
-    the scenario's declared differences). A difference fails. Fresh copies go back for the next scenario (after
-    the last, not with --keep-card).
+and after the last, copies every scenario's discs off the card over USB, into OUT/<name>/A.imd and B.imd, and
+compares them with the discs MAME's own unit left (testdata/traces/<name>.<drive>.imd; the original for a drive the
+scenario doesn't use) as level 2 does (tests/mame/compare.py: every track's sector IDs, each sector's data and
+status, with the scenario's declared differences). A difference fails. The scenarios' files are then deleted from
+the card (not with --keep-card).
 
 Writes the link log, the bridge's log, MAME's output and the screen snapshots to OUT/<name>/ (default
 testdata/linked/: they hold RM bytes, so they stay out of git).
@@ -135,7 +136,7 @@ def link_events_from_trace(trace):
     return out
 
 
-def restart_pico(server, console, far):
+def restart_pico(server, console, far, paths):
     report = run_hil_sd.restart(server, console, far)
     if not any("serving the 480Z link" in l for l in report):
         raise SystemExit("the Pico didn't come back after a reset:\n  " + "\n  ".join(report))
@@ -145,10 +146,10 @@ def restart_pico(server, console, far):
     # Afterwards every record that differs from the system disc is written back, so the drives must hold the test's
     # own discs (test_card.py), and nothing else: on 2026-12-19 the card's first image, the unit's fallback when no
     # IMAGE_x.CFG names one, was in A, and the put-back rewrote it as the system disc.
-    missing = test_card.check_report(report)
+    missing = test_card.check_report(report, paths)
     if missing:
-        raise SystemExit("the drives don't hold the test's discs (A " + test_card.DRIVE_A + ", B " + test_card.DRIVE_B
-                         + "), so nothing is run or written. The start-up report:\n  " + "\n  ".join(report))
+        raise SystemExit(f"the drives don't hold the test's discs (A {paths['A']}, B {paths['B']}), so nothing is"
+                         " run or written. The start-up report:\n  " + "\n  ".join(report))
     return report
 
 
@@ -210,9 +211,9 @@ def scenario_discs(s):
     return {"A": s.drives["A"], "B": s.drives.get("B", SYSTEM_DISC)}
 
 
-def run_scenario(s, args, mame, roms, testdata, server, console):
+def run_scenario(s, args, mame, roms, testdata, server, console, paths):
     print(f"== {s.name}")
-    if scenario_discs(s) is None:
+    if paths is None:
         print("   refused: needs no disc in A, a write-protected disc or a dropped sector, which the card can't give")
         return None
     out = args.out / s.name
@@ -221,7 +222,7 @@ def run_scenario(s, args, mame, roms, testdata, server, console):
     problems = []
 
     far = run_hil.Far480Z(args.port)
-    restart_pico(server, console, far)
+    restart_pico(server, console, far, paths)
     if args.save_delay:
         presses = (0, 250, 500, 1000, 2000, 4000).index(args.save_delay)
         end = time.monotonic() + 5  # core 1 reads keys once its display is up: "UI: display ..."
@@ -286,7 +287,10 @@ def run_scenario(s, args, mame, roms, testdata, server, console):
     if not link:
         problems.append("no link traffic")
     elif link[-1] > s.seconds - QUIET_SECONDS:
-        problems.append(f"the link was still busy at {link[-1]:.3f} s of {s.seconds:g} s")
+        if s.busy_at_end:  # declared in the scenario, as make_traces.py allows it
+            print(f"   the link busy at the end, as the scenario says: {s.busy_at_end}")
+        else:
+            problems.append(f"the link was still busy at {link[-1]:.3f} s of {s.seconds:g} s")
     flagged = [(t, v) for t, k, v in events if k == "RX!"]
     if flagged:
         print(f"   {len(flagged)} bytes from the 480Z had bad parity as MAME sent them (relayed with good parity): "
@@ -306,14 +310,11 @@ def run_scenario(s, args, mame, roms, testdata, server, console):
     return problems
 
 
-def compare_card(s, args, testdata, console_port, last):
-    """The test's discs, copied off the card over USB (and fresh copies put back for the next scenario), against the
-    discs MAME's own unit left: every track's sector IDs in order, and each sector's data and status, as level 2
-    compares them (tests/mame/compare.py, with the scenario's declared differences). A drive the scenario doesn't
-    use is compared with the original."""
-    out = args.out / s.name
-    t0 = time.monotonic()
-    got = test_card.collect(console_port, args.port, testdata, out, refresh=not (args.keep_card and last))
+def compare_card(s, testdata, got):
+    """The test's discs, as copied off the card at the end (got: {'A': path, 'B': path}), against the discs MAME's
+    own unit left: every track's sector IDs in order, and each sector's data and status, as level 2 compares them
+    (tests/mame/compare.py, with the scenario's declared differences). A drive the scenario doesn't use is compared
+    with the original."""
     problems = []
     for letter in "AB":
         mames = (s.mame_image_path(testdata, letter) if letter in s.drives
@@ -325,7 +326,6 @@ def compare_card(s, args, testdata, console_port, last):
         verdict = "the same" if not found else f"{len(found)} differences"
         print(f"   drive {letter}: the card's disc against MAME's: {verdict}")
         problems += found[:10]
-    print(f"   (the discs off the card and fresh ones back: {time.monotonic() - t0:.0f} s)")
     return problems
 
 
@@ -371,28 +371,44 @@ def main():
                          text=True).stdout.strip()
     print(f"git {git}; MAME {mame}")
 
-    print(f"the card: fresh test discs in {test_card.TEST_DIR}/, and the drives pointed at them")
-    test_card.set_up(console_port, args.port, testdata)
-    results = {}
+    plan = [scn.Scenario(path) for path in args.scenarios]
+    print(f"the card: every scenario's discs in {test_card.TEST_DIR}/, and the drives pointed at the first's")
+    t0 = time.monotonic()
+    where = test_card.set_up_all(console_port, args.port, testdata, [scenario_discs(s) for s in plan])
+    print(f"   ({time.monotonic() - t0:.0f} s)")
+    results, ran = {}, []
+    in_drives = next((p for p in where if p), None)  # set_up_all points the drives at the first's
     try:
-        for path in args.scenarios:
-            s = scn.Scenario(path)
+        for s, paths in zip(plan, where):
             if s.drive_types or test_card.has_saved_settings(testdata):
                 test_card.set_drive_types(console_port, args.port, testdata, s.drive_types)
                 if s.drive_types:
                     print(f"== {s.name}: " + ", ".join(f"drive {k} " + ("8-inch" if v == "8in" else f"{v}-track")
                                                        for k, v in s.drive_types.items()))
-            discs = scenario_discs(s)
-            if discs and discs != {"A": SYSTEM_DISC, "B": SYSTEM_DISC}:
-                print(f"== {s.name}: A {discs['A']}, B {discs['B']} on the card")
-                test_card.load(console_port, args.port, testdata, discs)
+            if paths:
+                discs = scenario_discs(s)
+                if discs != test_card.system_discs():
+                    print(f"== {s.name}: A {discs['A']}, B {discs['B']}")
+                if paths != in_drives:
+                    test_card.choose(console_port, args.port, paths)
+                    in_drives = paths
             with serial.Serial(console_port, 115200, timeout=0.2) as console:
-                problems = run_scenario(s, args, mame, roms, testdata, server, console)
-            if problems is not None:
-                problems += compare_card(s, args, testdata, console_port, path is args.scenarios[-1])
+                problems = run_scenario(s, args, mame, roms, testdata, server, console, paths)
             results[s.name] = problems
+            if problems is not None:
+                ran.append((s, paths))
+        print("== the discs: all off the card, and the user's files put back")
+        test_card.restore_settings(console_port, args.port, testdata)  # the menu's half, before the card is lent
+        t0 = time.monotonic()
+        got = test_card.collect_all(console_port, args.port, testdata,
+                                    [(paths, args.out / s.name) for s, paths in ran], keep=args.keep_card)
+        print(f"   ({time.monotonic() - t0:.0f} s)")
+        for (s, _), discs in zip(ran, got):
+            print(f"== {s.name}")
+            results[s.name] += compare_card(s, testdata, discs)
+        for name, problems in results.items():
             for p in problems or []:
-                print(f"   FAIL  {p}")
+                print(f"   FAIL {name}: {p}")
     finally:
         test_card.tear_down(console_port, args.port, testdata)
         print("the card: the user's IMAGE_A.CFG and IMAGE_B.CFG put back")

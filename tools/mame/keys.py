@@ -18,7 +18,7 @@
 
 usage: keys.py START_SECONDS 'TEXT' ['TEXT' ...]
 Each TEXT is typed starting at START (later texts follow on); '\\r' or a newline is Return, and '\\cX' is
-Control with the letter X (\\cC is ^C).
+Control with the letter X (\\cC is ^C; \\cJ is the Line Feed key).
 Example: MQ2_KEYS="$(tools/mame/keys.py 12 'SAVE 2 T.COM\\r' 'DIR\\r')"
 
 Letters are typed unshifted (CP/M upper-cases commands anyway); the shifted symbols below are typed
@@ -29,7 +29,7 @@ import sys
 
 STEP = 0.25  # seconds between key presses; mq2trace holds each key for 0.1 s
 
-NAMED = {" ": "Space", "\r": "Carriage Return", "\n": "Carriage Return",
+NAMED = {" ": "Space", "\r": "Carriage Return", "\n": "Line Feed",
          ".": ". >", ",": ", <", ":": ": *", ";": "; +", "/": "/ ?", "-": "- =",
          "@": "@ `", "[": "[ {", "]": "] }", "\\": "\\ |", "^": "^ ~"}
 DIGITS = {"1": "1 !", "2": '2 "', "3": "3 #", "4": "4 $", "5": "5 %", "6": "6 &",
@@ -62,9 +62,9 @@ def unescape(text):
     """A scenario's or the command line's text: \\r is Return, \\cX is Control+X."""
     out, i = [], 0
     while i < len(text):
-        if text.startswith("\\r", i):
+        if text.startswith("\\r", i) or text[i] == "\n":  # a newline typed is Return; \cJ is Line Feed
             out.append("\r")
-            i += 2
+            i += 1 if text[i] == "\n" else 2
         elif text.startswith("\\c", i) and i + 2 < len(text) and text[i + 2].isalpha():
             out.append(chr(ord(text[i + 2].upper()) - 0x40))
             i += 3

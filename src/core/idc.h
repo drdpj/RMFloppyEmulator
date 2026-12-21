@@ -21,11 +21,11 @@
  * (docs/protocol.md, "Command layer"). This is the high-level reimplementation; every behaviour cites
  * the IDC3 ROM address or MAME trace it copies.
  *
- * Every command is implemented. 0B runs the one routine we know (the Prestel software's modem driver,
- * core/idc_aux.h) and reports anything else, unrun (see idc_exec_hook_t). The disc commands are in
- * idc_disk.c, the aux port's (12-15, 17) in idc_aux.c. docs/protocol.md,
- * "Implementation status", lists the choices made where the ROM leaves the device free. The MAME comparison
- * tests (tests/mame/) check all of this byte for byte against the real IDC3 firmware.
+ * Every command is implemented. 0B runs the routines we know (the Prestel software's modem driver and the code of
+ * RM's test programs, core/idc_routine.h) and reports anything else, unrun (see idc_exec_hook_t). The disc commands are
+ * in idc_disk.c, the aux port's (12-15, 17) in idc_aux.c. docs/protocol.md, "Implementation status", lists the choices
+ * made where the ROM leaves the device free. The MAME comparison tests (tests/mame/) check all of this byte for byte
+ * against the real IDC3 firmware.
  */
 #ifndef RMFE_CORE_IDC_H
 #define RMFE_CORE_IDC_H

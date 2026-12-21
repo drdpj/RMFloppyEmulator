@@ -1,0 +1,17 @@
+# RM's MOTOR 1.0a (on the MQ-22f system disc): uploads its timing routine to the unit (0A, C4 bytes at E200) and runs
+# it (0B E200), which sends a byte for each revolution timed, every 400 ms (64: 200.0 ms), until the 480Z resets the
+# unit. T times drive A and then B, five each; A and B set up one drive, until a key. Our unit does the routine in C
+# (core/idc_routine.c), pacing each byte by the drive's position (docs/protocol.md, "RM's test programs").
+# Drive A: idctest_480z.IMD, the CP/M system disc with MOTOR.COM and IDC4FT.COM added (docs/testing.md section 5).
+drive A idctest_480z.IMD
+drive B 480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd
+seconds 60
+type 2.0 B
+type 12 MOTOR\r
+type 20 T
+type 32 A
+type 40 X
+type 44 B
+type 50 X
+type 54 Q
+snap 19 25 31 35 39 43 47 53 58

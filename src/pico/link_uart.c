@@ -51,8 +51,8 @@
 /* Set by rts_irq() when the 480Z asserts RTS; read and cleared by take_reset() in the main loop, with
  * interrupts off. */
 static volatile bool reset_pending;
-static void (*idle_fn)(void);    /* set by core 0 before serving; called only from lu_recv() on core 0 */
-static void (*stalled_fn)(void); /* the same, once lu_recv() has waited LINK_UART_STALL_US */
+static void (*idle_fn)(void);    /* set by core 0 before serving; called only from lu_recv() and lu_pause() on core 0 */
+static void (*stalled_fn)(void); /* the same, once lu_recv() has waited LINK_UART_STALL_US, and in lu_pause() */
 static bool irq_installed;
 
 /* The PL011's divisors for the rates core/link.c uses, worked out at init by the SDK (uart_set_baudrate) */
@@ -320,7 +320,34 @@ static void __not_in_flash_func(lu_set_paced)(void *ctx, bool on) {
     paced_sent = 0;
 }
 
-static const link_io_t io = {NULL, lu_recv, lu_send, lu_drain, lu_set_baud, lu_set_paced};
+/* Code run in the unit taking its time (core/idc_routine.h): CTS stays down, a reset ends it at once, and USB is
+ * kept served as in a long wait for a byte; the menu's work too, while the core says the unit is idle. */
+static link_status_t __not_in_flash_func(lu_pause)(void *ctx, uint32_t us) {
+    (void)ctx;
+    uint32_t from = time_us_32();
+    for (;;) {
+        if (take_reset()) return LINK_RESET;
+        if (time_us_32() - from >= us) return LINK_OK;
+        if (idle_fn) idle_fn();
+        if (stalled_fn) stalled_fn();
+    }
+}
+
+/* The IDC's ROM service 3 pulses its DTR (our CTS) for two OUTs, about 6 us at 4 MHz, then looks for a byte
+ * [IDC3 0a36-0a4b]. A byte the 480Z starts in that time arrives later, and the next poll (or recv) finds it. */
+#define POLL_PULSE_US 6u
+
+static link_status_t __not_in_flash_func(lu_poll)(void *ctx, bool *waiting) {
+    (void)ctx;
+    if (take_reset()) return LINK_RESET;
+    set_line(LINK_UART_PIN_CTS_OUT, true);
+    busy_wait_us_32(POLL_PULSE_US);
+    set_line(LINK_UART_PIN_CTS_OUT, false);
+    *waiting = !(uart_get_hw(LINK_UART)->fr & UART_UARTFR_RXFE_BITS);
+    return LINK_OK;
+}
+
+static const link_io_t io = {NULL, lu_recv, lu_send, lu_drain, lu_set_baud, lu_set_paced, lu_pause, lu_poll};
 
 const link_io_t *link_uart_io(void) {
     return &io;

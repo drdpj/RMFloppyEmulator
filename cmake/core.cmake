@@ -31,6 +31,7 @@ set(RMFE_CORE_SOURCES
     ${RMFE_ROOT}/src/core/fw_image.c
     ${RMFE_ROOT}/src/core/idc.c
     ${RMFE_ROOT}/src/core/idc_aux.c
+    ${RMFE_ROOT}/src/core/idc_routine.c
     ${RMFE_ROOT}/src/core/idc_disk.c
     ${RMFE_ROOT}/src/core/link.c
     ${RMFE_ROOT}/src/core/rotary.c

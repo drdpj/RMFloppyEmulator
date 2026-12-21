@@ -160,8 +160,8 @@ timeout 900 tests/pico/run_on_target.py build-pico-tests [test_<module> ...] [--
 - **Tests that need `testdata/` can't run on the target.** They call `RMFE_NEEDS_TESTDATA()`
   (`tests/support/testdata.h`) before reading it. On the PC this does nothing, and missing data still fails. On the
   target, Unity reports the test as `IGNORE: needs testdata/: not run on the target`, and the script lists each one
-  by name. There are 12: the `test_real_*` tests in `test_disk`, `test_disk_img`, `test_disk_write`, `test_idc` and
-  `test_idc_aux`.
+  by name. There are 19: the `test_real_*` tests in `test_disk`, `test_disk_img`, `test_disk_write`, `test_idc`,
+  `test_idc_aux` and `test_idc_routine`.
 - **Tests of `src/pico`** are in `tests/pico/test_<module>.c`, run only there, and are built with the `src/pico` files
   they test. `test_link_uart` checks the 480Z link driver with no wiring. The UART runs in the PL011's internal
   loopback, and the test plays the 480Z's RTS and DTR by driving those input pins. It checks: 8E1; the three baud
@@ -316,6 +316,8 @@ exactly as they were: the `boot`, `pip_b` and `format_sd` traces from patched an
   | `eight_inch_ibm` | the MQ-22f system disc (QD, whose BIOS has 8" blocks too) with DRI's MP/M II disc 2 in an 8" drive B, an IBM 3740 disc: `DIR`, `TYPE`, a `PIP` copy on the 8" disc, `STAT` |
   | `eight_inch_mq22f_dd` | the same system disc with `RMFE-8IN-DD.IMD` in B: a `PIP` copy from A to the 8" DD disc, `STAT` |
   | `prestel` | RM's Prestel terminal (Telesoftware 3.00) uploads its modem routine (`0A`), runs it (`0B`), opens the aux port and polls it, leaves and runs it again: the routine as we do it, against the real ROM running it. Nothing is sent on the aux port, because MAME's unit doesn't clock its channel A (`docs/protocol.md`). Its link is still busy at the end (`busy-at-end`) |
+  | `idc4ft_ram` | RM's IDC4FT 1.0a, the unit's final test: test 1, then test 2's four pieces of code uploaded (`0A`) and run (`0B E000`) pass after pass, each answering `02`, against the real ROM running them. Cut during test 2, in an upload (MAME runs whole seconds, so the key's time sets where the cut falls), before test 3, whose code measures hardware MAME's unit lacks (`docs/protocol.md`, "RM's test programs"). `busy-at-end` |
+  | `motor` | RM's MOTOR 1.0a times drives A and B (`T`, five bytes each), then sets up A and B in turn: its routine uploaded (`0A`) and run (`0B E200`), `64` (200.0 ms) every 400 ms until the 480Z resets the unit. Ours does the routine in C, paced by the drives' rotation (`docs/protocol.md`, "RM's test programs") |
 
 - **Declared differences from MAME** (`differs` in a scenario) are the only exception to "the discs must
   match", and need the owner's decision and a `docs/protocol.md` entry giving the cause. A `differs` line names
@@ -514,18 +516,21 @@ tests/hil/run_mame_linked.py --restore                              # the user's
 - `tools/mame/link_bridge.py` connects that socket to the adapter (low-latency mode), mirrors the 480Z's RTS and DTR
   onto the adapter's, and polls the adapter's CTS and DCD back into MAME. It can be used on its own, with MAME
   started by hand (with a window, to use the 480Z interactively).
-- `run_mame_linked.py` sets up the card's test discs as `run_hil_sd.py` does (above); a scenario with other discs
-  (`eight_inch_*`: `480ZSYS.IMD` and an 8" disc) has copies of them put in the same two files first. It runs each
-  scenario at real speed, windowless, and restarts the Pico first through an OpenOCD server, which it needs. Before each, the
-  start-up report must show the test's two discs in A and B, or it stops: the scenario writes to whatever disc is in
-  the drive (on 2026-12-19, before the test had its own folder, an earlier version rewrote the card's first image,
-  which the unit had put in A for want of an `IMAGE_A.CFG` where it then looked). It fails if MAME falls below 95% of real speed, if the link is still busy
-  in the last second, or if either test disc, copied off the card over USB afterwards, differs from the disc MAME's
-  own unit left (`testdata/traces/<name>.<drive>.imd`; the original for a drive the scenario doesn't use), compared
-  as level 2 compares them (`tests/mame/compare.py`: every track's sector IDs in order, each sector's data and
-  status, with the scenario's declared differences). So a reformat in single or quad density is checked like any
-  other; the copies are kept in `testdata/linked/<name>/`. Fresh copies then go onto the card for the next
-  scenario. Only scenarios whose discs are the test's (the system disc in A, a copy in B) can run; the others are
+- `run_mame_linked.py` puts every scenario's discs on the card at once, in one lend over USB, as fresh copies in
+  `RMFE-TEST/` (`S01-A.IMD`, `S01-B.IMD`, ...: B the system disc when a scenario names none), with the drives
+  pointed at the first's; before each later scenario it puts that one's two in the drives from the menu, through the
+  console (`test_card.choose`), as the knob would, with no lend. After the last, one more lend takes every disc off
+  the card and puts the user's files back. So a run mounts the card on the PC twice, however many scenarios it has.
+  It runs each scenario at real speed, windowless, and restarts the Pico first through an OpenOCD server, which it
+  needs. Before each, the start-up report must show the scenario's two discs in A and B, or it stops: the scenario
+  writes to whatever disc is in the drive (on 2026-12-19, before the test had its own folder, an earlier version
+  rewrote the card's first image, which the unit had put in A for want of an `IMAGE_A.CFG` where it then looked). It
+  fails if MAME falls below 95% of real speed, if the link is still busy in the last second (unless the scenario
+  says `busy-at-end`), or if either disc, copied off the card at the end, differs from the disc MAME's own unit left
+  (`testdata/traces/<name>.<drive>.imd`; the original for a drive the scenario doesn't use), compared as level 2
+  compares them (`tests/mame/compare.py`: every track's sector IDs in order, each sector's data and status, with the
+  scenario's declared differences). So a reformat in single or quad density is checked like any other; the copies
+  are kept in `testdata/linked/<name>/`. A scenario with no disc in A, a write-protected disc or a dropped sector is
   refused. A scenario with `drive-type B 80` (`format_qd`) has the unit's drive B set 80-track from the settings
   menu while it runs (with `auto`, the card's 40-cylinder disc makes it a 40-track drive, and FORMAT wouldn't offer
   quad density), and the user's setting is put back; the user's value is kept in the same backup. At the end it
@@ -555,6 +560,8 @@ tests/hil/run_mame_linked.py --restore                              # the user's
 | `480Z_viewdata_QD.IMD`: the QD system disc with both Prestel programs: `BASICSV.COM`, `TERMINAL.BAS` and Microviewdata's programs on side 0, and side 1 of `MVIEWDTA.IMD` (its demo database, `DEMO.DBF`/`DEMO.IDX`, which Microviewdata's `STARTUP.CFG` names as `C:DEMO`) on side 1 (`cpmdw --vol=side1 put`); master in `background-docs/repaired/` | `testdata/images/` | level 4 |
 | `480Z_prestel_terminal.IMD`: the CP/M system disc with `BASICSV.COM` and `TERMINAL.BAS` added, which boots and runs the Prestel terminal; master in `background-docs/repaired/` | `testdata/images/` | level 4 |
 | RM's Prestel software, for its IDC routine: `BASICSV4.COM` (Telesoftware 3.00, from `VIEWDATA.IMD`) and `DISPLAY.COM` (Microviewdata 2.0) | `testdata/software/` (extracted from your images with `cpmdw get`) | `test_idc_aux` (level 1) |
+| RM's test programs, for the code they run in the unit: `IDC4FT.COM` (1.0a) and `MOTOR.COM` (1.0a), from the MQ-22f system disc (`cpmdw get 480Z-MQ-22f-130B-8Dr.img 0:IDC4FT.COM 0:MOTOR.COM ...`) | `testdata/software/` | `test_idc_routine` (level 1) |
+| `idctest_480z.IMD`: the CP/M system disc (`480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd`, 48 tpi) with `IDC4FT.COM` and `MOTOR.COM` added (`cpmdw put`); master in `background-docs/repaired/` | `testdata/images/` | level 2 (`motor`, `idc4ft_ram`) |
 | `doc_480z.IMD`: the CP/M system disc with RM's IDC diagnostic `DOC.COM` added (`cpmdw put`, from `testdata/software/doc.com`); master in `background-docs/repaired/` | `testdata/images/` | level 2 (`doc`) |
 | 480Z disk images | `testdata/images/` (copies of your own) | levels 2–4 |
 | Repaired 4MATION IMDs that boot (`*_both-sector-08.IMD`, made with `tools/imd/add_duplicate_sector.py`); masters in `background-docs/repaired/` | `testdata/images/` | level 2 (MAME boot), level 4 |

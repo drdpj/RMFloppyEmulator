@@ -74,6 +74,12 @@ typedef struct {
     void (*set_baud)(void *ctx, uint32_t baud);
     /* Turns the boot block's pacing on or off (link_set_paced). */
     void (*set_paced)(void *ctx, bool paced);
+    /* Waits us microseconds with the 480Z's CTS down, for code run in the unit that takes its time (link_pause).
+     * Returns LINK_RESET as soon as the 480Z resets the unit. */
+    link_status_t (*pause)(void *ctx, uint32_t us);
+    /* Asks the 480Z for a byte without waiting for it, as the IDC's ROM service 3 does [IDC3 0a46]: a pulse of
+     * CTS, then *waiting says whether a byte has come (link_poll). */
+    link_status_t (*poll)(void *ctx, bool *waiting);
 } link_io_t;
 
 typedef struct {
@@ -107,6 +113,20 @@ uint8_t link_fast_time_constant(uint32_t baud);
 /* One byte each way. Parity errors on single bytes are ignored, as the IDC ignores them [IDC3 0a1f]. */
 link_status_t link_get(link_t *l, uint8_t *byte);
 link_status_t link_put(link_t *l, uint8_t byte);
+
+/*
+ * Lets us microseconds pass, the unit taking nothing from the 480Z meanwhile: for code run in the unit (command 0B)
+ * whose answers come at the pace of the hardware it drives, such as a revolution of the disc (core/idc_routine.h).
+ * LINK_RESET if the 480Z resets the unit meanwhile, which is how it ends code that never returns. The core keeps no
+ * clock: the platform waits, as it does for a byte.
+ */
+link_status_t link_pause(link_t *l, uint32_t us);
+
+/*
+ * The IDC's ROM service 3 [IDC3 0a46]: pulses the unit's DTR (the 480Z's CTS) and says, in *waiting, whether a byte
+ * from the 480Z is waiting to be read (link_get), without waiting for one.
+ */
+link_status_t link_poll(link_t *l, bool *waiting);
 
 /*
  * Paces what is sent next for the 480Z's ROS: at most two bytes per DTR pulse, which is what its boot block loader

@@ -33,6 +33,7 @@
 #include <stdint.h>
 
 #define DISK_CELLS_PER_REV  100000u /* 2 us cells at 300 rpm */
+#define DISK_US_PER_CELL    2u
 #define DISK_MAX_SECTORS    32u
 #define DISK_MAX_TRACK_DATA 8192u /* bytes of sector data per track (RM formats use up to 4608) */
 #define DISK_MAX_SIZE_CODE  6u    /* 128 << 6 = 8192 */

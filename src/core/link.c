@@ -30,7 +30,7 @@ static link_status_t check(link_t *l, link_status_t st) {
 }
 
 void link_init(link_t *l, const link_io_t *io) {
-    RMFE_ASSERT(l && io && io->recv && io->send && io->drain && io->set_baud && io->set_paced);
+    RMFE_ASSERT(l && io && io->recv && io->send && io->drain && io->set_baud && io->set_paced && io->pause && io->poll);
     l->io = io;
     l->baud = LINK_BAUD_SLOW;
     l->fast_baud = LINK_BAUD_FAST;
@@ -74,6 +74,15 @@ link_status_t link_get(link_t *l, uint8_t *byte) {
 
 link_status_t link_put(link_t *l, uint8_t byte) {
     return check(l, l->io->send(l->io->ctx, byte));
+}
+
+link_status_t link_pause(link_t *l, uint32_t us) {
+    return check(l, l->io->pause(l->io->ctx, us));
+}
+
+link_status_t link_poll(link_t *l, bool *waiting) {
+    *waiting = false;
+    return check(l, l->io->poll(l->io->ctx, waiting));
 }
 
 link_status_t link_go_fast(link_t *l) {

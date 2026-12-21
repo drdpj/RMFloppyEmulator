@@ -22,6 +22,7 @@
 #include "core/bytes.h"
 #include "core/idc_aux.h"
 #include "core/idc_disk.h"
+#include "core/idc_routine.h"
 #include "core/rmfe_assert.h"
 
 #define IDC_ROM_BYTES 0x2000u /* 8 KB at 0000-1FFF [MAME rm_mq2] */
@@ -163,7 +164,7 @@ static link_status_t cmd_upload(idc_t *d) {
 /*
  * 0B: run code in unit RAM [IDC3 0cf0]. Address (low byte first); below E000 the IDC returns to its
  * idle loop with no reply. Otherwise it sends status 00, CALLs the address, and sends whatever the code
- * left in A. We have no Z80: a routine we know we do ourselves (core/idc_aux.h); anything else the platform
+ * left in A. We have no Z80: a routine we know we do ourselves (core/idc_routine.h); anything else the platform
  * hook reports, and we send 40 as the result, so the 480Z sees a failure instead of waiting for ever.
  * (Deviation from the real unit, documented in docs/protocol.md.)
  */
@@ -174,10 +175,11 @@ static link_status_t cmd_execute(idc_t *d) {
     if (addr < IDC_RAM_BASE) return LINK_OK;
     st = link_put(&d->link, d->sticky);
     if (st != LINK_OK) return st;
-    if (idc_routine_identify(d->ram, addr) == IDC_ROUTINE_PRESTEL) {
+    idc_routine_t routine = idc_routine_identify(d->ram, addr);
+    if (routine != IDC_ROUTINE_NONE) {
         uint8_t result;
         bool has_result;
-        st = idc_routine_prestel(d, &result, &has_result);
+        st = idc_routine_run(d, routine, &result, &has_result);
         if (st != LINK_OK || !has_result) return st;
         return link_put(&d->link, result);
     }

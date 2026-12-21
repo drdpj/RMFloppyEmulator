@@ -29,6 +29,7 @@
 
 #include "core/aux_port.h"
 #include "core/idc_aux.h"
+#include "core/idc_routine.h"
 #include "support/fake480z.h"
 #include "support/testdata.h"
 #include "unity.h"

@@ -44,7 +44,6 @@
 
 #define CELL_BYTES   16384u /* one HFE track side's cells (core/disk_image.h) */
 #define TEXT_MAX     2048u  /* the most of a configuration file read */
-#define US_PER_CELL  2u     /* core/disk.h: 2 us cells, DISK_CELLS_PER_REV to the revolution */
 #define NEW_SUFFIX   ".new"
 #define NEW_PATH_MAX (CONFIG_PATH_MAX + sizeof NEW_SUFFIX)
 
@@ -272,7 +271,7 @@ static disk_status_t s_save(void *ctx, unsigned drive, const disk_track_t *t) {
 /* Each disc turns at 300 rpm from when its image went in. */
 static uint32_t s_position(void *ctx, unsigned drive) {
     (void)ctx;
-    uint64_t cells_since = (time_us_64() - drives[drive]->index_us) / US_PER_CELL;
+    uint64_t cells_since = (time_us_64() - drives[drive]->index_us) / DISK_US_PER_CELL;
     return (uint32_t)(cells_since % DISK_CELLS_PER_REV);
 }
 
