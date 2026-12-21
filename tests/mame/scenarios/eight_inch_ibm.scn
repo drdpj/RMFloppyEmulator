@@ -1,0 +1,18 @@
+# An IBM 3740 disc (8-inch FM 26 x 128, IDs in order): DRI's MP/M II 2.1 disc 2 (MPMII_2.IMD), in drive B, an
+# 8-inch drive. Needs MAME with tools/mame/rm_mq2_8inch.patch. A is the 480Z-MQ-22f system disc, a quad-density
+# CP/M whose BIOS has both 8-inch blocks too (docs/protocol.md, "8-inch drives"; docs/testing.md section 5). DIR
+# and TYPE read the disc, PIP copies a file on it (a write to an 8-inch FM disc, through the BIOS's 6:1 skew), STAT
+# reads the copy, and DIR lists A.
+# drive-type A 80: in the linked run, the card's drive A is 80-track for this quad-density disc.
+drive A 480Z-MQ-22f-130B-8Dr.IMD
+drive B MPMII_2.IMD
+drive-type A 80
+drive-type B 8in
+seconds 100
+type 2.0 B
+type 16 DIR B:\r
+type 26 TYPE B:DISK.DOC\r
+type 40 PIP B:X.ASM=B:DUMP.ASM\r
+type 62 STAT B:X.ASM\r
+type 76 DIR A:*.COM\r
+snap 14 24 38 60 74 98

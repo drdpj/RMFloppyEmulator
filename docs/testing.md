@@ -313,6 +313,8 @@ exactly as they were: the `boot`, `pip_b` and `format_sd` traces from patched an
   | `dragon_world_from_scp`, `flowers_of_crystal_rebuilt` | the same, on the images rebuilt from the SCP captures |
   | `doc` | RM's IDC diagnostic, DOC 1.0b, reads the error log (`09`) after a missing sector read by `0E` and by `02`, and a write to a write-protected disc (`0F`), and after a log-in (`01`) clears it |
   | `eight_inch_sd`, `eight_inch_dd` | 480ZSYS's CP/M (whose BIOS knows 8" discs) with an 8" drive B: the IDC finds it 8-inch by its index pulse, `06` answers `01` (FM) or `03` (MFM), and `PIP` copies a file from the 8" disc to A and another back to it. SD: FM 26 x 128, the BIOS's 6:1 skew; DD: MFM 26 x 256 after an FM track 0, the IDC's pairs. `drive-type B 8in`; needs `tools/mame/rm_mq2_8inch.patch` |
+  | `eight_inch_ibm` | the MQ-22f system disc (QD, whose BIOS has 8" blocks too) with DRI's MP/M II disc 2 in an 8" drive B, an IBM 3740 disc: `DIR`, `TYPE`, a `PIP` copy on the 8" disc, `STAT` |
+  | `eight_inch_mq22f_dd` | the same system disc with `RMFE-8IN-DD.IMD` in B: a `PIP` copy from A to the 8" DD disc, `STAT` |
   | `prestel` | RM's Prestel terminal (Telesoftware 3.00) uploads its modem routine (`0A`), runs it (`0B`), opens the aux port and polls it, leaves and runs it again: the routine as we do it, against the real ROM running it. Nothing is sent on the aux port, because MAME's unit doesn't clock its channel A (`docs/protocol.md`). Its link is still busy at the end (`busy-at-end`) |
 
 - **Declared differences from MAME** (`differs` in a scenario) are the only exception to "the discs must
@@ -496,7 +498,7 @@ firmware with its card, as for `run_hil_sd.py`, plays the disc unit instead of M
 
 ```
 cd $RMFE_MAME_SRC && git apply $REPO/tools/mame/rmfe_link.patch     # once; MAME's tree, then rebuild rm480z
-RMFE_MAME=.../rm480z timeout 4000 tests/hil/run_mame_linked.py tests/mame/scenarios/{boot,read,pip_b,write,verify,format,format_sd,format_qd,eight_inch_sd,eight_inch_dd}.scn
+RMFE_MAME=.../rm480z timeout 4000 tests/hil/run_mame_linked.py tests/mame/scenarios/{boot,read,pip_b,write,verify,format,format_sd,format_qd,eight_inch_sd,eight_inch_dd,eight_inch_ibm,eight_inch_mq22f_dd}.scn
 tests/hil/run_mame_linked.py --restore                              # the user's IMAGE files back, if a run was cut short
 ```
 
@@ -560,6 +562,8 @@ tests/hil/run_mame_linked.py --restore                              # the user's
 | Rebuilt 4MATION images (`*_rebuilt_*rpm.scp`, `*_rebuilt.IMD`, and `*_rebuilt.hfe` made from the 300 rpm SCP with Greaseweazle's `gw convert`, which load on the unit); masters in `background-docs/repaired/` | `testdata/images/` | level 2 (MAME boot), level 4 |
 | Protected 4MATION discs, HFE and IMD of each (`480Z_4MATION_Dragon_World_1985`, `480Z_4MATION_Flowers_of_Crystal_1985`) | `testdata/images/` (copied from `background-docs/`) | `hfe_vs_imd_*` (level 1, label `realdata`) |
 | `480ZSYS.IMD`: a 480Z CP/M system disc whose BIOS has 8-inch disc parameter blocks (docs/protocol.md, "8-inch drives") | `testdata/images/` (a copy of your own) | level 2 (`eight_inch_*`) |
+| `MPMII_1.IMD`, `MPMII_2.IMD`: DRI's MP/M II 2.1 discs, IBM 3740 (8-inch FM 26 x 128), an archived copy | `testdata/images/` (copies of your own) | `test_disk` (level 1, `realdata`), level 2 (`eight_inch_ibm`) |
+| `480Z-MQ-22f-130B-8Dr.img`: a QD system disc (CP/M 2.2F whose BIOS has 8-inch blocks too), a raw image; and `480Z-MQ-22f-130B-8Dr.IMD`, made from it with `cpmdw convert ... --container=imd` and then `tools/imd/head0.py` (side 1's IDs to H = 0, as on RM's discs); master in `background-docs/repaired/` | `testdata/images/` | level 2 (`eight_inch_ibm`, `eight_inch_mq22f_dd`) |
 | `RMFE-8IN-SD.IMD`, `RMFE-8IN-DD.IMD`: 8-inch discs with `TEST.TXT`, made by `tools/imd/make_8inch.py sd\|dd OUT --test-text` (needs `cpmdw`); no RM material | `testdata/images/` | level 2 (`eight_inch_*`) |
 | MAME reference traces and the images MAME left (`<scenario>.trace`, `<scenario>.A.imd`) | `testdata/traces/` (made by `tests/mame/make_traces.py`) | level 2 |
 

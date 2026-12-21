@@ -473,12 +473,16 @@ holds no disc parameter blocks). Found by searching the images for them (2026-12
 |---|---|
 | CP/M 2.2F (`480Z_RML_system-cpm2.2f…`, `480ZSYSD`, `480ZSYSQ`) | 5¼" SD (16 records, 74K), DD (36, 166K), QD (36, 2K blocks, 344K), and a fourth, blank |
 | `480ZSYS`, `480Z_RML_56K_CPM_2.2_Pre-Release` | 8" SD, 8" DD, 5¼" SD, 5¼" DD (no QD) |
+| `480Z-MQ-22f-130B-8Dr` (a QD system disc, CP/M 2.2F with `IDC4FT.COM` and `MOTOR.COM` on it) | 8" SD, 8" DD, 5¼" SD, DD, QD: `480ZSYS`'s 8-inch blocks and 2.2F's three |
 | 380Z network server and utility discs (MP/M II) | 5¼" SD, DD, QD and 8" SD, DD |
 | 380Z CP/M 2.2C and 56K CP/M discs | 5¼" SD only |
 
 The 8-inch blocks are the standard ones: **SD** 26 records per track, 1K blocks, 243 blocks (243K), 64 directory
 entries, 2 reserved tracks; **DD** 52 records per track, 2K blocks, 243 blocks (486K), 128 directory entries, 2
-reserved tracks. So a 480Z BIOS has used 8-inch discs through the IDC; CP/M 2.2F dropped them for QD.
+reserved tracks. So a 480Z BIOS has used 8-inch discs through the IDC, and the MQ-22f system disc shows a 2.2F
+BIOS doing so alongside QD. The SD block is IBM 3740's, and an IBM 3740 disc (FM 26 × 128, IDs 1–26 in order, as
+the IDC lays 8-inch FM) reads and writes through it: DRI's MP/M II 2.1 discs, in MAME (`eight_inch_ibm`). 8-inch
+double density was never one standard, so a DD disc reads only in RM's layout (below).
 
 **The discs** [notes from an owner of 8-inch discs, 2026-12-21, which agree with all of the above]:
 - **Track 0 is always FM, 26 × 128**, on SD and DD discs alike. SD discs are FM 26 × 128 on tracks 1–76 too; DD discs
@@ -821,9 +825,10 @@ Whether the 480Z ever sends with RTS down is an open question.
 - [ ] Record mapping for MFM on track 0, and what the IDC does with record 0 (see "Parameter bytes").
 - [ ] **8-inch drives** (2026-12-21; "8-inch drives"): read from the ROM, and seen working in MAME with 8-inch
       drives added to its MQ2: `480ZSYS`'s CP/M reads and writes our 8-inch SD and DD discs, through the real IDC
-      ROM and through our core alike (`eight_inch_sd`, `eight_inch_dd`). Still to check: real 8-inch images, when
-      we have them; whether `0D` bit 0 really clocks the FDC at 2 MHz (the IDC schematic); and whether a 2.2F BIOS
-      can be given 8-inch blocks as well as QD.
+      ROM and through our core alike (`eight_inch_sd`, `eight_inch_dd`), and so do the MQ-22f system disc's
+      (`eight_inch_mq22f_dd`) and an IBM 3740 disc, DRI's MP/M II (`eight_inch_ibm`). The same with the Pico in the
+      loop. Still to check: RM's own 8-inch discs, when we have them; a real 480Z with an 8-inch disc image; and
+      whether `0D` bit 0 really clocks the FDC at 2 MHz (the IDC schematic).
 - [ ] **A record that lies past the end of its sector** (2026-12-20): an image whose sectors are shorter than RM's,
       such as MFM with 256-byte sectors, where records 3 and 4 of each 512-byte buffer have no bytes on the disc.
       What the IDC does then isn't known: the WD1793 would read or write only the sector's own length. We answer

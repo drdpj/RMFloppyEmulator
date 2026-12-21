@@ -1,0 +1,15 @@
+# RM's 8-inch double density (track 0 FM 26 x 128, then MFM 26 x 256, the IDC skewing them in pairs) with the
+# 480Z-MQ-22f CP/M: a quad-density system disc in A whose BIOS also has 480ZSYS's 8-inch blocks (docs/protocol.md,
+# "8-inch drives"). Needs MAME with tools/mame/rm_mq2_8inch.patch. B is an 8-inch drive with RMFE-8IN-DD.IMD
+# (docs/testing.md section 5): DIR reads it, PIP writes A:STAT.COM to it as S.COM, STAT reads both files back.
+# drive-type A 80: in the linked run, the card's drive A is 80-track for this quad-density disc.
+drive A 480Z-MQ-22f-130B-8Dr.IMD
+drive B RMFE-8IN-DD.IMD
+drive-type A 80
+drive-type B 8in
+seconds 75
+type 2.0 B
+type 16 DIR B:\r
+type 26 PIP B:S.COM=A:STAT.COM\r
+type 50 STAT B:*.*\r
+snap 14 24 48 70

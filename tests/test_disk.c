@@ -444,6 +444,36 @@ static void test_real_flowers_of_crystal_imd_and_hfe_load_the_same(void) {
     imd_and_hfe_agree("480Z_4MATION_Flowers_of_Crystal_1985");
 }
 
+/* DRI's MP/M II 2.1 discs (an archived copy): IBM 3740, the layout the IDC uses for 8-inch FM, so auto makes them
+ * 8-inch (docs/protocol.md, "8-inch drives"): one side, 77 cylinders of FM 26 x 128 at 500 kbit/s, IDs 1-26 in
+ * order. */
+static void real_ibm_3740(const char *name) {
+    blob_t a;
+    a.p = slurp(name, &a.n);
+    disk_imd_t imd;
+    TEST_ASSERT_EQUAL(DISK_OK, disk_imd_open(&imd, blob_read, &a, a.n));
+    TEST_ASSERT_TRUE(imd.eight_inch);
+    TEST_ASSERT_EQUAL_UINT8(77, imd.cylinders);
+    TEST_ASSERT_EQUAL_UINT8(1, imd.sides);
+    for (unsigned c = 0; c < 77; c++) {
+        TEST_ASSERT_EQUAL(DISK_OK, disk_imd_load(&imd, c, 0, &t));
+        TEST_ASSERT_TRUE(t.fm);
+        TEST_ASSERT_EQUAL_UINT16(250, t.rate_kbps);
+        TEST_ASSERT_EQUAL_UINT8(26, t.count);
+        for (unsigned i = 0; i < 26; i++) {
+            TEST_ASSERT_EQUAL_UINT8(i + 1, t.secs[i].r);
+            TEST_ASSERT_EQUAL_UINT8(c, t.secs[i].c);
+            TEST_ASSERT_EQUAL_UINT16(128, t.secs[i].size);
+        }
+    }
+    free((void *)a.p);
+}
+
+static void test_real_mp_m_ii_discs_are_8_inch_ibm_3740(void) {
+    real_ibm_3740("MPMII_1.IMD");
+    real_ibm_3740("MPMII_2.IMD");
+}
+
 static void test_real_rebuilt_imd_has_both_sector_08s_and_find_picks_by_rotation(void) {
     blob_t a;
     a.p = slurp("480Z_4MATION_Flowers_of_Crystal_1985_rebuilt.IMD", &a.n);
@@ -558,6 +588,7 @@ int main(void) {
     RUN_TEST(test_real_dragon_world_imd_and_hfe_load_the_same);
     RUN_TEST(test_real_flowers_of_crystal_imd_and_hfe_load_the_same);
     RUN_TEST(test_real_rebuilt_imd_has_both_sector_08s_and_find_picks_by_rotation);
+    RUN_TEST(test_real_mp_m_ii_discs_are_8_inch_ibm_3740);
     RUN_TEST(test_synthetic_imd_and_hfe_load_the_same);
     RUN_TEST(test_synthetic_imd_has_both_sector_6s_and_find_picks_by_rotation);
     RUN_TEST(test_synthetic_hfe_has_both_sector_6s_and_find_picks_by_rotation);
