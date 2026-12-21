@@ -12,7 +12,7 @@ Each fact is tagged with its source:
 - **[sch]**: from the 480Z main board schematic, D10829 sheet 6 (`background-docs/10829-6.png`).
 - **[IDC sch]**: from the IDC's circuit diagram, D12794 sheet 2 ("CPU, serial interface & clocks"), page 95 of the
   480Z service manual (`background-docs/RM_480Z_Service_Manual-PN13821B_text.pdf`). The IDC is the MD1's board.
-  Sheet 3 ("Memory, wait state & internal decode") is page 97.
+  Sheet 3 ("Memory, wait state & internal decode") is page 97, sheet 4 ("Disk drive interface") page 99.
 - **[MOTOR xxxx]**, **[IDC4FT xxxx]**: RM's test programs, at that address as CP/M loads them (from 0100);
   **[routine Exxx]**: in the code they upload to the unit ("RM's test programs").
 
@@ -28,7 +28,7 @@ Anything without a tag is inference and should be confirmed.
 | SIO | Z80 SIO, ports E4–E7: E4/E5 = channel A data/control, E6/E7 = channel B data/control. **Channel B is the 480Z link.** [IDC3 0a1f, 0a56] |
 | CTC | Ports E0–E3. Channel 0 is clocked at 2 MHz and generates the channel B baud clock [MAME, IDC3 0116] |
 | FDC | WD1793 at ports 00–03, for 5.25" SD/DD/QD and 8" SD/DD drives [MAME; "8-inch drives"] |
-| Drive control | Port 0E = drive select / side / motor; port 0D = density / 8" select; port 04 = drive status; port 07 = FDC sync (WAIT until DRQ/INTRQ) [MAME] |
+| Drive control | Port 0E = drive select / side / motor; port 0D = 8" select (bit 0), density (bit 1), write precompensation (bit 2) [IDC sch sheet 3, IC34]; port 04 = drive status; port 07 = FDC sync (WAIT until DRQ/INTRQ) [MAME] |
 
 Channel A is a second serial port. The ROM contains a monitor/debugger ("Start", "End", "Baud code (0-7)", "Trace to",
 and a register dump) which probably runs on it. Command `15` passes channel A bytes through to the 480Z [IDC3 0e5f].
@@ -410,7 +410,7 @@ The drive types themselves (40 or 80 tracks) the IDC finds by stepping the head 
 The IDC drives 8-inch drives as well as 5¼-inch ones. The tables below are byte for byte the same, at the same
 addresses, in IDC 3.1 and 5.1 (0833–0A21, 08F5–0956). **Seen working in MAME** (2026-12-21), with 8-inch drives
 added to its MQ2 (`tools/mame/rm_mq2_8inch.patch`) and the FDC clocked at 2 MHz while `0D` bit 0 is set with an
-8-inch drive selected (an inference, below): IDC 3.1 found the drive 8-inch, its probe answered `01` and `03`, and `480ZSYS`'s CP/M read and
+8-inch drive selected, as the IDC's circuit does (below): IDC 3.1 found the drive 8-inch, its probe answered `01` and `03`, and `480ZSYS`'s CP/M read and
 wrote 8-inch SD and DD discs, the files coming back byte for byte (MAME comparison scenarios `eight_inch_sd`,
 `eight_inch_dd`). Not yet seen on a real unit or a real 8-inch disc.
 
@@ -434,11 +434,15 @@ into the drive blocks (IY+0…5 for side 0, IY+10h…15h for side 1).
 | IY+4 | head-settle delay after a seek [IDC3 06e8] | `32` | `23` |
 | IY+5 | number of tracks | `28` (40; `50` once found to be 80-track) | `4D` (77) |
 
-The halved delays for 8-inch suggest port `0D` bit 0 also doubles the FDC's clock, as 8-inch data rates need
-(inference). On every select [IDC3 05fd–0638] the IDC clears IY+1 bit 2, then: on 5¼-inch, sets it for MFM; on
+**Port `0D` bit 0 doubles the FDC's clock**, as 8-inch data rates need, which the halved delays for 8-inch had
+suggested. It is latched as 8INCH by IC34, a 74LS379 written by `CTLWR-` with A1 low (D0 8INCH, D1 DDEN, D2
+ENCOMP) [IDC sch sheet 3]. 8INCH selects IC31, a 74LS157 whose select pin it drives and whose strobe is grounded:
+it gives the WD1793 2 MHz instead of 1 MHz (FCLK, from 2B/2A), and its index pulse from `BSECT` instead of `BINDX`
+(the 8-inch drive's line, connector pin 4); `8INCH-` also sets IC26, the MB14323 data separator, to the 8-inch rate
+[IDC sch sheet 4]. On every select [IDC3 05fd–0638] the IDC clears IY+1 bit 2, then: on 5¼-inch, sets it for MFM; on
 8-inch, clears port `0E` bit 4, and at track 43 or above (FE92 ≥ 2Bh) sets bit 4 again, and bit 2 if MFM. So on
-8-inch, `0E` bit 4 looks like the drive's TG43 line and `0D` bit 2 like write precompensation (inference; MAME
-treats `0E` bit 4 as the motor, for 5¼-inch). The 8-inch table's side bits are the other way round from the
+8-inch, `0E` bit 4 looks like the drive's TG43 line (inference; MAME treats `0E` bit 4 as the motor, for 5¼-inch),
+and `0D` bit 2 is ENCOMP, write precompensation on [IDC sch sheet 3, IC34]. The 8-inch table's side bits are the other way round from the
 5¼-inch one's, and bit 7 differs too: what the 8-inch interface makes of them isn't known. None of this reaches the
 480Z.
 
@@ -484,8 +488,13 @@ The 8-inch blocks are the standard ones: **SD** 26 records per track, 1K blocks,
 entries, 2 reserved tracks; **DD** 52 records per track, 2K blocks, 243 blocks (486K), 128 directory entries, 2
 reserved tracks. So a 480Z BIOS has used 8-inch discs through the IDC, and the MQ-22f system disc shows a 2.2F
 BIOS doing so alongside QD. The SD block is IBM 3740's, and an IBM 3740 disc (FM 26 × 128, IDs 1–26 in order, as
-the IDC lays 8-inch FM) reads and writes through it: DRI's MP/M II 2.1 discs, in MAME (`eight_inch_ibm`). 8-inch
-double density was never one standard, so a DD disc reads only in RM's layout (below).
+the IDC lays 8-inch FM) reads and writes through it: DRI's MP/M II 2.1 discs, in MAME (`eight_inch_ibm`), and **on a
+real 480Z** (2026-12-21, our unit, the MQ-22f system disc in A and MP/M II disc 2 in B: the owner reports 8-inch FM
+images read fine; `TYPE B:Z80.DOC` read all 8960 bytes, every record acknowledged, to its end-of-file). That file has
+stray control bytes in its text: its `0F` turns the 480Z's screen output off, and only `04` (Ctrl-D, then Return at
+the blank prompt) turns it on again [FV2.0 ROS 31b9-31bd, 3312: `0F` sets bit 1 of FF0C, `04` clears it, and output
+is dropped while it is set], so the screen goes blank after "DSBC", as in MAME with its own unit. 8-inch double
+density was never one standard, so a DD disc reads only in RM's layout (below).
 
 **The discs** [notes from an owner of 8-inch discs, 2026-12-21, which agree with all of the above]:
 - **Track 0 is always FM, 26 × 128**, on SD and DD discs alike. SD discs are FM 26 × 128 on tracks 1–76 too; DD discs
@@ -927,8 +936,9 @@ tests, and the LED code's wait for the reset (`tests/test_idc_routine.c`).
       drives added to its MQ2: `480ZSYS`'s CP/M reads and writes our 8-inch SD and DD discs, through the real IDC
       ROM and through our core alike (`eight_inch_sd`, `eight_inch_dd`), and so do the MQ-22f system disc's
       (`eight_inch_mq22f_dd`) and an IBM 3740 disc, DRI's MP/M II (`eight_inch_ibm`). The same with the Pico in the
-      loop. Still to check: RM's own 8-inch discs, when we have them; a real 480Z with an 8-inch disc image; and
-      whether `0D` bit 0 really clocks the FDC at 2 MHz (the IDC schematic).
+      loop. **On a real 480Z** (2026-12-21): 8-inch FM images read fine (MP/M II disc 2, "8-inch drives"). Still to
+      check: RM's own 8-inch discs, when we have them, and an 8-inch DD image on a real 480Z. `0D` bit 0 does clock
+      the FDC at 2 MHz (2026-12-21, from the IDC's circuit diagram, sheets 3 and 4: "8-inch drives").
 - [ ] **A record that lies past the end of its sector** (2026-12-20): an image whose sectors are shorter than RM's,
       such as MFM with 256-byte sectors, where records 3 and 4 of each 512-byte buffer have no bytes on the disc.
       What the IDC does then isn't known: the WD1793 would read or write only the sector's own length. We answer

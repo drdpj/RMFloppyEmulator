@@ -37,9 +37,9 @@ index 04f6f3a3..2b546a4f 100644
 +	update_fdc_clock();
 +}
 +
-+// 8" rates need the FDC at 2 MHz: assumed to be what the 8-inch select does with an 8" drive, as the IDC halves its
-+// delays after FDC commands for 8" drives (RMFloppyEmulator, docs/protocol.md). Only for an 8" drive, and set only
-+// when it changes, so that 5.25" drives behave exactly as before
++// 8" rates need the FDC at 2 MHz: the 8-inch select (8INCH, port 0D bit 0) switches it from 1 MHz (the IDC's circuit
++// diagram, sheets 3 and 4; RMFloppyEmulator, docs/protocol.md). Here only for an 8" drive, and set only when it
++// changes, so that 5.25" drives (which give no 8" index for the probe to find) behave exactly as before
 +void rmMQ2_device::update_fdc_clock()
 +{
 +	const bool fast = m_8inch_sel && m_floppy && m_floppy->get_form_factor() == floppy_image::FF_8;
