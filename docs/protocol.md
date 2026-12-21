@@ -24,7 +24,7 @@ Anything without a tag is inference and should be confirmed.
 | RAM | 2 KB at E000, mirrored up to FFFF; the firmware addresses it as FExx/FFxx [MAME]. Link LK10 takes a 2 KB 6116 or an 8 KB 6264 [IDC sch sheet 3, "LK10 link pins 1 & 2 for 2K, pins 2 & 3 for 8K"]; with 8 KB, E000–FFFF would all be distinct. Which units had which isn't known; we mirror 2 KB |
 | SIO | Z80 SIO, ports E4–E7: E4/E5 = channel A data/control, E6/E7 = channel B data/control. **Channel B is the 480Z link.** [IDC3 0a1f, 0a56] |
 | CTC | Ports E0–E3. Channel 0 is clocked at 2 MHz and generates the channel B baud clock [MAME, IDC3 0116] |
-| FDC | WD1793 at ports 00–03, used for 5.25" SD/DD/QD drives (8" detection exists) [MAME] |
+| FDC | WD1793 at ports 00–03, for 5.25" SD/DD/QD and 8" SD/DD drives [MAME; "8-inch drives"] |
 | Drive control | Port 0E = drive select / side / motor; port 0D = density / 8" select; port 04 = drive status; port 07 = FDC sync (WAIT until DRQ/INTRQ) [MAME] |
 
 Channel A is a second serial port. The ROM contains a monitor/debugger ("Start", "End", "Baud code (0-7)", "Trace to",
@@ -204,7 +204,7 @@ intercept commands [IDC3 0055, 0a97].
 | `03` | 0B3D | **Write 128-byte record** into the 512-byte sector cache. No verify. The record that completes a buffer's four sends the sector to the disc at once, and that write's status is this command's result (plain, no bit 0) [IDC3 10a6–10b2 → 1170] | SYSGEN, FASTCOPY | trace + IDC3 |
 | `04` | 0B56 | **Write 128-byte record with verify.** As `03`, but the buffer is flagged (IX+6 = FF): when it is written to disk, the sector is read back and compared, giving status `02` on a mismatch [IDC3 10a2, 1178–11a1]. Completing a buffer writes it at once, as for `03`: a SAVE to a sector missing from the disc answers `00` to three records and `10` to the fourth [trace] | yes, all writes | trace + IDC3 |
 | `05` | 0B6F | **Reset/configure.** Parameter byte `p` (drive-swapped by 0F77). High nibble ≠ F: retry count = nibble + 1 (FE9D). Low nibble bit 3 clear: reset the drive-mapping table FEA4–FEAB to identity, then swap logical drives 0/1 with `n`/`n+1` (n = low nibble; this is how `X` boots another drive). Bit 3 set: keep the mapping. Re-initialises the drive tables (0F86). Replies `00` | boot (`00`, `08`, `AF`) | trace + IDC3 |
-| `06` | 0BB5 | **Probe disk format.** Parameter: drive byte. Reads address marks on track max(IY+7 & FE, 4), trying both densities. Replies: parameter status; then, once an ID has been read, the status again [IDC3 0c52] and a **format byte**: bits 0–1 = (IY+1)&3, bit 2 = side flag (FE91 bit 6), bit 3 = (IY+1) bit 4. Seen: `00 00 0A`. If no ID can be read, one byte instead: the error status \| type bits [IDC3 0bf9] | boot | trace + IDC3 |
+| `06` | 0BB5 | **Probe disk format.** Parameter: drive byte. Reads address marks on track max(IY+7 & FE, 4), trying both densities. Replies: parameter status; then, once an ID has been read, the status again [IDC3 0c52] and a **format byte**: bits 0–1 = (IY+1)&3 (bit 0 8-inch, bit 1 MFM), bit 2 = side flag (FE91 bit 6), bit 3 = (IY+1) bit 4; an 8-inch drive gets bits 0–1 only ("8-inch drives"). Seen: `00 00 0A`. If no ID can be read, one byte instead: the error status \| type bits [IDC3 0bf9] | boot | trace + IDC3 |
 | `07` | 0C7C | Set the retry count: parameter `n` < 10h (else `20`), FE9D = n + 1 | not seen | IDC3 |
 | `08` | 0C8C | **Flush the write cache.** Parameter: drive byte. Bit 3 set: flush the dirty buffers of **all** drives (FE9E = FF skips the per-drive check at 1067). Clear: flush only this drive's. Replies: parameter status, then the result once the physical writes (and verifies) are done; an error has bit 0 added (`41` for a write-protected disc) | yes, after writes (`20`) | trace + IDC3 |
 | `09` | 0CA3 | **Read the error log.** Parameter: drive byte; after the parity swap, `AND 1F` must be below 8 (else `20`). Replies: status, then 7 bytes, the counters of that logical drive (through the drive map) [IDC3 0ca3, 0527]: total errors (2 bytes, low first), seek/record-not-found errors (WD1793 status bit 4), CRC errors (bit 3), verify errors (bit 1), then retries used on operations that succeeded (2 bytes) [IDC3 0814–0832, 07f5–0811]. A failed physical operation (after its retries, where it has them) adds 1 to the total and to the counter for each of those bits; `80` or `40` add to the total only. They are counted by record I/O and cache write-back (07aa), `0E`, `0F`/`10`, `0C`/`0D`, and a failed `06`. `01` clears both sides of the drive it logs in [IDC3 0210], `05` with bit 3 clear clears every drive [IDC3 0b8d, FEAD–FF2C]. DOC 1.0b's "Error log" shows them as Total, Seek, CRC, Verify, Retries [DOC 0b6a, MAME 2026-12-14: `<09 >00 <00 >00 00 00 00 00 00 00 00`]. Implemented (`src/core/idc.c`; what we count: "Implementation status") | DOC | IDC3, trace |
@@ -307,6 +307,12 @@ invisible to the 480Z, apart from the result of `08`.
   bit 2 "80-track disc", bit 3 "80-track drive": `0A` for a 40-track disc and `0E` for an 80-track one in an
   80-track drive, as in MAME, whose MQ2 has 80-track drives (`525qd`); a 40-track image in a 40-track drive
   probes as `02`. The MAME comparison sets 80-track.
+- **8-inch drives** (2026-12-21, from the ROM; matches MAME, `eight_inch_sd` and `eight_inch_dd`): a fourth drive type,
+  `8in`, which `auto` takes for an IMD with a track at 500 kbit/s (modes 0 and 3). It has 77 tracks, 26 FM or 52 MFM
+  records, the 8-inch record-to-sector and buffer maps, `0C`/`0D` with 26 sectors laid out as the IDC's 8-inch
+  templates, and the probe's bit 0 ("8-inch drives"). The cache now has 13 buffers a track, for 52 records. IMD
+  tracks at 8-inch rates are laid out at 360 rpm. HFE and IMG images are taken as 5¼-inch for now, and the menu
+  makes no 8-inch blank disc.
 - **Sector IDs in `0E`/`0F`/`10` are range-checked like records** (1 to the track's record count), as the IDC's shared
   parameter routine does [IDC3 0f2b]. IDs above that (such as the 4MATION `A6`) are only reachable through `0D`,
   which is how the 4MATION loader uses them.
@@ -395,6 +401,95 @@ C:, and the left-hand drive B: and D:. That is presumably the drive map (`05`, a
 swapped in pairs, but `X` hasn't been traced. A one-drive 480Z uses A: and B: for the same side of whichever disc is in, and C: and D: for the other: its
 firmware asks for the disc to be changed and swaps the names [same pages].
 The drive types themselves (40 or 80 tracks) the IDC finds by stepping the head at login ("Open questions").
+
+### 8-inch drives [IDC3, IDC5]
+
+The IDC drives 8-inch drives as well as 5¼-inch ones. The tables below are byte for byte the same, at the same
+addresses, in IDC 3.1 and 5.1 (0833–0A21, 08F5–0956). **Seen working in MAME** (2026-12-21), with 8-inch drives
+added to its MQ2 (`tools/mame/rm_mq2_8inch.patch`) and the FDC clocked at 2 MHz while `0D` bit 0 is set with an
+8-inch drive selected (an inference, below): IDC 3.1 found the drive 8-inch, its probe answered `01` and `03`, and `480ZSYS`'s CP/M read and
+wrote 8-inch SD and DD discs, the files coming back byte for byte (MAME comparison scenarios `eight_inch_sd`,
+`eight_inch_dd`). Not yet seen on a real unit or a real 8-inch disc.
+
+**Finding the size.** The first time a logical drive is used (its block at FEAD + 16 × drive still zero), the IDC
+tries the drive as 8-inch first [IDC3 054b–05a0]. It selects it with the 8-inch table's port `0E` value, writes
+the table's port `0D` value (bit 0 set: 8-inch select), and polls the WD1793's index bit up to 200 times. With
+`0D` bit 0 set, the FDC's index input comes from pin 4 of the drive connector, which 5¼-inch drives leave unused
+(MAME, `rm_mq2.cpp`, `fdc_read`). If no index pulse comes, it tries the 5¼-inch table, polling 1024 times; if
+that fails too, the drive is not ready (`80`). Either way it then copies six bytes for each side of the drive
+into the drive blocks (IY+0…5 for side 0, IY+10h…15h for side 1).
+
+**The drive tables**, 12 bytes per physical drive (6 for side 0, 6 for side 1), 4 drives: 5¼-inch at 08F7,
+8-inch at 0927 (at 08F5, before them, is `0F`, which reset writes to ports `0E` and `0D`: nothing selected).
+
+| Byte | Meaning | 5¼-inch | 8-inch |
+|---|---|---|---|
+| IY+0 | port `0E` value: drive select (low nibble, active low), bit 4, side (bit 5 on 5¼-inch); see below | sides 0, 1: `9E`, `BE` (drive 0) | sides 0, 1: `BE`, `1E` (drive 0) |
+| IY+1 | flags, written to port `0D`: bit 0 8-inch, bit 1 MFM, bit 2 see below, bit 4 80-track | `0A` | `09` |
+| IY+2 | delay loop after writing an FDC command [IDC3 050b] | `0E` | `07` |
+| IY+3 | step rate, ORed into WD1793 seek/step commands | `00` | `00` |
+| IY+4 | head-settle delay after a seek [IDC3 06e8] | `32` | `23` |
+| IY+5 | number of tracks | `28` (40; `50` once found to be 80-track) | `4D` (77) |
+
+The halved delays for 8-inch suggest port `0D` bit 0 also doubles the FDC's clock, as 8-inch data rates need
+(inference). On every select [IDC3 05fd–0638] the IDC clears IY+1 bit 2, then: on 5¼-inch, sets it for MFM; on
+8-inch, clears port `0E` bit 4, and at track 43 or above (FE92 ≥ 2Bh) sets bit 4 again, and bit 2 if MFM. So on
+8-inch, `0E` bit 4 looks like the drive's TG43 line and `0D` bit 2 like write precompensation (inference; MAME
+treats `0E` bit 4 as the motor, for 5¼-inch). The 8-inch table's side bits are the other way round from the
+5¼-inch one's, and bit 7 differs too: what the 8-inch interface makes of them isn't known. None of this reaches the
+480Z.
+
+**The format number** is IY+1 & 3, so bit 0 is 8-inch and bit 1 MFM [IDC3 0355]. It indexes five four-entry word
+tables at 0833–085A, in the order 5¼ FM, 8 FM, 5¼ MFM, 8 MFM:
+
+| Table | Use | 5¼" FM | 8" FM | 5¼" MFM | 8" MFM |
+|---|---|---|---|---|---|
+| 0833 [0323] | sectors per track, records per sector | 16, 1 | 26, 1 | 9, 4 | 26, 2 |
+| 083B [0338] | records per track, sector size code N | 16, 0 | 26, 0 | 36, 2 | 52, 1 |
+| 0843 [0341] | format template | 036D | 03C0 | 0409 | 0457 |
+| 084B [032c] | records per track + 1 (the range check at 0f2b) | 17 | 27 | 37 | 53 |
+| 0853 [034b] | sector order for filling a buffer | 099B | 09AB | 09C7 | 09EB |
+
+So 8-inch FM is 26 × 128 (the IBM 3740 layout) and 8-inch MFM 26 × 256. The format templates for both are
+under "Implementation status" (`0C`): FM gap 3 29 × FF, MFM gap 3 60 × 4E.
+
+**Records to sectors.**
+- **8-inch FM:** record n is sector ID n, as for 5¼-inch FM. Off track 0 the IDC goes through two tables, 0967
+  (records to buffer slots; 5¼-inch uses 0957) and 09AB, whose composition is the identity [IDC3 0717, 0746].
+- **8-inch MFM:** a 512-byte buffer holds two 256-byte sectors, so four records (two to a sector). The 13 buffers
+  hold the sector pairs 1-2, 7-8, 13-14, 19-20, 25-26, 5-6, 11-12, 17-18, 23-24, 3-4, 9-10, 15-16, 21-22
+  [IDC3 table 09EB, 4 bytes per buffer, the last two 00]. For 256-byte logical sector s = (r − 1) / 2, the ID is
+  (6 × ⌊s / 2⌋ mod 26) + 1 + (s mod 2): a 3:1 skew in pairs, as 5¼-inch MFM's 2:1 (ID = 5k mod 9 + 1).
+- Track 0 in MFM isn't worked out, as for 5¼-inch ("Parameter bytes").
+
+**What else is different for an 8-inch drive:** no 40/80-track stepping test at login (024d returns at once), no
+double-stepping (06c1), and `06` (the probe) answers just IY+1 & 3, with neither the side flag nor the 80-track
+bit [IDC3 0c5a–0c71]. So the probe's bit 0 means 8-inch: `01` FM, `03` MFM.
+
+**The 480Z side.** The disc formats CP/M knows are in its BIOS, on the system disc, not in the IDC (whose ROM
+holds no disc parameter blocks). Found by searching the images for them (2026-12-21):
+
+| BIOS | Parameter blocks |
+|---|---|
+| CP/M 2.2F (`480Z_RML_system-cpm2.2f…`, `480ZSYSD`, `480ZSYSQ`) | 5¼" SD (16 records, 74K), DD (36, 166K), QD (36, 2K blocks, 344K), and a fourth, blank |
+| `480ZSYS`, `480Z_RML_56K_CPM_2.2_Pre-Release` | 8" SD, 8" DD, 5¼" SD, 5¼" DD (no QD) |
+| 380Z network server and utility discs (MP/M II) | 5¼" SD, DD, QD and 8" SD, DD |
+| 380Z CP/M 2.2C and 56K CP/M discs | 5¼" SD only |
+
+The 8-inch blocks are the standard ones: **SD** 26 records per track, 1K blocks, 243 blocks (243K), 64 directory
+entries, 2 reserved tracks; **DD** 52 records per track, 2K blocks, 243 blocks (486K), 128 directory entries, 2
+reserved tracks. So a 480Z BIOS has used 8-inch discs through the IDC; CP/M 2.2F dropped them for QD.
+
+**The discs** [notes from an owner of 8-inch discs, 2026-12-21, which agree with all of the above]:
+- **Track 0 is always FM, 26 × 128**, on SD and DD discs alike. SD discs are FM 26 × 128 on tracks 1–76 too; DD discs
+  are MFM 26 × 256 there. Both are single-sided: 75 data tracks fill the blocks above exactly (75 × 26 × 128 bytes
+  is 243 1K blocks; 75 × 52 × 128, 243 2K blocks).
+- **SD: the BIOS skews**, 6:1, the standard 8-inch table 1 7 13 19 25 5 11 17 23 3 9 15 21 2 8 14 20 26 6 12 18
+  24 4 10 16 22, so it sends the IDC the sector ID itself as the record (which the IDC takes as it is: "Records to
+  sectors"). The table follows the 8-inch parameter blocks in the BIOS (found in `480ZSYS` at 18E1 and the
+  pre-release at 18A1 of the image's sector data).
+- **DD: the BIOS doesn't skew** (its translation table is null). The IDC does, with its pairs: records 1–4 are
+  sectors 1–2, 5–8 sectors 7–8, … 49–52 sectors 21–22, as the ROM's table at 09EB says.
 
 ### Disk geometry: the CP/M 2.2F system disk [image, trace]
 
@@ -724,12 +819,18 @@ Whether the 480Z ever sends with RTS down is an open question.
       buffer; the fourth record of the sector writes it and answers `10`. A part-written buffer fails on `08` with
       `11` [IDC3 112a, 109f]. Implemented; the `missing_sector` scenario matches.
 - [ ] Record mapping for MFM on track 0, and what the IDC does with record 0 (see "Parameter bytes").
+- [ ] **8-inch drives** (2026-12-21; "8-inch drives"): read from the ROM, and seen working in MAME with 8-inch
+      drives added to its MQ2: `480ZSYS`'s CP/M reads and writes our 8-inch SD and DD discs, through the real IDC
+      ROM and through our core alike (`eight_inch_sd`, `eight_inch_dd`). Still to check: real 8-inch images, when
+      we have them; whether `0D` bit 0 really clocks the FDC at 2 MHz (the IDC schematic); and whether a 2.2F BIOS
+      can be given 8-inch blocks as well as QD.
 - [ ] **A record that lies past the end of its sector** (2026-12-20): an image whose sectors are shorter than RM's,
       such as MFM with 256-byte sectors, where records 3 and 4 of each 512-byte buffer have no bytes on the disc.
       What the IDC does then isn't known: the WD1793 would read or write only the sector's own length. We answer
       such a record as a missing sector (`10`: a read at once, a write when its buffer completes or is written
       back), and leave the rest of the track alone (`src/core/idc_disk.c`, `sector_status`). Commands `0E`, `0F`
-      and `10` take a sector whole, by its own length, and are unchanged. RM's own formats never have such sectors.
+      and `10` take a sector whole, by its own length, and are unchanged. RM's 5¼-inch formats never have such sectors;
+      8-inch MFM's 256-byte sectors go two to a buffer ("8-inch drives"), so they don't either, once supported.
 
 ## Tracing with MAME
 

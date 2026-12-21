@@ -276,7 +276,12 @@ static uint32_t s_position(void *ctx, unsigned drive) {
     return (uint32_t)(cells_since % DISK_CELLS_PER_REV);
 }
 
-static const idc_drives_t sd_drives = {NULL, s_present, s_cylinders, s_load, s_save, s_position};
+static bool s_eight_inch(void *ctx, unsigned drive) {
+    (void)ctx;
+    return disk_image_eight_inch(&drives[drive]->img);
+}
+
+static const idc_drives_t sd_drives = {NULL, s_present, s_cylinders, s_load, s_save, s_position, s_eight_inch};
 
 const idc_drives_t *sd_store_drives(void) {
     return &sd_drives;

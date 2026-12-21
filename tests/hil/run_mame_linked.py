@@ -27,11 +27,12 @@ adapter on the unit's link socket (docs/testing.md section 4). The Pico runs the
 the test's own discs (tests/hil/test_card.py): first, over USB, fresh copies of the system disc go into the card's
 RMFE-TEST/ folder, the system disc for drive A and RMFE-TEST-B.IMD for B, and the drives are pointed at them for the
 run; the user's IMAGE_A.CFG and IMAGE_B.CFG are put back at the end, and the unit restarted with the user's discs.
-So only scenarios with those discs can run; the others are refused.
+A scenario with other discs in A and B (eight_inch_*) has copies of them put in those two files first, under the
+same names. A scenario without a disc in A, or with a write-protected disc or a dropped sector, is refused.
 
 For each scenario it:
-  - sets the unit's drive type for a scenario that says so (drive-type B 80: format_qd), from the settings menu,
-    and back to the user's for the others;
+  - sets the unit's drive type for a scenario that says so (drive-type B 80: format_qd; B 8in: eight_inch_*),
+    from the settings menu, and back to the user's for the others;
   - restarts the Pico through the OpenOCD server (which it needs), and stops unless the start-up report shows the
     test's two discs in A and B;
   - runs the scenario, logging the link from the 480Z's side (MAME's emulated time) and the bridge's turnaround;
@@ -201,10 +202,18 @@ def menu_report(console):
     return "no STATS line"
 
 
+def scenario_discs(s):
+    """The discs a scenario puts in A and B ({'A': image, 'B': image}; B the system disc if it names none), or None
+    if it can't run on the card: no disc in A, a write-protected disc or a dropped sector."""
+    if "A" not in s.drives or s.readonly or s.drops:
+        return None
+    return {"A": s.drives["A"], "B": s.drives.get("B", SYSTEM_DISC)}
+
+
 def run_scenario(s, args, mame, roms, testdata, server, console):
     print(f"== {s.name}")
-    if s.drives.get("A") != SYSTEM_DISC or s.drives.get("B", SYSTEM_DISC) != SYSTEM_DISC or s.readonly or s.drops:
-        print(f"   refused: needs discs other than the card's (A {SYSTEM_DISC}, B a copy of it)")
+    if scenario_discs(s) is None:
+        print("   refused: needs no disc in A, a write-protected disc or a dropped sector, which the card can't give")
         return None
     out = args.out / s.name
     shutil.rmtree(out, ignore_errors=True)
@@ -371,7 +380,12 @@ def main():
             if s.drive_types or test_card.has_saved_settings(testdata):
                 test_card.set_drive_types(console_port, args.port, testdata, s.drive_types)
                 if s.drive_types:
-                    print(f"== {s.name}: " + ", ".join(f"drive {k} {v}-track" for k, v in s.drive_types.items()))
+                    print(f"== {s.name}: " + ", ".join(f"drive {k} " + ("8-inch" if v == "8in" else f"{v}-track")
+                                                       for k, v in s.drive_types.items()))
+            discs = scenario_discs(s)
+            if discs and discs != {"A": SYSTEM_DISC, "B": SYSTEM_DISC}:
+                print(f"== {s.name}: A {discs['A']}, B {discs['B']} on the card")
+                test_card.load(console_port, args.port, testdata, discs)
             with serial.Serial(console_port, 115200, timeout=0.2) as console:
                 problems = run_scenario(s, args, mame, roms, testdata, server, console)
             if problems is not None:

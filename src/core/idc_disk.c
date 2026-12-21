@@ -49,24 +49,45 @@ static bool ready(const idc_t *d, unsigned phys) {
     return d->drives && phys < IDC_PHYS_DRIVES && d->drives->present(d->drives->ctx, phys);
 }
 
-/* Whether a drive is 80-track: its type setting (the IDC's stepping test), or else the image's cylinder count. */
+/* Whether a drive is 8-inch: its type setting (the IDC's index test at first use [IDC3 054b-05a0]), or else
+ * what the image is. */
+static bool eight_inch_drive(idc_t *d, unsigned phys) {
+    switch (d->drive_type[phys]) {
+        case IDC_DRIVE_40_TRACK:
+        case IDC_DRIVE_80_TRACK:
+            return false;
+        case IDC_DRIVE_8_INCH:
+            return true;
+        case IDC_DRIVE_FOLLOW_IMAGE:
+            break;
+    }
+    return d->drives->eight_inch && d->drives->eight_inch(d->drives->ctx, phys);
+}
+
+/* Whether a drive is 80-track: its type setting (the IDC's stepping test), or else the image's cylinder count.
+ * An 8-inch drive never is: the IDC doesn't step it [IDC3 024d]. */
 static bool qd_drive(idc_t *d, unsigned phys) {
     switch (d->drive_type[phys]) {
         case IDC_DRIVE_40_TRACK:
+        case IDC_DRIVE_8_INCH:
             return false;
         case IDC_DRIVE_80_TRACK:
             return true;
         case IDC_DRIVE_FOLLOW_IMAGE:
             break;
     }
+    if (eight_inch_drive(d, phys)) return false;
     return d->drives->cylinders(d->drives->ctx, phys) >= IDC_QD_CYLINDERS;
 }
 
 /* The tracks the IDC lets the 480Z ask for: 50h once it has found an 80-track drive [IDC3 028b, checked at
- * 0f14, 0d07, 0d3b], else 40. Past the end of a shorter disc a track reads as blank, as on a real drive. */
-#define IDC_QD_TRACKS 80u
-#define IDC_DD_TRACKS 40u
+ * 0f14, 0d07, 0d3b], 4Dh for an 8-inch one [the drive table at 0927], else 40. Past the end of a shorter disc a
+ * track reads as blank, as on a real drive. */
+#define IDC_QD_TRACKS  80u
+#define IDC_DD_TRACKS  40u
+#define IDC_8IN_TRACKS 77u
 static unsigned drive_tracks(idc_t *d, unsigned phys) {
+    if (eight_inch_drive(d, phys)) return IDC_8IN_TRACKS;
     return qd_drive(d, phys) ? IDC_QD_TRACKS : IDC_DD_TRACKS;
 }
 
@@ -164,37 +185,52 @@ static uint8_t get_track(idc_t *d, unsigned phys, unsigned cyl, unsigned side, d
 }
 
 /*
- * Records per track by format, whatever the track holds [IDC3 084b, a table of the first record past the end;
- * checked at 0f2b]: 5.25" FM is 16 x 128, MFM 9 x 512 = 36 records.
+ * The IDC's four formats, chosen by the drive's size and the drive byte's density [IDC3 0355: IY+1 & 3, bit 0
+ * 8-inch, bit 1 MFM], whatever the track holds: records per track [IDC3 084b, a table of the first record past
+ * the end; checked at 0f2b and 083b], sectors per track and records per sector [0833], the sector size code
+ * [083b] (docs/protocol.md, "8-inch drives").
  */
-#define IDC_FM_RECORDS     16u
-#define IDC_MFM_RECORDS    36u
-#define IDC_MFM_SECTORS    9u
-#define IDC_MFM_PER_SECTOR 4u
+typedef struct {
+    uint8_t records, sectors, per_sector, n;
+    bool eight_inch, mfm;
+} idc_format_t;
 
-/* 128-byte blocks per sector: from the track's first sector, else (no track, or none on it) from the format
- * (FM 1, MFM 4). */
-static unsigned blocks_per_sector(const disk_track_t *t, bool mfm) {
-    if (!t || t->count == 0) return mfm ? IDC_MFM_PER_SECTOR : 1u;
+static const idc_format_t IDC_FORMATS[2][2] = {
+    {{16u, 16u, 1u, 0u, false, false}, {36u, 9u, 4u, 2u, false, true}}, /* 5.25": FM 16 x 128, MFM 9 x 512 */
+    {{26u, 26u, 1u, 0u, true, false}, {52u, 26u, 2u, 1u, true, true}},  /* 8": FM 26 x 128, MFM 26 x 256 */
+};
+
+#define IDC_RECORDS_PER_BUFFER 4u /* a 512-byte buffer [IDC3 1221-126e] */
+
+static const idc_format_t *drive_format(idc_t *d, unsigned phys, bool mfm) {
+    return &IDC_FORMATS[eight_inch_drive(d, phys) ? 1 : 0][mfm ? 1 : 0];
+}
+
+/* 128-byte blocks per sector: from the track's first sector, else (no track, or none on it) from the format. */
+static unsigned blocks_per_sector(const disk_track_t *t, const idc_format_t *f) {
+    if (!t || t->count == 0) return f->per_sector;
     unsigned per = t->secs[0].size / LINK_RECORD;
     return per ? per : 1u;
 }
 
 /*
  * The sector ID holding a record, and the record's offset in it. FM: the ID is the record (on track 0 the
- * IDC reads IDs in sequence; elsewhere its two FM tables at 0957 and 099b compose to the identity). MFM:
- * logical sector k = (record - 1) / 4 is laid down with a 2:1 skew, IDs 1 6 2 7 3 8 4 9 5 [IDC3 09c7; MAME
- * boot trace: track 01 record 05 is ID 6], i.e. ID = 5k mod 9 + 1. MFM on track 0 has not been traced, nor
- * worked out from the ROM (its cache fill reads IDs in sequence there [IDC3 0746]): it is left unskewed.
+ * IDC reads IDs in sequence; elsewhere its two FM tables compose to the identity: 0957 and 099b for 5.25",
+ * 0967 and 09ab for 8"). 5.25" MFM: logical sector k = (record - 1) / 4 is laid down with a 2:1 skew,
+ * IDs 1 6 2 7 3 8 4 9 5 [IDC3 09c7; MAME boot trace: track 01 record 05 is ID 6], i.e. ID = 5k mod 9 + 1.
+ * 8" MFM: a buffer k holds two 256-byte sectors, laid down in pairs with a 3:1 skew, IDs 1-2 7-8 13-14 ... 21-22
+ * [IDC3 09eb], i.e. the first is 6k mod 26 + 1. MFM on track 0 has not been traced, nor worked out from the ROM
+ * (its cache fill reads IDs in sequence there [IDC3 0746]): it is left unskewed.
  */
-static uint8_t record_sector(uint8_t record, uint8_t track, bool mfm, uint32_t *offset) {
-    if (!mfm) {
-        *offset = 0;
-        return record;
-    }
-    unsigned k = (record - 1u) / IDC_MFM_PER_SECTOR;
-    *offset = ((record - 1u) % IDC_MFM_PER_SECTOR) * LINK_RECORD;
-    return (uint8_t)(track == 0 ? k + 1u : (k * 5u) % IDC_MFM_SECTORS + 1u);
+static uint8_t record_sector(uint8_t record, uint8_t track, const idc_format_t *f, uint32_t *offset) {
+    unsigned i = record - 1u;
+    *offset = (i % f->per_sector) * LINK_RECORD;
+    unsigned sector = i / f->per_sector; /* logical, from 0 */
+    if (!f->mfm || track == 0) return (uint8_t)(sector + 1u);
+    if (!f->eight_inch) return (uint8_t)((sector * 5u) % f->sectors + 1u);
+    unsigned per_buffer = IDC_RECORDS_PER_BUFFER / f->per_sector; /* 2 */
+    unsigned k = sector / per_buffer;
+    return (uint8_t)((k * 6u) % f->sectors + 1u + sector % per_buffer);
 }
 
 typedef struct {
@@ -228,7 +264,7 @@ static link_status_t rw_params(idc_t *d, rw_t *rw, bool *go) {
     }
     /* The IDC range-checks the third byte the same way for records and sector IDs, by the format
      * [IDC3 0f2b]. It doesn't reject 0; what it then does with it is not known, so we answer 20. */
-    unsigned records = rw->tg.mfm ? IDC_MFM_RECORDS : IDC_FM_RECORDS;
+    unsigned records = ok ? drive_format(d, rw->tg.phys, rw->tg.mfm)->records : 0u;
     if (ok && (rw->record == 0 || rw->record > records)) return link_put(&d->link, IDC_STATUS_BAD_PARAM);
     st = link_put(&d->link, d->sticky);
     *go = st == LINK_OK && d->sticky == IDC_STATUS_OK;
@@ -247,7 +283,7 @@ static void rw_find_track(idc_t *d, rw_t *rw) {
     if (rw->track_status != IDC_STATUS_OK) return;
     uint8_t id = rw->record;
     rw->offset = 0;
-    if (!rw->by_id) id = record_sector(rw->record, rw->track, rw->tg.mfm, &rw->offset);
+    if (!rw->by_id) id = record_sector(rw->record, rw->track, drive_format(d, rw->tg.phys, rw->tg.mfm), &rw->offset);
     rw->idx = disk_track_find(rw->t, id, d->drives->position(d->drives->ctx, rw->tg.phys));
 }
 
@@ -309,15 +345,36 @@ link_status_t idc_cmd_read(idc_t *d) {
 }
 
 /*
- * Which of the IDC's 4-record buffers a record falls in, and its bit there. The IDC groups records by their
- * index after its FM remapping [IDC3 0717]: on FM tracks other than 0 that is index i -> 11i mod 16 (its table
- * at 0957); otherwise the index itself, so an MFM buffer is one sector.
+ * The buffer slot of a record on an 8-inch FM track other than 0: where its sector comes in the order the IDC
+ * fills its buffers [IDC3 09ab, and its inverse at 0967]. The IDs go 6:1, in two chains, the odd IDs
+ * 1 7 13 ... 21 and the even ones 8 14 20 ... 2, and the slots take them four at a time from each chain in turn
+ * (the last buffer one from each).
  */
-static void record_buffer(uint8_t record, uint8_t track, bool mfm, unsigned *buffer, uint8_t *bit) {
+static unsigned fm8_slot(uint8_t record) {
+    static const unsigned CHAIN = 13u; /* sectors in each chain */
+    unsigned taken[2] = {0, 0};
+    for (unsigned slot = 0, turn = 0; slot < 2u * CHAIN; turn ^= 1u) {
+        for (unsigned k = 0; k < IDC_RECORDS_PER_BUFFER && taken[turn] < CHAIN; k++, slot++) {
+            unsigned id = (6u * taken[turn]++ + (turn ? 7u : 0u)) % (2u * CHAIN) + 1u;
+            if (id == record) return slot;
+        }
+    }
+    RMFE_ASSERT(false); /* record is range-checked: 1-26 */
+    return 0;
+}
+
+/*
+ * Which of the IDC's 4-record buffers a record falls in, and its bit there. The IDC groups records by their
+ * index after its FM remapping [IDC3 0717]: on FM tracks other than 0 that is index i -> 11i mod 16 on 5.25"
+ * (its table at 0957), fm8_slot on 8"; otherwise the index itself, so an MFM buffer is one 512-byte sector, or
+ * two 256-byte ones. The last 8-inch FM buffer has records in two slots only, so it is never full: it goes to
+ * the disc with 08, or when it is needed again, as the IDC counts all four slots [IDC3 124f, 10ad].
+ */
+static void record_buffer(uint8_t record, uint8_t track, const idc_format_t *f, unsigned *buffer, uint8_t *bit) {
     unsigned i = record - 1u;
-    if (!mfm && track != 0) i = (i * 11u) % IDC_FM_RECORDS;
-    *buffer = i / IDC_MFM_PER_SECTOR;
-    *bit = (uint8_t)(1u << (i % IDC_MFM_PER_SECTOR));
+    if (!f->mfm && track != 0) i = f->eight_inch ? fm8_slot(record) : (i * 11u) % f->records;
+    *buffer = i / IDC_RECORDS_PER_BUFFER;
+    *bit = (uint8_t)(1u << (i % IDC_RECORDS_PER_BUFFER));
 }
 
 #define IDC_BUFFER_FULL 0x0Fu /* all four records written */
@@ -345,7 +402,7 @@ link_status_t idc_cmd_write(idc_t *d) {
     idc_cache_t *c = &d->cache[rw.tg.phys];
     unsigned buffer;
     uint8_t bit;
-    record_buffer(rw.record, rw.track, rw.tg.mfm, &buffer, &bit);
+    record_buffer(rw.record, rw.track, drive_format(d, rw.tg.phys, rw.tg.mfm), &buffer, &bit);
     if (sector_status(&rw, true) == IDC_STATUS_OK) {
         disk_track_write_part(rw.t, (unsigned)rw.idx, rw.offset, rec, LINK_RECORD);
         c->dirty = true;
@@ -431,8 +488,9 @@ link_status_t idc_cmd_write_id(idc_t *d) {
     link_status_t st = rw_params(d, &rw, &go);
     if (st != LINK_OK || !go) return st;
     rw_find_track(d, &rw);
-    /* Block count: from the sector when it exists, else from the format (FM 1, MFM 4). */
-    unsigned blocks = rw.idx >= 0 ? rw.t->secs[rw.idx].size / LINK_RECORD : blocks_per_sector(rw.t, rw.tg.mfm);
+    /* Block count: from the sector when it exists, else from the format. */
+    unsigned blocks = rw.idx >= 0 ? rw.t->secs[rw.idx].size / LINK_RECORD
+                                  : blocks_per_sector(rw.t, drive_format(d, rw.tg.phys, rw.tg.mfm));
     st = link_put(&d->link, (uint8_t)blocks);
     if (st != LINK_OK) return st;
     uint8_t res = sector_status(&rw, true);
@@ -450,11 +508,14 @@ link_status_t idc_cmd_write_id(idc_t *d) {
     return link_put(&d->link, res);
 }
 
-/* The 06 format byte for a drive and the disc in it [IDC3 0c55-0c71]. */
+/* The 06 format byte for a drive and the disc in it [IDC3 0c55-0c71]: an 8-inch drive gives its size and the
+ * density only [0c5a]. */
 static uint8_t probe_byte(idc_t *d, unsigned phys, const disk_track_t *t) {
     uint8_t b = 0;
     if (t && t->count && !t->fm) b |= IDC_PROBE_MFM;
-    if (qd_drive(d, phys)) {
+    if (eight_inch_drive(d, phys)) {
+        b |= IDC_PROBE_8_INCH;
+    } else if (qd_drive(d, phys)) {
         b |= IDC_PROBE_QD_DRIVE;
         /* an 80-track disc in an 80-track drive; the IDC finds it from the cylinder the ID reports [IDC3 0c35-0c4f] */
         if (d->drives->cylinders(d->drives->ctx, phys) >= IDC_QD_CYLINDERS) b |= IDC_PROBE_96TPI;
@@ -481,7 +542,8 @@ link_status_t idc_cmd_probe(idc_t *d) {
     if (ts != IDC_STATUS_OK || !t->count) {
         uint8_t err = ts != IDC_STATUS_OK ? ts : IDC_STATUS_NOT_FOUND;
         if (ts == IDC_STATUS_OK) log_error(d, tg.phys, tg.side, err); /* before the type bits go in [IDC3 0bf9] */
-        return link_put(&d->link, (uint8_t)(err | (probe_byte(d, tg.phys, NULL) & IDC_PROBE_QD_DRIVE)));
+        uint8_t type = probe_byte(d, tg.phys, NULL) & (IDC_PROBE_8_INCH | IDC_PROBE_QD_DRIVE); /* [IDC3 0bff-0c0a] */
+        return link_put(&d->link, (uint8_t)(err | type));
     }
     st = link_put(&d->link, d->sticky);
     if (st != LINK_OK) return st;
@@ -490,7 +552,7 @@ link_status_t idc_cmd_probe(idc_t *d) {
 
 /*
  * 0C format / 0D verify a track [IDC3 0d01, 0d35]: drive, track, the sector count (must be the format's:
- * 16 FM, 9 MFM, else status 20), status, then that many sector IDs in the order they are laid down.
+ * 16 FM, 9 MFM, 26 on 8", else status 20), status, then that many sector IDs in the order they are laid down.
  * 0C writes a fresh track (E5 data; recorded C = track, H = 0 as RM's IDC writes it) at once, each sector where
  * the IDC's Write Track puts it (disk_rm_format_pos); 0D reads each listed ID and reports the first failure
  * [IDC3 04e8].
@@ -509,12 +571,13 @@ link_status_t idc_cmd_format(idc_t *d, bool verify_only) {
         set_sticky(d, IDC_STATUS_BAD_PARAM);
         ok = false;
     }
-    unsigned want = tg.mfm ? IDC_MFM_SECTORS : IDC_FM_RECORDS; /* FM: a sector a record */
+    const idc_format_t *f = ok ? drive_format(d, tg.phys, tg.mfm) : &IDC_FORMATS[0][0];
+    unsigned want = f->sectors;
     if (ok && n != want) set_sticky(d, IDC_STATUS_BAD_PARAM);
     st = link_put(&d->link, d->sticky);
     /* n != want has set the status already; tested again here, as it is what keeps n within ids */
     if (st != LINK_OK || d->sticky != IDC_STATUS_OK || n != want) return st;
-    _Static_assert(IDC_FM_RECORDS <= DISK_MAX_SECTORS && IDC_MFM_SECTORS <= DISK_MAX_SECTORS, "ids holds a track");
+    _Static_assert(26u <= DISK_MAX_SECTORS, "ids holds a track of the most sectors (8-inch, 26)");
     uint8_t ids[DISK_MAX_SECTORS];
     for (unsigned i = 0; i < n; i++) {
         st = link_get(&d->link, &ids[i]);
@@ -533,17 +596,18 @@ link_status_t idc_cmd_format(idc_t *d, bool verify_only) {
         }
         if (res != IDC_STATUS_OK) log_error(d, tg.phys, tg.side, res); /* the first failure only [IDC3 0d2f] */
     } else if (res == IDC_STATUS_OK) {
-        uint16_t size = tg.mfm ? 512u : 128u;
+        uint16_t size = (uint16_t)(LINK_RECORD << f->n);
         disk_track_clear(t, track, (uint8_t)tg.side);
         t->fm = !tg.mfm;
-        t->rate_kbps = tg.mfm ? 250u : 125u;
+        t->rate_kbps = (uint16_t)((tg.mfm ? 250u : 125u) * (f->eight_inch ? 2u : 1u));
         for (unsigned i = 0; i < n; i++) {
             disk_sector_t s = {.c = track,
                                .h = 0,
                                .r = ids[i],
-                               .n = tg.mfm ? 2u : 0u,
+                               .n = f->n,
                                .size = size,
-                               .pos = disk_rm_format_pos(!tg.mfm, i)};
+                               .pos =
+                                   f->eight_inch ? disk_rm_format_pos_8in(!tg.mfm, i) : disk_rm_format_pos(!tg.mfm, i)};
             if (disk_track_add(t, &s, NULL) != DISK_OK) break;
             memset(t->data + t->secs[t->count - 1].data_off, 0xE5, size);
         }

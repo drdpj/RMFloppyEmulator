@@ -1,0 +1,85 @@
+diff --git a/src/mame/rm/rm_mq2.cpp b/src/mame/rm/rm_mq2.cpp
+index 04f6f3a3..2b546a4f 100644
+--- a/src/mame/rm/rm_mq2.cpp
++++ b/src/mame/rm/rm_mq2.cpp
+@@ -32,6 +32,8 @@ Interrupt mode 1 is used and only the FDC generates interrupts.
+ 
+ #include "emu.h"
+ #include "rm_mq2.h"
++
++#include "formats/flopimg.h"
+ #include "machine/clock.h"
+ 
+ //**************************************************************************
+@@ -94,6 +96,9 @@ static void rmMQ2_floppies(device_slot_interface &device)
+ 	device.option_add("525sd", FLOPPY_525_SD);
+ 	device.option_add("525dd", FLOPPY_525_DD);
+ 	device.option_add("525qd", FLOPPY_525_QD);
++	// 8" drives (RMFloppyEmulator): the IDC's 8-inch drive table at 0927 and formats at 0833-085a
++	device.option_add("8sssd", FLOPPY_8_SSSD);
++	device.option_add("8ssdd", FLOPPY_8_SSDD);
+ }
+ 
+ void rmMQ2_device::device_add_mconfig(machine_config &config)
+@@ -187,6 +192,8 @@ void rmMQ2_device::port0_w(uint8_t data)
+ 		break;
+ 	}
+ 
++	m_floppy = floppy;
++	update_fdc_clock();
+ 	if (floppy)
+ 	{
+ 		m_fdc->set_floppy(floppy);
+@@ -201,6 +208,20 @@ void rmMQ2_device::port1_w(uint8_t data)
+ 	// bit 1 is set for DD (MFM encoding), and cleared for SD (FM encoding)
+ 	m_fdc->dden_w(!BIT(data, 1));
+ 	m_8inch_sel = BIT(data, 0);
++	update_fdc_clock();
++}
++
++// 8" rates need the FDC at 2 MHz: assumed to be what the 8-inch select does with an 8" drive, as the IDC halves its
++// delays after FDC commands for 8" drives (RMFloppyEmulator, docs/protocol.md). Only for an 8" drive, and set only
++// when it changes, so that 5.25" drives behave exactly as before
++void rmMQ2_device::update_fdc_clock()
++{
++	const bool fast = m_8inch_sel && m_floppy && m_floppy->get_form_factor() == floppy_image::FF_8;
++	if (fast != m_fdc_2mhz)
++	{
++		m_fdc->set_unscaled_clock(fast ? 8_MHz_XTAL / 4 : 8_MHz_XTAL / 8);
++		m_fdc_2mhz = fast;
++	}
+ }
+ 
+ uint8_t rmMQ2_device::status_r()
+@@ -247,7 +268,9 @@ uint8_t rmMQ2_device::fdc_read(offs_t offset)
+ 	   is received within a set time.  We must therefore ensure that the INDEX bit of the
+ 	   FDC status byte remains low during this detection period to prevent 8" drive parameters
+ 	   from being mistakenly used. */
+-	if ((offset == 0) && m_8inch_sel)
++	// An 8" drive does give its index pulse there (RMFloppyEmulator)
++	const bool eight_inch = m_floppy && m_floppy->get_form_factor() == floppy_image::FF_8;
++	if ((offset == 0) && m_8inch_sel && !eight_inch)
+ 	{
+ 		data &= 0xfd;
+ 	}
+diff --git a/src/mame/rm/rm_mq2.h b/src/mame/rm/rm_mq2.h
+index 89c7938a..72e4519f 100644
+--- a/src/mame/rm/rm_mq2.h
++++ b/src/mame/rm/rm_mq2.h
+@@ -21,6 +21,8 @@ public:
+ 
+ private:
+ 	bool m_8inch_sel = false;
++	floppy_image_device *m_floppy = nullptr; // the selected drive
++	bool m_fdc_2mhz = false; // the FDC clocked for an 8" drive
+ 
+ 	required_device<z80_device> m_maincpu;
+ 	required_device<z80ctc_device> m_ctc;
+@@ -41,6 +43,7 @@ private:
+ 	void rmMQ2_io(address_map &map) ATTR_COLD;
+ 	void port0_w(uint8_t data);
+ 	void port1_w(uint8_t data);
++	void update_fdc_clock();
+ 	uint8_t status_r();
+ 	uint8_t drive_status_r();
+ 	void fdc_intrq_w(int state);

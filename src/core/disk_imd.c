@@ -27,6 +27,8 @@
 #define IMD_HEAD_HEADMAP 0x40u
 #define IMD_SIZE_TABLE   0xFFu
 #define IMD_MAX_TYPE     8u
+#define IMD_MODE_FM_500  0u /* the controller's rate: 250 kbit/s FM, 8-inch */
+#define IMD_MODE_MFM_500 3u /* 500 kbit/s MFM, 8-inch */
 
 /* A track record's fixed part, maps and sizes, as read from the file. Sized for DISK_MAX_SECTORS so it
  * fits comfortably on a Pico stack (the SDK default is 2 KB). */
@@ -137,6 +139,7 @@ disk_status_t disk_imd_open_step(disk_imd_t *img, bool *done) {
     img->track_off[r.cyl][side] = at;
     if (r.cyl + 1u > img->cylinders) img->cylinders = (uint8_t)(r.cyl + 1u);
     if (side + 1u > img->sides) img->sides = (uint8_t)(side + 1u);
+    if (r.mode == IMD_MODE_FM_500 || r.mode == IMD_MODE_MFM_500) img->eight_inch = true;
     st = skip_data(img, &r, &at);
     if (st != DISK_OK) return st;
     img->scan_at = at;
@@ -165,12 +168,16 @@ disk_status_t disk_imd_open(disk_imd_t *img, disk_read_fn read, void *ctx, uint3
 #define IMD_GAP3_SMALL   50u /* 5.25", sectors under 512 bytes */
 #define IMD_GAP3_LARGE   80u /* 5.25", 512 bytes and up */
 #define IMD_REVS_PER_S   5u  /* 300 rpm, as DISK_CELLS_PER_REV */
+#define IMD_REVS_PER_S_8 6u  /* 360 rpm: an 8-inch disc */
 
 /* Sets each sector's position (its ID mark) from the layout above. gap 3 shrinks when the track would
  * overflow, as in MAME; a track that can't fit at all is spaced evenly instead. */
 static void imd_lay_out(disk_track_t *t) {
     if (t->count == 0 || t->rate_kbps == 0) return;
-    uint32_t bytes_per_rev = (uint32_t)t->rate_kbps * 1000u / 8u / IMD_REVS_PER_S;
+    /* An 8-inch track's rate (250 FM, 500 MFM) is twice a 5.25" one's; it turns at 360 rpm, so a revolution is
+     * still 100000 cells (as a fraction of it). */
+    bool eight_inch = t->rate_kbps >= (t->fm ? 250u : 500u);
+    uint32_t bytes_per_rev = (uint32_t)t->rate_kbps * 1000u / 8u / (eight_inch ? IMD_REVS_PER_S_8 : IMD_REVS_PER_S);
     uint32_t cells_per_byte = DISK_CELLS_PER_REV / bytes_per_rev;
     uint32_t start = t->fm ? IMD_FM_START : IMD_MFM_START;
     uint32_t overhead = t->fm ? IMD_FM_OVERHEAD : IMD_MFM_OVERHEAD;

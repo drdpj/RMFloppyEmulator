@@ -28,9 +28,24 @@
 #define FMT_MFM_SECTOR     654u
 #define FMT_MFM_CELLS      16u /* per byte at 250 kbit/s */
 
+#define FMT8_FM_FIRST_MARK  (73u + 6u)
+#define FMT8_FM_SECTOR      190u
+#define FMT8_MFM_FIRST_MARK (146u + 15u)
+#define FMT8_MFM_SECTOR     378u
+/* Cells per byte, as a fraction: a revolution (DISK_CELLS_PER_REV) over its bytes at 360 rpm, 250000 / 8 / 6 FM
+ * and 500000 / 8 / 6 MFM: 19.2 and 9.6. */
+#define FMT8_FM_CELLS_NUM  96u
+#define FMT8_MFM_CELLS_NUM 48u
+#define FMT8_CELLS_DEN     5u
+
 uint32_t disk_rm_format_pos(bool fm, unsigned i) {
     return fm ? (FMT_FM_FIRST_MARK + FMT_FM_SECTOR * i) * FMT_FM_CELLS
               : (FMT_MFM_FIRST_MARK + FMT_MFM_SECTOR * i) * FMT_MFM_CELLS;
+}
+
+uint32_t disk_rm_format_pos_8in(bool fm, unsigned i) {
+    return fm ? (FMT8_FM_FIRST_MARK + FMT8_FM_SECTOR * i) * FMT8_FM_CELLS_NUM / FMT8_CELLS_DEN
+              : (FMT8_MFM_FIRST_MARK + FMT8_MFM_SECTOR * i) * FMT8_MFM_CELLS_NUM / FMT8_CELLS_DEN;
 }
 
 void disk_track_clear(disk_track_t *t, uint8_t cyl, uint8_t side) {

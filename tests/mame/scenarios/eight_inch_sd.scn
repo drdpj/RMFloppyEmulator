@@ -1,0 +1,15 @@
+# An 8-inch single-density disc: FM 26 x 128 on every track, the 6:1 skew done by the BIOS
+# (docs/protocol.md, "8-inch drives"). Needs MAME with tools/mame/rm_mq2_8inch.patch. 480ZSYS's CP/M, whose BIOS
+# knows 8-inch discs, boots from A; B is an 8-inch drive with RMFE-8IN-SD.IMD (docs/testing.md section 5). The
+# IDC finds the drive 8-inch by its index pulse and probes the disc (06 answers 01); PIP reads TEST.TXT from it to A
+# and writes A:STAT.COM to it as S.COM, then STAT and DIR read both back.
+drive A 480ZSYS.IMD
+drive B RMFE-8IN-SD.IMD
+drive-type B 8in
+seconds 90
+type 2.0 B
+type 14 PIP A:T.TXT=B:TEST.TXT\r
+type 30 PIP B:S.COM=A:STAT.COM\r
+type 58 STAT B:*.*\r
+type 70 DIR A:T.TXT\r
+snap 28 56 68 80

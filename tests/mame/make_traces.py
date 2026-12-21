@@ -65,6 +65,8 @@ def run(s, mame, roms, testdata, explore=None):
             if letter in s.readonly:
                 work.chmod(0o444)  # MAME mounts a file it can't write as a write-protected disc
             args += ["-flop1" if letter == "A" else "-flop2", str(work)]
+            if s.drive_types.get(letter) == "8in":  # tools/mame/rm_mq2_8inch.patch
+                args += [f"-rs232:rm_mq2:wd1793:{'0' if letter == 'A' else '1'}", "8ssdd"]
         args += ["-autoboot_script", str(scn.REPO / "tools" / "mame" / "mq2trace.lua"), "-video", "none",
                  "-sound", "none", "-nothrottle", "-seconds_to_run", f"{s.seconds:g}", "-skip_gameinfo"]
         env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", MQ2_KEYS=s.mq2_keys(),

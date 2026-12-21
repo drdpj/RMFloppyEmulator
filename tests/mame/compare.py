@@ -107,6 +107,7 @@ def main():
     work = work / s.name
     work.mkdir(parents=True, exist_ok=True)
     args = [mamecmp, str(rom), str(trace), str(work), "--80-track"]
+    args += [f"--type={letter}:8in" for letter, kind in sorted(s.drive_types.items()) if kind == "8in"]
     args += [f"--read-only={letter}" for letter in sorted(s.readonly)]
     for letter, image in sorted(s.drives.items()):
         src = testdata / "images" / image

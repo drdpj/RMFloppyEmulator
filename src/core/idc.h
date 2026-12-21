@@ -81,6 +81,7 @@
 
 /* Probe (06) format byte [IDC3 0bf9-0c71; traces: 0A for a 40-track disc and 0E for an 80-track one, both in
  * 80-track drives] */
+#define IDC_PROBE_8_INCH   0x01u /* the drive is 8-inch: then neither bit below is set [IDC3 0c5a] */
 #define IDC_PROBE_MFM      0x02u
 #define IDC_PROBE_96TPI    0x04u /* the disc is 80-track */
 #define IDC_PROBE_QD_DRIVE 0x08u /* the drive is 80-track */
@@ -115,19 +116,25 @@ typedef struct {
     disk_status_t (*load)(void *ctx, unsigned drive, unsigned cyl, unsigned side, disk_track_t *t);
     disk_status_t (*save)(void *ctx, unsigned drive, const disk_track_t *t);
     uint32_t (*position)(void *ctx, unsigned drive);
+    /* Optional (NULL: never): whether the drive's disc is an 8-inch one, which a drive whose type follows the
+     * image (IDC_DRIVE_FOLLOW_IMAGE) then is (docs/protocol.md, "8-inch drives"). */
+    bool (*eight_inch)(void *ctx, unsigned drive);
 } idc_drives_t;
 
 /*
- * What kind of drive each of ours is. The IDC finds out by stepping the head at login [IDC3 0255-0297]; we have
- * no head to step, so it is a setting, and it decides the drive bit of the 06 probe and the track limit.
- * FOLLOW_IMAGE (the default) makes an image of IDC_QD_CYLINDERS cylinders or more an 80-track drive and anything
- * else a 40-track one. MAME's
+ * What kind of drive each of ours is. The IDC finds out when a drive is first used: 8-inch if an index pulse comes
+ * with the 8-inch select on [IDC3 054b-05a0], else 5.25", which it then steps to tell 40 tracks from 80
+ * [IDC3 0255-0297]. We have no drive to ask, so it is a setting, and it decides the drive bits of the 06 probe,
+ * the track limit and, for 8-inch, the formats (docs/protocol.md, "8-inch drives").
+ * FOLLOW_IMAGE (the default) makes an 8-inch image (idc_drives_t.eight_inch) an 8-inch drive, an image of
+ * IDC_QD_CYLINDERS cylinders or more an 80-track drive, and anything else a 40-track one. MAME's
  * MQ2 has 80-track drives (525qd), so the MAME comparison sets IDC_DRIVE_80_TRACK.
  */
 typedef enum {
     IDC_DRIVE_FOLLOW_IMAGE = 0,
     IDC_DRIVE_40_TRACK,
     IDC_DRIVE_80_TRACK,
+    IDC_DRIVE_8_INCH, /* 77 tracks, 26 sectors of 128 (FM) or 256 (MFM) */
 } idc_drive_type_t;
 
 /* One cached track per drive, like the IDC's write-back cache [IDC3 108f-11c8]. */
@@ -137,7 +144,7 @@ typedef enum {
  * the buffer to be needed. We keep the whole track, and per buffer which records were written (a bit each)
  * and whether its sector is missing from the track, so errors come out where the IDC's do.
  */
-#define IDC_CACHE_BUFFERS 9u /* per track: 36 MFM records / 4 */
+#define IDC_CACHE_BUFFERS 13u /* per track: 52 records of 8-inch MFM / 4 */
 typedef struct {
     bool valid, dirty;                  /* dirty: the track differs from the disc */
     uint8_t written[IDC_CACHE_BUFFERS]; /* records written since the buffer was last on the disc */

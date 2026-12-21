@@ -103,6 +103,14 @@ void disk_track_write_part(disk_track_t *t, unsigned idx, uint32_t offset, const
  */
 uint32_t disk_rm_format_pos(bool fm, unsigned i);
 
+/*
+ * The same for an 8-inch track (docs/protocol.md, "8-inch drives"): FM 26 x 128 at 250 kbit/s [IDC3 03c0] lays
+ * 73 bytes of gap 4a, index mark and gap 1, then 190 bytes a sector (gap 3 is 29 x FF); MFM 26 x 256 at
+ * 500 kbit/s [IDC3 0457] 146 bytes, then 378 a sector (gap 3 is 60 x 4E). An 8-inch disc turns at 360 rpm, so a
+ * revolution is 5208 FM bytes or 10416 MFM ones, which positions, as fractions of a revolution, are scaled to.
+ */
+uint32_t disk_rm_format_pos_8in(bool fm, unsigned i);
+
 /* I/O callbacks shared by the image backends (FatFs file, host FILE*, memory). */
 typedef bool (*disk_read_fn)(void *ctx, uint32_t offset, void *buf, uint32_t len);
 typedef bool (*disk_write_fn)(void *ctx, uint32_t offset, const void *buf, uint32_t len);

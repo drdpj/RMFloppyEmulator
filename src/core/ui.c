@@ -796,6 +796,7 @@ static disk_blank_format_t first_format(const ui_t *u) {
             return DISK_BLANK_DD;
         case IDC_DRIVE_80_TRACK:
             return DISK_BLANK_QD;
+        case IDC_DRIVE_8_INCH: /* no 8-inch blank disc yet */
         case IDC_DRIVE_FOLLOW_IMAGE:
             break;
     }

@@ -269,6 +269,53 @@ static void test_imd_open_in_steps_indexes_one_track_record_a_step(void) {
     TEST_ASSERT_EQUAL_HEX8(2u * 16u + 1u, t.data[t.secs[0].data_off]);
 }
 
+/* One track record at IMD mode `mode`, cylinder c: 26 sectors of 128 << code, uncompressed. */
+static void imd_put_26(uint8_t mode, uint8_t c, uint8_t code) {
+    const uint8_t hdr[] = {mode, c, 0, 26, code};
+    put(hdr, 5);
+    for (uint8_t i = 1; i <= 26; i++)
+        putb(i);
+    for (uint8_t i = 1; i <= 26; i++) {
+        putb(1);
+        memset(file + flen, i, 128u << code);
+        flen += 128u << code;
+    }
+}
+
+static void test_an_imd_with_a_500_kbit_track_is_8_inch(void) {
+    /* IMD modes 0 and 3 are 500 kbit/s (ImageDisk 1.18): 8-inch FM and MFM. A 5.25" RM disc uses modes 2 and 5. */
+    disk_imd_t img;
+    imd_three_tracks();
+    TEST_ASSERT_EQUAL(DISK_OK, disk_imd_open(&img, mem_read, NULL, flen));
+    TEST_ASSERT_FALSE(img.eight_inch);
+    imd_begin();
+    imd_put_26(0, 0, 0); /* FM 26 x 128 */
+    imd_put_26(3, 1, 1); /* MFM 26 x 256 */
+    TEST_ASSERT_EQUAL(DISK_OK, disk_imd_open(&img, mem_read, NULL, flen));
+    TEST_ASSERT_TRUE(img.eight_inch);
+    TEST_ASSERT_EQUAL(DISK_OK, disk_imd_load(&img, 0, 0, &t));
+    TEST_ASSERT_TRUE(t.fm);
+    TEST_ASSERT_EQUAL_UINT16(250, t.rate_kbps);
+    TEST_ASSERT_EQUAL(DISK_OK, disk_imd_load(&img, 1, 0, &t));
+    TEST_ASSERT_FALSE(t.fm);
+    TEST_ASSERT_EQUAL_UINT16(500, t.rate_kbps);
+}
+
+static void test_an_8_inch_imd_track_is_laid_out_at_360_rpm(void) {
+    /* MFM 26 x 256 at 500 kbit/s and 360 rpm: 10416 bytes a revolution, 9 cells a byte in whole cells. MAME's IMD
+     * layout (gap 4a + IAM + gap 1 146, then 62 + 256 + gap 3 a sector, gap 3 50 for sectors under 512 bytes) is
+     * 146 + 26 x 318 + 25 x 50 = 9664 bytes, which fits, so the gaps stay whole: sector i's ID mark is at 146 + 15 +
+     * 368 i bytes. At 300 rpm (12500 bytes, 8 cells a byte) the last sector would be at 0.76 of a turn, not 0.85. */
+    imd_begin();
+    imd_put_26(3, 1, 1);
+    disk_imd_t img;
+    TEST_ASSERT_EQUAL(DISK_OK, disk_imd_open(&img, mem_read, NULL, flen));
+    TEST_ASSERT_EQUAL(DISK_OK, disk_imd_load(&img, 1, 0, &t));
+    TEST_ASSERT_EQUAL_UINT8(26, t.count);
+    for (unsigned i = 0; i < 26; i++)
+        TEST_ASSERT_EQUAL_UINT32((146u + 15u + 368u * i) * 9u, t.secs[i].pos);
+}
+
 static void test_imd_open_step_after_done_stays_done(void) {
     imd_begin(); /* a header and no tracks */
     disk_imd_t img;
@@ -504,6 +551,8 @@ int main(void) {
     RUN_TEST(test_imd_maps_fm_and_size_table);
     RUN_TEST(test_imd_rejects_bad_files);
     RUN_TEST(test_imd_open_in_steps_indexes_one_track_record_a_step);
+    RUN_TEST(test_an_imd_with_a_500_kbit_track_is_8_inch);
+    RUN_TEST(test_an_8_inch_imd_track_is_laid_out_at_360_rpm);
     RUN_TEST(test_imd_open_step_after_done_stays_done);
     RUN_TEST(test_imd_open_step_finds_the_errors_open_finds);
     RUN_TEST(test_real_dragon_world_imd_and_hfe_load_the_same);

@@ -24,13 +24,22 @@
 /*
  * Two in-memory discs shaped like the RM 480Z system disc: 40 cylinders, two sides, track 0 FM 16 x 128,
  * the rest MFM 9 x 512. Every data byte says where it is: drive, cylinder, side, sector and offset.
+ * A test can make a disc an 8-inch one instead (shape): 77 cylinders of 26 sectors, track 0 FM 26 x 128 and the
+ * rest MFM 26 x 256, or FM 26 x 128 throughout. Their sectors are laid down in ID order, so any skew is the IDC's.
  *
  * A track is made from that pattern when it is needed, and only the tracks a test changes (directly, or
  * through f_save) are kept, so the fixture fits in the Pico 2's RAM: these tests run there too
  * (tests/pico/). No test changes more than a few tracks.
  */
 #define CYLS        40u
+#define CYLS_8IN    77u
 #define KEPT_TRACKS 8u
+typedef enum { SHAPE_RM, SHAPE_8IN_DD, SHAPE_8IN_SD } shape_t;
+static shape_t shape[IDC_PHYS_DRIVES];
+static bool eight_inch_image[IDC_PHYS_DRIVES]; /* what the drives' eight_inch() says */
+static unsigned cyls_of(unsigned drv) {
+    return shape[drv] == SHAPE_RM ? CYLS : CYLS_8IN;
+}
 static disk_track_t kept[KEPT_TRACKS];
 static unsigned kept_where[KEPT_TRACKS][3]; /* drive, cylinder, side of kept[i] */
 static unsigned nkept;
@@ -47,10 +56,11 @@ static uint8_t pattern(unsigned drv, unsigned c, unsigned s, unsigned r, unsigne
 
 static void make_track(disk_track_t *t, unsigned drv, unsigned c, unsigned s) {
     disk_track_clear(t, (uint8_t)c, (uint8_t)s);
-    bool fm = c == 0;
+    bool fm = c == 0 || shape[drv] == SHAPE_8IN_SD;
+    bool eight = shape[drv] != SHAPE_RM;
     t->fm = fm;
-    t->rate_kbps = fm ? 125 : 250;
-    unsigned n = fm ? 16 : 9, size = fm ? 128 : 512;
+    t->rate_kbps = (uint16_t)((fm ? 125 : 250) * (eight ? 2 : 1));
+    unsigned n = eight ? 26 : fm ? 16 : 9, size = fm ? 128 : eight ? 256 : 512;
     for (unsigned i = 0; i < n; i++) {
         uint8_t buf[512];
         for (unsigned k = 0; k < size; k++)
@@ -58,7 +68,9 @@ static void make_track(disk_track_t *t, unsigned drv, unsigned c, unsigned s) {
         disk_sector_t sec = {.c = (uint8_t)c,
                              .h = 0,
                              .r = (uint8_t)(i + 1),
-                             .n = fm ? 0 : 2,
+                             .n = fm      ? 0
+                                  : eight ? 1
+                                          : 2,
                              .size = (uint16_t)size,
                              .pos = i * DISK_CELLS_PER_REV / n};
         TEST_ASSERT_EQUAL(DISK_OK, disk_track_add(t, &sec, buf));
@@ -74,7 +86,7 @@ static disk_track_t *find_kept(unsigned drv, unsigned c, unsigned s) {
 
 /* The disc's track: kept from now on, so a test can change it and see what the commands did to it. */
 static disk_track_t *disc(unsigned drv, unsigned c, unsigned s) {
-    TEST_ASSERT_TRUE(drv < IDC_PHYS_DRIVES && c < CYLS && s < 2);
+    TEST_ASSERT_TRUE(drv < IDC_PHYS_DRIVES && c < cyls_of(drv) && s < 2);
     disk_track_t *t = find_kept(drv, c, s);
     if (t) return t;
     TEST_ASSERT_TRUE_MESSAGE(nkept < KEPT_TRACKS, "fixture: the test changes more tracks than KEPT_TRACKS");
@@ -92,13 +104,12 @@ static bool f_present(void *ctx, unsigned drv) {
 }
 static unsigned f_cyls(void *ctx, unsigned drv) {
     (void)ctx;
-    (void)drv;
-    return CYLS;
+    return cyls_of(drv);
 }
 static disk_status_t f_load(void *ctx, unsigned drv, unsigned c, unsigned s, disk_track_t *t) {
     (void)ctx;
     note_card_work();
-    if (c >= CYLS) { /* past the disc's last cylinder: blank, as the image backends load it */
+    if (c >= cyls_of(drv)) { /* past the disc's last cylinder: blank, as the image backends load it */
         disk_track_clear(t, (uint8_t)c, (uint8_t)s);
         return DISK_OK;
     }
@@ -124,7 +135,12 @@ static uint32_t f_position(void *ctx, unsigned drv) {
     return rot;
 }
 
-static const idc_drives_t drives = {NULL, f_present, f_cyls, f_load, f_save, f_position};
+static bool f_eight_inch(void *ctx, unsigned drv) {
+    (void)ctx;
+    return eight_inch_image[drv];
+}
+
+static const idc_drives_t drives = {NULL, f_present, f_cyls, f_load, f_save, f_position, f_eight_inch};
 static fake480z_t f;
 static idc_t d;
 static fake_in_t script[2048];
@@ -138,6 +154,8 @@ static void note_card_work(void) {
 void setUp(void) {
     nkept = 0;
     present[0] = present[1] = true;
+    shape[0] = shape[1] = SHAPE_RM;
+    eight_inch_image[0] = eight_inch_image[1] = false;
     read_only[0] = read_only[1] = false;
     rot = 0;
     saves = 0;
@@ -708,6 +726,251 @@ static void test_record_limit_is_the_formats_not_the_tracks(void) {
     expect_record(6, 0, 2, 0, 5, 384);
 }
 
+/* --- 8-inch drives (docs/protocol.md, "8-inch drives") -------------------------------------------- */
+
+static void test_an_8_inch_drive_takes_77_tracks(void) {
+    /* The 8-inch drive table's IY+5 is 4Dh [IDC3 0927 + 5], and an 8-inch drive is never stepped for 80 tracks
+     * [IDC3 024d]: track 76 is there, 77 is out of range. */
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_DD;
+    size_t n = cmd(0, 0x02, 0x20, 76, 1);
+    script[n++] = (fake_in_t)FB(0x00);
+    n = cmd(n, 0x02, 0x20, 77, 1);
+    run(n);
+    TEST_ASSERT_EQUAL_size_t(3 + 128 + 2, f.nout);
+    TEST_ASSERT_EQUAL_HEX8(0x00, f.out[2]);
+    expect_record(3, 0, 76, 0, 1, 0);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_BAD_PARAM, f.out[3 + 128 + 1]);
+}
+
+static void test_8_inch_records_per_track_are_26_fm_and_52_mfm(void) {
+    /* [IDC3 084b: 1Bh and 35h, the first record past the end; checked at 0f2b] */
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_DD;
+    size_t n = cmd(0, 0x02, 0x00, 0, 26); /* FM track 0, record 26 = sector 26 */
+    script[n++] = (fake_in_t)FB(0x00);
+    n = cmd(n, 0x02, 0x00, 0, 27);
+    n = cmd(n, 0x02, 0x20, 3, 52); /* MFM: the last record, the second half of ID 22 [IDC3 09eb: buffer 12 = 21-22] */
+    script[n++] = (fake_in_t)FB(0x00);
+    n = cmd(n, 0x02, 0x20, 3, 53);
+    run(n);
+    TEST_ASSERT_EQUAL_size_t(2 * (3 + 128) + 2 * 2, f.nout);
+    expect_record(3, 0, 0, 0, 26, 0);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_BAD_PARAM, f.out[131 + 1]);
+    TEST_ASSERT_EQUAL_HEX8(0x00, f.out[133 + 2]);
+    expect_record(133 + 3, 0, 3, 0, 22, 128);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_BAD_PARAM, f.out[133 + 131 + 1]);
+}
+
+static void test_8_inch_mfm_records_follow_the_pair_skew(void) {
+    /* IDC3 table 09eb: buffers 0-12 hold the 256-byte sector pairs 1-2 7-8 13-14 19-20 25-26 5-6 11-12 17-18 23-24
+     * 3-4 9-10 15-16 21-22; a buffer's records 1-2 are the first sector's halves, 3-4 the second's. */
+    const uint8_t first[13] = {1, 7, 13, 19, 25, 5, 11, 17, 23, 3, 9, 15, 21};
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_DD;
+    size_t n = 0;
+    for (unsigned k = 0; k < 13; k++) {
+        n = cmd(n, 0x02, 0x20, 9, (uint8_t)(k * 4 + 2)); /* the first sector's second half */
+        script[n++] = (fake_in_t)FB(0x00);
+        n = cmd(n, 0x02, 0x20, 9, (uint8_t)(k * 4 + 3)); /* the second sector's first half */
+        script[n++] = (fake_in_t)FB(0x00);
+    }
+    run(n);
+    TEST_ASSERT_EQUAL_size_t(26 * (3 + 128), f.nout);
+    for (unsigned k = 0; k < 13; k++) {
+        expect_record((2 * k) * 131 + 3, 0, 9, 0, first[k], 128);
+        expect_record((2 * k + 1) * 131 + 3, 0, 9, 0, first[k] + 1u, 0);
+    }
+}
+
+static void test_8_inch_fm_records_are_their_sector_ids(void) {
+    /* Off track 0 the IDC goes through 0967 and 09ab, whose composition is the identity */
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_SD;
+    const uint8_t recs[4] = {1, 2, 14, 26};
+    size_t n = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        n = cmd(n, 0x02, 0x00, 40, recs[i]);
+        script[n++] = (fake_in_t)FB(0x00);
+    }
+    run(n);
+    TEST_ASSERT_EQUAL_size_t(4 * 131, f.nout);
+    for (unsigned i = 0; i < 4; i++)
+        expect_record(i * 131 + 3, 0, 40, 0, recs[i], 0);
+}
+
+/* Writes records (each of 128 x fill) to drive A's track as the 480Z does, with 04, the drive byte given. */
+static size_t write_list(size_t n, uint8_t drive, uint8_t track, const uint8_t *recs, unsigned count, uint8_t fill) {
+    uint8_t rec[128];
+    memset(rec, fill, sizeof rec);
+    for (unsigned i = 0; i < count; i++) {
+        n = cmd(n, 0x04, drive, track, recs[i]);
+        n = fake_bytes(script, n, rec, 128);
+    }
+    return n;
+}
+
+static void test_8_inch_fm_buffers_fill_in_the_idc_s_order(void) {
+    /* The IDC's first FM buffer off track 0 holds IDs 1 7 13 19 [IDC3 09ab; 0967 for records to slots]: those four
+     * complete it, and it is written at once. Records 1-4 are in four different buffers: none is complete. */
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_SD;
+    const uint8_t buffer0[4] = {1, 7, 13, 19}, spread[4] = {2, 3, 4, 5};
+    size_t n = write_list(0, 0x00, 5, spread, 4, 0x11);
+    run(n);
+    TEST_ASSERT_EQUAL_UINT(0, saves);
+    n = write_list(0, 0x00, 5, buffer0, 4, 0x22);
+    run(n);
+    TEST_ASSERT_EQUAL_UINT(1, saves);
+    TEST_ASSERT_EQUAL_size_t(4 * 4, f.nout);
+    const disk_track_t *t = disc(0, 5, 0);
+    TEST_ASSERT_EQUAL_HEX8(0x22, t->data[t->secs[18].data_off]); /* ID 19 */
+    /* the second buffer is the even chain's first four, 8 14 20 26 [IDC3 09ab] */
+    const uint8_t buffer1[4] = {8, 14, 20, 26};
+    n = write_list(0, 0x00, 5, buffer1, 4, 0x23);
+    run(n);
+    TEST_ASSERT_EQUAL_UINT(2, saves);
+}
+
+static void test_the_last_8_inch_fm_buffer_is_never_complete(void) {
+    /* Its slots 24 and 25 hold IDs 21 and 2 [IDC3 09ab]; 26 and 27 have no sector, and the IDC counts all four
+     * [IDC3 124f, 10ad]. So it reaches the disc only with 08. */
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_SD;
+    const uint8_t last[2] = {21, 2};
+    size_t n = write_list(0, 0x00, 5, last, 2, 0x33);
+    script[n++] = (fake_in_t)FB(0x08);
+    script[n++] = (fake_in_t)FB(0x00);
+    run(n);
+    TEST_ASSERT_EQUAL_size_t(2 * 4 + 3, f.nout);
+    TEST_ASSERT_EQUAL_HEX8(0x00, f.out[2 * 4 + 2]);
+    TEST_ASSERT_EQUAL_UINT(1, saves);
+    const disk_track_t *t = disc(0, 5, 0);
+    TEST_ASSERT_EQUAL_HEX8(0x33, t->data[t->secs[20].data_off]);
+    TEST_ASSERT_EQUAL_HEX8(0x33, t->data[t->secs[1].data_off]);
+}
+
+static void test_an_8_inch_mfm_buffer_is_two_sectors(void) {
+    /* Records 1-4: both halves of IDs 1 and 2 [IDC3 09eb], one buffer, written at once when complete */
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_DD;
+    size_t n = write_records(0, 9, 1, 4, 0x44);
+    run(n);
+    TEST_ASSERT_EQUAL_UINT(1, saves);
+    const disk_track_t *t = disc(0, 9, 0);
+    for (unsigned i = 0; i < 2; i++) {
+        TEST_ASSERT_EQUAL_HEX8(0x44, t->data[t->secs[i].data_off]);
+        TEST_ASSERT_EQUAL_HEX8(0x44, t->data[t->secs[i].data_off + 255]);
+    }
+    TEST_ASSERT_EQUAL_HEX8(pattern(0, 9, 0, 3, 0), t->data[t->secs[2].data_off]); /* ID 3 untouched */
+}
+
+static void test_probe_of_an_8_inch_drive_gives_its_size_and_density_only(void) {
+    /* [IDC3 0c5a-0c71]: IY+1 & 3, bit 0 8-inch, bit 1 MFM; no side flag or 80-track bit, although the disc has
+     * 77 cylinders. Drive B, FM throughout, answers 01. */
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_DD;
+    shape[1] = SHAPE_8IN_SD;
+    eight_inch_image[1] = true; /* drive B follows its image */
+    size_t n = 0;
+    script[n++] = (fake_in_t)FB(0x06);
+    script[n++] = (fake_in_t)FB(0x00);
+    script[n++] = (fake_in_t)FB(0x06);
+    script[n++] = (fake_in_t)FB(0x01);
+    run(n);
+    const uint8_t want[] = {0x00, 0x00, 0x00, IDC_PROBE_8_INCH | IDC_PROBE_MFM, 0x00, 0x00, 0x00, IDC_PROBE_8_INCH};
+    TEST_ASSERT_EQUAL_size_t(sizeof want, f.nout);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, f.out, sizeof want);
+}
+
+static void test_a_drive_following_its_image_is_8_inch_only_when_the_image_says(void) {
+    /* 77 cylinders alone make an 80-track drive (IDC_QD_CYLINDERS): track 79 is allowed, and 5.25" records */
+    shape[0] = SHAPE_8IN_DD;
+    size_t n = cmd(0, 0x02, 0x20, 79, 1);
+    n = cmd(n, 0x02, 0x20, 3, 37);
+    run(n);
+    const uint8_t not8[] = {0x00, 0x00, IDC_STATUS_NOT_FOUND, 0x00, IDC_STATUS_BAD_PARAM};
+    TEST_ASSERT_EQUAL_size_t(sizeof not8, f.nout);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(not8, f.out, sizeof not8);
+    /* the image says 8-inch: track 79 is out of range, and record 37 is there */
+    eight_inch_image[0] = true;
+    n = cmd(0, 0x02, 0x20, 79, 1);
+    n = cmd(n, 0x02, 0x20, 3, 37);
+    script[n++] = (fake_in_t)FB(0x00);
+    run(n);
+    TEST_ASSERT_EQUAL_size_t(2 + 3 + 128, f.nout);
+    TEST_ASSERT_EQUAL_HEX8(IDC_STATUS_BAD_PARAM, f.out[1]);
+    TEST_ASSERT_EQUAL_HEX8(0x00, f.out[4]);
+    expect_record(5, 0, 3, 0, 3, 0); /* record 37: buffer 9's first record, ID 3 [IDC3 09eb] */
+}
+
+/*
+ * The IDC's 8-inch layouts [IDC3 0457, template 08c8; 03c0, template 087c]. MFM: 146 bytes, then per sector 12 x 00,
+ * 3 x A1, ID mark, ID, CRC, 22 x 4E, 12 x 00, 3 x A1, data mark, 256 bytes, CRC, 60 x 4E (378 bytes); the ID mark
+ * 15 bytes in. FM: 73 bytes, then per sector 6 x 00, ID mark, ID, CRC, 11 x FF, 6 x 00, data mark, 128 bytes, CRC,
+ * 29 x FF (190 bytes); the ID mark 6 bytes in. At 360 rpm a revolution (100000 cells) is 10416 2/3 MFM bytes at
+ * 500 kbit/s, 9.6 cells a byte, or 5208 1/3 FM bytes at 250 kbit/s, 19.2 cells a byte.
+ */
+static void test_8_inch_format_lays_26_sectors_as_the_idc_writes_them(void) {
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_DD;
+    size_t n = cmd(0, 0x0C, 0x20, 5, 26);
+    for (int i = 0; i < 26; i++)
+        script[n++] = (fake_in_t)FB(i + 1);
+    n = cmd(n, 0x0C, 0x00, 6, 26);
+    for (int i = 0; i < 26; i++)
+        script[n++] = (fake_in_t)FB(i + 1);
+    run(n);
+    const uint8_t want[] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+    TEST_ASSERT_EQUAL_size_t(sizeof want, f.nout);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, f.out, sizeof want);
+    const disk_track_t *t = disc(0, 5, 0);
+    TEST_ASSERT_FALSE(t->fm);
+    TEST_ASSERT_EQUAL_UINT16(500, t->rate_kbps);
+    TEST_ASSERT_EQUAL_UINT8(26, t->count);
+    for (unsigned i = 0; i < 26; i++) {
+        TEST_ASSERT_EQUAL_UINT8(1, t->secs[i].n);
+        TEST_ASSERT_EQUAL_UINT16(256, t->secs[i].size);
+        TEST_ASSERT_EQUAL_HEX8(0xE5, t->data[t->secs[i].data_off + 255]);
+        TEST_ASSERT_EQUAL_UINT32((146u + 15u + 378u * i) * 48u / 5u, t->secs[i].pos);
+    }
+    t = disc(0, 6, 0);
+    TEST_ASSERT_TRUE(t->fm);
+    TEST_ASSERT_EQUAL_UINT16(250, t->rate_kbps);
+    TEST_ASSERT_EQUAL_UINT8(26, t->count);
+    for (unsigned i = 0; i < 26; i++) {
+        TEST_ASSERT_EQUAL_UINT16(128, t->secs[i].size);
+        TEST_ASSERT_EQUAL_UINT32((73u + 6u + 190u * i) * 96u / 5u, t->secs[i].pos);
+    }
+}
+
+static void test_8_inch_format_with_5_inch_sector_counts_is_20(void) {
+    /* The count must be the format's, 26 for both 8-inch ones [IDC3 0833] */
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_DD;
+    size_t n = cmd(0, 0x0C, 0x20, 5, 9);
+    n = cmd(n, 0x0C, 0x00, 5, 16);
+    run(n);
+    const uint8_t want[] = {0x00, IDC_STATUS_BAD_PARAM, 0x00, IDC_STATUS_BAD_PARAM};
+    TEST_ASSERT_EQUAL_size_t(sizeof want, f.nout);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, f.out, sizeof want);
+}
+
+static void test_8_inch_write_by_id_of_a_missing_sector_counts_two_blocks(void) {
+    /* With no sector to go by, the block count is the format's: 256 bytes, two blocks [IDC3 0833] */
+    type_a = IDC_DRIVE_8_INCH;
+    shape[0] = SHAPE_8IN_DD;
+    size_t n = cmd(0, 0x0F, 0x20, 5, 27); /* within the 52 the IDC allows, not on the disc */
+    uint8_t rec[128];
+    memset(rec, 0x66, sizeof rec);
+    n = fake_bytes(script, n, rec, 128);
+    n = fake_bytes(script, n, rec, 128);
+    run(n);
+    const uint8_t want[] = {0x00, 0x00, 0x02, 0x00, 0x00, IDC_STATUS_NOT_FOUND};
+    TEST_ASSERT_EQUAL_size_t(sizeof want, f.nout);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(want, f.out, sizeof want);
+}
+
 /* --- changing a disc between commands (idle_hook, idc_change_disc) ------------------------------ */
 
 static struct {
@@ -1121,6 +1384,18 @@ int main(void) {
     RUN_TEST(test_verify_finds_odd_ids_and_reports_a_missing_one);
     RUN_TEST(test_probe_reports_density_and_drive_type);
     RUN_TEST(test_probe_of_a_40_track_disc_in_an_80_track_drive_is_0a);
+    RUN_TEST(test_an_8_inch_drive_takes_77_tracks);
+    RUN_TEST(test_8_inch_records_per_track_are_26_fm_and_52_mfm);
+    RUN_TEST(test_8_inch_mfm_records_follow_the_pair_skew);
+    RUN_TEST(test_8_inch_fm_records_are_their_sector_ids);
+    RUN_TEST(test_8_inch_fm_buffers_fill_in_the_idc_s_order);
+    RUN_TEST(test_the_last_8_inch_fm_buffer_is_never_complete);
+    RUN_TEST(test_an_8_inch_mfm_buffer_is_two_sectors);
+    RUN_TEST(test_probe_of_an_8_inch_drive_gives_its_size_and_density_only);
+    RUN_TEST(test_a_drive_following_its_image_is_8_inch_only_when_the_image_says);
+    RUN_TEST(test_8_inch_format_lays_26_sectors_as_the_idc_writes_them);
+    RUN_TEST(test_8_inch_format_with_5_inch_sector_counts_is_20);
+    RUN_TEST(test_8_inch_write_by_id_of_a_missing_sector_counts_two_blocks);
     RUN_TEST(test_a_missing_sector_read_by_id_then_by_record_is_two_seek_errors);
     RUN_TEST(test_a_write_by_id_to_a_protected_disc_counts_in_the_total_only);
     RUN_TEST(test_a_crc_error_counts_as_a_crc_error);

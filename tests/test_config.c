@@ -85,6 +85,8 @@ static void test_each_value_of_each_keyword_option(void) {
     TEST_ASSERT_EQUAL(IDC_DRIVE_FOLLOW_IMAGE, c.drive_type[0]);
     parse("image-on-startup = last\n");
     TEST_ASSERT_EQUAL(CONFIG_STARTUP_LAST, c.image_on_startup);
+    parse("drive-b = 8in\n");
+    TEST_ASSERT_EQUAL(IDC_DRIVE_8_INCH, c.drive_type[1]);
     TEST_ASSERT_EQUAL_UINT(0, nwarn);
 }
 
@@ -414,8 +416,8 @@ static void test_the_menus_options_are_the_list_options_with_their_values_in_the
         {CONFIG_ITEM_USB_STORAGE, "usb-storage", 2, {"yes", "no"}},
         {CONFIG_ITEM_WRITE_PROTECT, "write-protect", 2, {"yes", "no"}},
         {CONFIG_ITEM_IMAGE_ON_STARTUP, "image-on-startup", 3, {"last", "static", "init"}},
-        {CONFIG_ITEM_DRIVE_A, "drive-a", 3, {"auto", "40", "80"}},
-        {CONFIG_ITEM_DRIVE_B, "drive-b", 3, {"auto", "40", "80"}},
+        {CONFIG_ITEM_DRIVE_A, "drive-a", 4, {"auto", "40", "80", "8in"}},
+        {CONFIG_ITEM_DRIVE_B, "drive-b", 4, {"auto", "40", "80", "8in"}},
         {CONFIG_ITEM_DISPLAY_OFF, "display-off-secs", 6, {"10", "30", "60", "120", "240", "255"}},
         {CONFIG_ITEM_SHOW_COMMANDS, "show-commands", 2, {"yes", "no"}},
         {CONFIG_ITEM_ROTARY,

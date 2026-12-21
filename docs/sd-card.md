@@ -74,9 +74,9 @@ only shows it, on the drive it was last on, and it hides again after 10 seconds 
 - `(new disc)` makes a blank disc in the folder shown and puts it in the drive. Press it, turn to pick the format,
   `SD 40`, `DD 40` or `QD 80` (single, double or quad density, two-sided), and press again; a long press leaves it.
   The format starts at the drive's type (`drive-a`, `drive-b`), or with `auto` at that of the image in the drive
-  (double density for an empty drive). The disc is called `BLANK001.IMD`, or the next number free, up to
-  `BLANK999.IMD`: rename it on a PC if you like. It is laid out as RM's FORMAT leaves a disc ("Blank discs",
-  below), so it can be written to at once, without formatting it first;
+  (double density for an empty drive, and for an 8-inch drive: there is no 8-inch blank disc yet). The disc is called
+  `BLANK001.IMD`, or the next number free, up to `BLANK999.IMD`: rename it on a PC if you like. It is laid out as RM's
+  FORMAT leaves a disc ("Blank discs", below), so it can be written to at once, without formatting it first;
 - `*` marks the image in this drive, and `A` or `B` the image in the other drive, which can't be chosen;
 - a long press (about a second), or half a minute without touching the knob, goes back.
 
@@ -113,7 +113,7 @@ its line number, and that setting keeps its default.
 image-on-startup = last
 # write-protect: yes | no
 write-protect = no
-# drive-a, drive-b: auto | 40 | 80
+# drive-a, drive-b: auto | 40 | 80 | 8in
 drive-a = auto
 drive-b = auto
 idc-rom = IDC.ROM
@@ -141,7 +141,7 @@ A `#` starts a comment only at the beginning of a line, because a path may conta
 |---|---|---|---|
 | `image-on-startup` | `last`, `static`, `init` | `last` | above |
 | `write-protect` | `yes`, `no` | `no` | `yes`: every image is write-protected. `no`: an image is write-protected if it has the FAT read-only attribute (as FlashFloppy) |
-| `drive-a`, `drive-b` | `auto`, `40`, `80` | `auto` | the drive's type, which a real IDC finds by stepping the head when a disc is logged in. `auto`: 80-track for an image of 43 cylinders or more |
+| `drive-a`, `drive-b` | `auto`, `40`, `80`, `8in` | `auto` | the drive's type, which a real IDC finds when a disc is logged in, by stepping the head or (8-inch) from the drive's index pulse. `auto`: 8-inch for an 8-inch image (an IMD with tracks at 500 kbit/s), else 80-track for an image of 43 cylinders or more. `8in`: 77 tracks of 26 sectors, 128 bytes FM or 256 MFM (`docs/protocol.md`, "8-inch drives"); the 480Z needs a BIOS that knows 8-inch discs, such as `480ZSYS`'s |
 | `idc-rom` | a path | `IDC.ROM` | the IDC ROM image |
 | `show-commands` | `yes`, `no` | `no` | `yes`: the display also shows each command as the unit serves it (above) |
 | `display-off-secs` | `0` to `255` | `60` | as FlashFloppy's option: the display goes dark after this many seconds with nothing happening, its backlight off (TFT) or its panel off (OLED, which would otherwise burn in). Nothing happening is no drive's light or the PC's, no message, nothing being changed or loaded and no knob. Any of them lights it again; the turn or press that lights it does nothing else. `255`: never. `0`: as soon as nothing is happening |

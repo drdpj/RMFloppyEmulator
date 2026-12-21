@@ -44,6 +44,10 @@ material: image names, timings and keystrokes only.
                                                                run_mame_linked.py) uses it, setting the unit's
                                                                drive-b for the scenario: MAME's drives, and our
                                                                replay's, are always 80-track
+    drive-type B 8in                                           that drive is 8-inch: MAME's slot gets an 8"
+                                                               single-sided DD drive (8ssdd, which needs
+                                                               tools/mame/rm_mq2_8inch.patch), our replay an
+                                                               8-inch drive, and the linked run the unit's 8in
 
 The trace and the images MAME leaves are kept in testdata/traces/ as <name>.trace and <name>.<drive>.<ext>.
 """
@@ -73,7 +77,7 @@ class Scenario:
         self.drops = []  # (drive, cylinder, side, sector ID)
         self.differs = []  # (drive, cylinder, side, first ID, last ID, reason)
         self.busy_at_end = None  # the reason, if the link may be busy at the end
-        self.drive_types = {}  # 'A'/'B' -> '40' or '80': the unit's drive-a/drive-b in the linked run
+        self.drive_types = {}  # 'A'/'B' -> '40', '80' or '8in': the unit's drive-a/drive-b in the linked run
         for n, line in enumerate(self.path.read_text().splitlines(), 1):
             line = line.strip()
             if not line or line.startswith("#"):
@@ -105,8 +109,8 @@ class Scenario:
                     self.busy_at_end = rest.strip()
                 elif word == "drive-type":
                     letter, kind = rest.split()
-                    if letter not in ("A", "B") or kind not in ("40", "80"):
-                        raise ValueError("drive-type takes A or B, then 40 or 80")
+                    if letter not in ("A", "B") or kind not in ("40", "80", "8in"):
+                        raise ValueError("drive-type takes A or B, then 40, 80 or 8in")
                     self.drive_types[letter] = kind
                 elif word == "snap":
                     self.snaps += [float(x) for x in rest.split()]

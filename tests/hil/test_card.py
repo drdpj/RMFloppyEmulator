@@ -17,7 +17,8 @@
 
 The tests that use the card (run_hil_sd.py, run_mame_linked.py) put fresh copies of the system disc in their own
 folder, RMFE-TEST/ (A: the system disc; B: RMFE-TEST-B.IMD, a copy for the tests to change), and point the drives at
-them for the run by IMAGE_A.CFG and IMAGE_B.CFG in the card's root (docs/sd-card.md). The user's own two files are kept on the PC first, in testdata/linked/card-backup.json,
+them for the run by IMAGE_A.CFG and IMAGE_B.CFG in the card's root (docs/sd-card.md). A scenario with other discs
+has copies of them put in those two files instead (load), and the system disc back afterwards (collect). The user's own two files are kept on the PC first, in testdata/linked/card-backup.json,
 with the user's drive-a/drive-b if a scenario needs another (set_drive_types), and put back afterwards, even after
 a failure; until then the backup stays, and a later set-up keeps it (it never
 saves the test's names over it), so `--restore` (run_mame_linked.py) can put the user's back. The user's images
@@ -92,6 +93,22 @@ def set_up(console_port, link_port, testdata):
         for drive, path in (("A", DRIVE_A), ("B", DRIVE_B)):
             with open(os.path.join(cfg, f"IMAGE_{drive}.CFG"), "w", encoding="latin-1") as f:
                 f.write(path + "\n")
+        bench_update.give_back_card(part)
+    finally:
+        con.close()
+
+
+def load(console_port, link_port, testdata, discs):
+    """For a scenario with other discs (discs {'A': image, 'B': image}, from testdata/images/): copies of them go
+    into the test's two files on the card, under the same names, so the start-up report check (check_report) still
+    holds. The next collect() puts the system disc back in both."""
+    reset_link(link_port)
+    con = bench_update.Console(console_port)
+    try:
+        bench_update.card_settled()
+        part, mnt = bench_update.lend_card(con)
+        for letter, path in (("A", DRIVE_A), ("B", DRIVE_B)):
+            shutil.copyfile(pathlib.Path(testdata) / "images" / discs[letter], os.path.join(mnt, path))
         bench_update.give_back_card(part)
     finally:
         con.close()

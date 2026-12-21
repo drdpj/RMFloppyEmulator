@@ -110,6 +110,17 @@ unsigned disk_image_cylinders(const disk_image_t *im) {
     return 0;
 }
 
+bool disk_image_eight_inch(const disk_image_t *im) {
+    switch (im->kind) {
+        case DISK_IMAGE_IMD:
+            return im->imd.eight_inch;
+        case DISK_IMAGE_HFE:
+        case DISK_IMAGE_IMG:
+            return false;
+    }
+    return false;
+}
+
 disk_status_t disk_image_load(disk_image_t *im, unsigned cyl, unsigned side, disk_track_t *out) {
     switch (im->kind) {
         case DISK_IMAGE_IMD:

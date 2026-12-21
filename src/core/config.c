@@ -106,6 +106,8 @@ static bool parse_drive_type(span_t v, idc_drive_type_t *out) {
         *out = IDC_DRIVE_40_TRACK;
     } else if (is(v, "80")) {
         *out = IDC_DRIVE_80_TRACK;
+    } else if (is(v, "8in")) {
+        *out = IDC_DRIVE_8_INCH;
     } else {
         return false;
     }
@@ -189,7 +191,7 @@ static const char *parse_option(config_t *c, span_t key, span_t v) {
         }
     } else if (is(key, "drive-a") || is(key, "drive-b")) {
         unsigned d = tolower((unsigned char)key.p[key.n - 1]) == 'a' ? 0u : 1u;
-        if (!parse_drive_type(v, &c->drive_type[d])) return "a drive must be auto, 40 or 80";
+        if (!parse_drive_type(v, &c->drive_type[d])) return "a drive must be auto, 40, 80 or 8in";
     } else if (is(key, "idc-rom")) {
         if (v.n == 0 || v.n >= sizeof c->idc_rom) return "idc-rom must be a path of up to 255 characters";
         memcpy(c->idc_rom, v.p, v.n);
@@ -343,8 +345,8 @@ typedef struct {
         {"125000", "125000"}, {"62500", "62500"}                                                                       \
     }
 #define DRIVE                                                                                                          \
-    3u, {                                                                                                              \
-        {"auto", "auto"}, {"40", "40"}, {"80", "80"}                                                                   \
+    4u, {                                                                                                              \
+        {"auto", "auto"}, {"40", "40"}, {"80", "80"}, {"8in", "8in"}                                                   \
     }
 
 static const item_t items[CONFIG_ITEM_COUNT] = {
@@ -441,8 +443,10 @@ static unsigned drive_type(idc_drive_type_t t) {
             return 1u;
         case IDC_DRIVE_80_TRACK:
             return 2u;
+        case IDC_DRIVE_8_INCH:
+            return 3u;
     }
-    return 3u;
+    return 4u;
 }
 
 /* In the table's order: tests/test_config.c checks each choice set reads back as itself. */
@@ -548,6 +552,8 @@ static const char *drive_text(idc_drive_type_t t) {
             return "40";
         case IDC_DRIVE_80_TRACK:
             return "80";
+        case IDC_DRIVE_8_INCH:
+            return "8in";
     }
     return "auto";
 }

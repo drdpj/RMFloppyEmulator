@@ -45,6 +45,7 @@ typedef struct {
     uint32_t first_track;                     /* offset of the first track record */
     uint32_t track_off[DISK_IMD_MAX_CYLS][2]; /* 0: no record for that cylinder/side */
     uint8_t cylinders, sides;                 /* 1 + highest cylinder / side with a record */
+    bool eight_inch;                          /* a track at 500 kbit/s (modes 0, 3): an 8-inch disc */
     uint32_t scan_at;                         /* while opening in steps: the next track record to index */
 } disk_imd_t;
 

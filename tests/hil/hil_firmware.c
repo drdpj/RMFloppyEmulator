@@ -125,7 +125,7 @@ static uint32_t d_position(void *ctx, unsigned drive) {
     return 0; /* no duplicate IDs on this disc, so rotation doesn't matter */
 }
 
-static const idc_drives_t drives = {NULL, d_present, d_cylinders, d_load, d_save, d_position};
+static const idc_drives_t drives = {NULL, d_present, d_cylinders, d_load, d_save, d_position, NULL};
 
 /* The link's idle function: between commands. */
 static void poll_console(void) {

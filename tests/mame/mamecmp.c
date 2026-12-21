@@ -54,17 +54,18 @@
 #include "core/link.h"
 #include "core/rmfe_assert.h"
 
-#define CTC_CONTROL    0x01u /* Z80 CTC: bit 0 set = control word */
-#define CTC_TC_FOLLOWS 0x04u /* control word bit 2: the time constant is the next write */
-#define CTC_TC_SLOW    0x0Du /* 9600 baud [IDC3 0116] */
-#define CTC_TC_FAST    0x01u /* 125000 baud [IDC3 0b1d] */
-#define RPM_REVS_PER_S 5.0   /* MAME's 5.25" drives: 300 rpm */
-#define SEL_DRIVE_MASK 0x0Fu /* MQ2 port 0E: drive select bits, active low [MAME rm_mq2.cpp] */
-#define WD_TYPE2_MASK  0xC0u /* WD1793: 8x/9x read sector, Ax/Bx write sector */
-#define WD_TYPE2       0x80u
-#define HFE_CELL_BYTES 65536u
-#define CONTEXT_BEFORE 12u
-#define CONTEXT_AFTER  4u
+#define CTC_CONTROL        0x01u /* Z80 CTC: bit 0 set = control word */
+#define CTC_TC_FOLLOWS     0x04u /* control word bit 2: the time constant is the next write */
+#define CTC_TC_SLOW        0x0Du /* 9600 baud [IDC3 0116] */
+#define CTC_TC_FAST        0x01u /* 125000 baud [IDC3 0b1d] */
+#define RPM_REVS_PER_S     5.0   /* MAME's 5.25" drives: 300 rpm */
+#define RPM_REVS_PER_S_8IN 6.0   /* its 8" drives: 360 rpm */
+#define SEL_DRIVE_MASK     0x0Fu /* MQ2 port 0E: drive select bits, active low [MAME rm_mq2.cpp] */
+#define WD_TYPE2_MASK      0xC0u /* WD1793: 8x/9x read sector, Ax/Bx write sector */
+#define WD_TYPE2           0x80u
+#define HFE_CELL_BYTES     65536u
+#define CONTEXT_BEFORE     12u
+#define CONTEXT_AFTER      4u
 
 /* ---- the trace ---------------------------------------------------------------------------------- */
 
@@ -445,8 +446,13 @@ static uint32_t d_position(void *ctx, unsigned drive) {
     }
     if (lo < l->nfdc) t = l->fdc_t[lo];
     double t0 = drive < IDC_PHYS_DRIVES && l->motor_seen[drive] ? l->motor_on[drive] : 0.0;
-    double revs = (t - t0) * RPM_REVS_PER_S;
+    /* MAME's 8" drives turn at 360 rpm */
+    double revs = (t - t0) * (disk_image_eight_inch(&h->drive[drive].img) ? RPM_REVS_PER_S_8IN : RPM_REVS_PER_S);
     return (uint32_t)((revs - floor(revs)) * DISK_CELLS_PER_REV) % DISK_CELLS_PER_REV;
+}
+
+static bool d_eight_inch(void *ctx, unsigned drive) {
+    return disk_image_eight_inch(&((const host_drives_t *)ctx)->drive[drive].img);
 }
 
 /* ---- main ----------------------------------------------------------------------------------------- */
@@ -483,7 +489,9 @@ static uint8_t *read_all(const char *path, size_t *len) {
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: mamecmp ROM TRACE WORKDIR [--80-track] [--read-only=A|B ...] [A=IMAGE] [B=IMAGE]\n");
+        fprintf(stderr,
+                "usage: mamecmp ROM TRACE WORKDIR [--80-track] [--type=A|B:40|80|8in ...] [--read-only=A|B ...] "
+                "[A=IMAGE] [B=IMAGE]\n");
         return 2;
     }
     size_t rom_len = 0;
@@ -504,9 +512,27 @@ int main(int argc, char **argv) {
     static host_drives_t drives;
     drives.replay = &replay;
     idc_drive_type_t type = IDC_DRIVE_FOLLOW_IMAGE;
+    bool typed[IDC_PHYS_DRIVES] = {false, false}; /* given its own --type */
+    idc_drive_type_t own[IDC_PHYS_DRIVES];
     for (int i = 4; i < argc; i++) {
         if (strcmp(argv[i], "--80-track") == 0) {
             type = IDC_DRIVE_80_TRACK;
+            continue;
+        }
+        if (strncmp(argv[i], "--type=", 7) == 0 && (argv[i][7] == 'A' || argv[i][7] == 'B') && argv[i][8] == ':') {
+            unsigned dr = (unsigned)(argv[i][7] - 'A');
+            const char *k = argv[i] + 9;
+            if (strcmp(k, "40") == 0) {
+                own[dr] = IDC_DRIVE_40_TRACK;
+            } else if (strcmp(k, "80") == 0) {
+                own[dr] = IDC_DRIVE_80_TRACK;
+            } else if (strcmp(k, "8in") == 0) {
+                own[dr] = IDC_DRIVE_8_INCH;
+            } else {
+                fprintf(stderr, "mamecmp: --type takes 40, 80 or 8in: %s\n", argv[i]);
+                return 2;
+            }
+            typed[dr] = true;
             continue;
         }
         if (strcmp(argv[i], "--read-only=A") == 0 || strcmp(argv[i], "--read-only=B") == 0) {
@@ -520,14 +546,14 @@ int main(int argc, char **argv) {
         }
         if (!drive_open(&drives.drive[letter - 'A'], argv[i] + 2, argv[3], letter)) return 2;
     }
-    const idc_drives_t ops = {&drives, d_present, d_cylinders, d_load, d_save, d_position};
+    const idc_drives_t ops = {&drives, d_present, d_cylinders, d_load, d_save, d_position, d_eight_inch};
     const link_io_t io = {&replay, r_recv, r_send, r_drain, r_set_baud, r_set_paced};
 
     static idc_t unit; /* about 17 KB of track caches */
     idc_init(&unit, &io, block, block_len);
     idc_set_drives(&unit, &ops);
     for (unsigned i = 0; i < IDC_PHYS_DRIVES; i++)
-        idc_set_drive_type(&unit, i, type);
+        idc_set_drive_type(&unit, i, typed[i] ? own[i] : type);
     unit.exec_hook = on_exec;
     idc_run(&unit);
 

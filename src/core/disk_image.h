@@ -95,6 +95,10 @@ disk_status_t disk_image_open_step(disk_image_t *im, bool *done);
 /* Cylinders in the image (1 + the highest with a record, for IMD; the header's, for HFE; from the size, for IMG). */
 unsigned disk_image_cylinders(const disk_image_t *im);
 
+/* Whether the image is of an 8-inch disc (docs/protocol.md, "8-inch drives"): an IMD with a track at 500 kbit/s
+ * (modes 0 and 3). HFE and IMG images are taken as 5.25" for now. */
+bool disk_image_eight_inch(const disk_image_t *im);
+
 /* Loads one track side. Beyond the image's cylinders, or with no record: an empty track. */
 disk_status_t disk_image_load(disk_image_t *im, unsigned cyl, unsigned side, disk_track_t *out);
 
