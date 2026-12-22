@@ -98,7 +98,8 @@ there. Each run keeps the UF2 and ELF it built.
 A release is the firmware and manual that GitHub's CI builds from the tagged commit, byte for byte, made into a
 draft release by `.github/workflows/release.yml` and published by hand once the bench has installed them:
 
-1. Write the notes in `release-notes/vX.Y.Z.md`, wrapped at 118 columns (GitHub keeps the line breaks), in the
+1. Write the notes in `release-notes/vX.Y.Z.md`, wrapped at 118 columns (the workflow joins
+   the lines, as a release's page shows every line break: `tools/release/join_lines.py`), in the
    last release's shape: which case is yours (a unit on 1.5.0 or later updates from the SD card; a new one, or one
    on 1.4.1 or earlier, needs the partition table and the firmware over BOOTSEL), what's changed, what was checked
    and what wasn't, You need, Files. A new feature bumps the minor version. The patch is for fixes, and for small

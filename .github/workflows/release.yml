@@ -2,8 +2,8 @@
 # manual from the tag's commit, by calling the Firmware and Manual workflows, so what it ships is what they build and
 # test. It checks the tag is the version in src/core/version.h, and that the UF2 is one the unit would install from
 # its SD card as that version (tools/fwinfo). Then it names the files for the release, writes SHA256SUMS, and makes
-# a DRAFT release with them, its notes from release-notes/vX.Y.Z.md. Publishing it is left to a person, once the
-# bench has installed the draft's files.
+# a DRAFT release with them, its notes from release-notes/vX.Y.Z.md, their lines joined
+# (tools/release/join_lines.py). Publishing it is left to a person, once the bench has installed the draft's files.
 #
 # Run by hand (Actions, Release, "Run workflow") it is a dry run: the same checks and files, kept with the run as
 # an artifact, and no release. On a commit with an existing release's version, its files are compared with that
@@ -105,9 +105,9 @@ jobs:
         run: |
           notes="release-notes/$TAG.md"
           if [ -f "$notes" ]; then
-            cp "$notes" notes.md
-            # GitHub keeps the notes' line breaks, so a long line shows long
-            awk -v f="$notes" 'length > 118 { printf "::warning file=%s,line=%d::line over 118 columns\n", f, NR }' notes.md
+            # the release's page shows every line break as one, so each paragraph goes as one line
+            tools/release/join_lines.py "$notes" > notes.md
+            awk -v f="$notes" 'length > 118 { printf "::warning file=%s,line=%d::line over 118 columns\n", f, NR }' "$notes"
           else
             echo "::warning::no $notes: the draft's notes need writing before it is published"
             printf 'RMFloppyEmulator %s.\n\nThe notes for this release are still to be written.\n' "$VERSION" > notes.md
