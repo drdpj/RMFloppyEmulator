@@ -385,6 +385,9 @@ class Printing(unittest.TestCase):
                               f"127.0.0.1:{address[1]}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             unit.accept()
+            # Only once it says it is printing, its port open: opening a socket:// port discards what has come already,
+            # which a loaded PC gives time for (a serial port can't lose it so: the unit sends only to an open one).
+            self.assertIn(b"the printer at", p.stderr.readline())
             page = b"Hello\r\n" + bytes(range(256)) + b"\x1bE bold\x1bF\r\n\x0c"  # every byte, FF too: no telnet
             unit.send(page)
             time.sleep(1)  # nothing listens: it must wait, not give up
