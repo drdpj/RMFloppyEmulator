@@ -86,6 +86,7 @@ void config_defaults(config_t *c) {
     c->rotary = CONFIG_ROTARY_FULL;
     c->rotary_reverse = false;
     c->show_commands = false;
+    c->show_discs = true;
     c->fast_baud = LINK_BAUD_FAST;
     c->boot_baud = LINK_BAUD_FAST; /* the IDC's; the boot block goes paced (core/link.h, link_set_paced) */
     c->display = CONFIG_DISPLAY_AUTO;
@@ -196,6 +197,14 @@ static const char *parse_option(config_t *c, span_t key, span_t v) {
         if (v.n == 0 || v.n >= sizeof c->idc_rom) return "idc-rom must be a path of up to 255 characters";
         memcpy(c->idc_rom, v.p, v.n);
         c->idc_rom[v.n] = '\0';
+    } else if (is(key, "show-discs")) {
+        if (is(v, "yes")) {
+            c->show_discs = true;
+        } else if (is(v, "no")) {
+            c->show_discs = false;
+        } else {
+            return "show-discs must be yes or no";
+        }
     } else if (is(key, "show-commands")) {
         if (is(v, "yes")) {
             c->show_commands = true;
@@ -359,6 +368,7 @@ static const item_t items[CONFIG_ITEM_COUNT] = {
                                       3u,
                                       {{"last", "last"}, {"static", "static"}, {"init", "init"}}},
     [CONFIG_ITEM_SHOW_COMMANDS] = {"show-commands", "Show cmds", YES_NO},
+    [CONFIG_ITEM_SHOW_DISCS] = {"show-discs", "Show discs", YES_NO},
     [CONFIG_ITEM_DISPLAY_OFF] =
         {"display-off-secs",
          "Screen off",
@@ -465,6 +475,8 @@ unsigned config_item_get(const config_t *c, config_item_t item) {
             return c->image_on_startup <= CONFIG_STARTUP_INIT ? (unsigned)c->image_on_startup : 3u;
         case CONFIG_ITEM_SHOW_COMMANDS:
             return yes_no(c->show_commands);
+        case CONFIG_ITEM_SHOW_DISCS:
+            return yes_no(c->show_discs);
         case CONFIG_ITEM_DISPLAY_OFF:
             return display_off(c->display_off_secs);
         case CONFIG_ITEM_FAST_BAUD:
@@ -615,6 +627,7 @@ bool config_format_unit(const config_t *c, char *out, size_t cap, size_t *out_le
         {"drive-b", drive_text(c->drive_type[1])},
         {"rotary", rotary_text(c->rotary, c->rotary_reverse)},
         {"show-commands", yes_no_text(c->show_commands)},
+        {"show-discs", yes_no_text(c->show_discs)},
         {"fast-baud", baud_text(c->fast_baud)},
         {"boot-baud", baud_text(c->boot_baud)},
         {"display-type", display_text(c->display, c->display_rotate)},

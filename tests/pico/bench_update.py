@@ -156,13 +156,19 @@ class Console:
         """The menu's screen, as rows of (attribute, text), from the console's d."""
         m = self.mark()
         self.p.write(b"d")
-        end, last_n = time.monotonic() + 3, -1
+        end, check, last_n = time.monotonic() + 3, time.monotonic() + 0.3, -1
         while time.monotonic() < end:
-            time.sleep(0.3)
-            rows = [l for l in self.since(m) if l.startswith("SCREEN ")]
-            if rows and len(rows) == last_n:
+            time.sleep(0.02)
+            lines = self.since(m)
+            if any(l.startswith("DRIVE B|") for l in lines):  # the dump's last line
                 break
-            last_n = len(rows)
+            if time.monotonic() < check:
+                continue
+            check += 0.3  # firmware up to 1.6.4 has no such line: until no more rows come
+            n = sum(l.startswith("SCREEN ") for l in lines)
+            if n and n == last_n:
+                break
+            last_n = n
         out = {}
         for l in self.since(m):
             g = re.match(r"SCREEN +(\d+) (\d+)\|(.*)\|$", l)
@@ -172,6 +178,14 @@ class Console:
             raise Failed("the console's d printed no screen")
         return [out[i] for i in sorted(out)]
 
+    def images(self):
+        """What is in the drives, {'A': path or None, 'B': ...}, from the console's d (firmware after 1.6.4)."""
+        m = self.mark()
+        self.p.write(b"d")
+        self.wait_for(r"^DRIVE B\|", m, 3, "the drives' images")
+        found = [re.match(r"DRIVE ([AB])\|(.*)\|$", l) for l in self.since(m)]
+        return {g[1]: g[2] or None for g in found if g}
+
 
 # ---- the menu --------------------------------------------------------------------------------------------------
 
@@ -179,7 +193,7 @@ def mode(rows):
     top = rows[0][1].strip()
     if top.startswith("Settings"):
         return "settings"
-    if top.startswith("Image for"):
+    if top.startswith("Image for") or top.endswith("choose an image"):  # an OLED's title, the TFT's
         return "choose"
     return "home"
 

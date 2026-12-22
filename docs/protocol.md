@@ -408,11 +408,12 @@ The drive types themselves (40 or 80 tracks) the IDC finds by stepping the head 
 ### 8-inch drives [IDC3, IDC5]
 
 The IDC drives 8-inch drives as well as 5¼-inch ones. The tables below are byte for byte the same, at the same
-addresses, in IDC 3.1 and 5.1 (0833–0A21, 08F5–0956). **Seen working in MAME** (2026-12-21), with 8-inch drives
-added to its MQ2 (`tools/mame/rm_mq2_8inch.patch`) and the FDC clocked at 2 MHz while `0D` bit 0 is set with an
-8-inch drive selected, as the IDC's circuit does (below): IDC 3.1 found the drive 8-inch, its probe answered `01` and `03`, and `480ZSYS`'s CP/M read and
-wrote 8-inch SD and DD discs, the files coming back byte for byte (MAME comparison scenarios `eight_inch_sd`,
-`eight_inch_dd`). Not yet seen on a real unit or a real 8-inch disc.
+addresses, in IDC 3.1 and 5.1 (0833–0A21, 08F5–0956). **Seen working in MAME** (2026-12-21), with 8-inch drives added
+to its MQ2 (`tools/mame/rm_mq2_8inch.patch`) and the FDC clocked at 2 MHz while `0D` bit 0 is set with an 8-inch drive
+selected, as the IDC's circuit does (below): IDC 3.1 found the drive 8-inch, its probe answered `01` and `03`, and
+`480ZSYS`'s CP/M read and wrote 8-inch SD and DD discs, the files coming back byte for byte (MAME comparison scenarios
+`eight_inch_sd`, `eight_inch_dd`). A real 480Z has read 8-inch FM images through our unit (below). Not yet seen on a
+real MD1 or with a real 8-inch disc.
 
 **Finding the size.** The first time a logical drive is used (its block at FEAD + 16 × drive still zero), the IDC
 tries the drive as 8-inch first [IDC3 054b–05a0]. It selects it with the 8-inch table's port `0E` value, writes

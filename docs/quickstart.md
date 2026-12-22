@@ -65,9 +65,10 @@ micro-SD-to-SD adapter there (a full-size SD card works too); a micro-SD breakou
   recognised. Without a ROM the 480Z can't boot from the unit, but the drives still work.
 - **Your disc images**: `.IMD`, `.HFE` or `.IMG`, in the root or in folders. A CP/M system disc is the one to boot.
   For a blank disc, choose `(new disc)` in the menu (below), or on a PC use
-  [tools/imd/make_blank.py](../tools/imd/make_blank.py), which writes an image in the layout RM's FORMAT lays down. To put files from a PC onto an image, or get them off, use
-  [CP/M Disk Wrangler](https://github.com/drdpj/CPMDiskWrangler) (its command-line tool is `cpmdw`): it recognises RM's
-  480Z formats, both sides of a disc, and reads and writes IMD and raw images.
+  [tools/imd/make_blank.py](../tools/imd/make_blank.py), which writes an image in the layout RM's FORMAT lays down.
+  To put files from a PC onto an image, or get them off, use
+  [CP/M Disk Wrangler](https://github.com/drdpj/CPMDiskWrangler) (its command-line tool is `cpmdw`): it recognises
+  RM's 480Z formats, both sides of a disc, and reads and writes IMD and raw images.
 
 At first start, drive A gets the first image in the root (by name) and drive B starts empty; after that, each drive
 keeps the last image chosen for it (in `IMAGE_A.CFG` and `IMAGE_B.CFG`, which the unit writes in the card's root).
@@ -95,23 +96,29 @@ side), and the image in drive B is **B:** and **D:**. **`X`** at the prompt boot
 
 ## Choosing discs
 
-The display shows what each drive holds, with a light under each while the 480Z uses it.
+The display shows what each drive holds, with a light under each while the 480Z uses it. A TFT also has a picture of
+each disc, which turns while its drive is used (`Show discs` in the settings turns the pictures off).
 
 - **Turn** the knob to pick drive A or B, and **press** to see the images on the card.
 - Turn to move, press to open a folder or choose an image. `../` goes up a folder and `(eject)` empties the drive.
 - `(new disc)` makes a blank disc, `BLANK001.IMD`, in that folder and puts it in the drive: press, turn to pick
   `SD 40`, `DD 40` or `QD 80`, and press again. It is ready to copy files onto, without FORMAT.
-- A **long press** (about a second) goes back.
+- A **long press** (about a second) on an image offers to write-protect it (`<Protect?>`, or `<Unprotect?>`): press to
+  do it. A padlock marks a protected image.
+- A **long press** on anything else goes back; on an image, a second long press does.
+- A **long press** on the first screen, the one showing both drives, opens the settings.
 
 The new disc is in at once. As RM's documentation says for changing a disc, type **^C** at the prompt afterwards,
 so CP/M logs the new disc in. ^C reloads part of CP/M from the boot drive, so keep a system disc in drive A.
 
 ## Copying images from a PC
 
-Plug the Pico 2's USB socket into a PC, and the SD card appears there as a drive, as in a card reader: copy images
-on and off, or edit `RMFE.CFG`. While the PC has the card, the 480Z sees empty drives. **Eject** the drive on the
-PC when you're done, and the unit takes the card back and carries on. This is on by default (`usb-storage`), and the
-details are in [docs/sd-card.md](sd-card.md), "USB storage".
+Turn on **USB storage** first: long-press the knob for the settings, press on `USB storage`, turn to `yes`, and press
+again. (It is off to begin with, because a PC that powers the unit would otherwise take the card at every start.) Then
+plug the Pico 2's USB socket into a PC, and the SD card appears there as a drive, as in a card reader: copy images on
+and off, or edit `RMFE.CFG`. While the PC has the card, the display says so and the 480Z sees empty drives. **Eject**
+the drive on the PC when you're done, and the unit takes the card back and carries on. The details are in
+[docs/sd-card.md](sd-card.md), "USB storage".
 
 ## The Prestel software and viewdata
 

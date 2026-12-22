@@ -12,13 +12,13 @@ the 480Z boots CP/M and runs its software as it always did.
 
 ## What it does
 
-- **Two drives from an SD card:** IMD, HFE and raw IMG images; single, double and quad density, one- or
-  two-sided. Reading, writing, FORMAT and VERIFY all work, and copy-protected discs such as the 4MATION games load
-  with their own loaders.
+- **Two drives from an SD card:** IMD, HFE and raw IMG images; single, double and quad density, one- or two-sided.
+  Reading, writing, FORMAT and VERIFY all work, and copy-protected discs such as the 4MATION games load with their own
+  loaders. 8-inch discs (IMD) too, with a CP/M that knows them.
 - **Speaks the MD1's language:** it answers the 480Z byte for byte as the real unit's IDC firmware does, at the
   480Z's full 125000 baud. Nothing on the 480Z needs changing.
-- **A front panel:** a knob and a display (a 2.8" colour TFT, or a small OLED) to choose each drive's image and
-  watch the drives work. The card can be changed while it runs.
+- **A front panel:** a knob and a display (a 2.8" colour TFT, or a small OLED) to choose each drive's image,
+  write-protect one, make a blank one, and watch the drives work. The card can be changed while it runs.
 - **USB to a PC:** the SD card appears on the PC as a drive, to copy images on and off without taking it out.
 - **Updates from the SD card:** put a release's firmware on the card and install it from the settings menu. If the
   new firmware doesn't start properly, the unit goes back to the old one.

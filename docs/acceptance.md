@@ -78,6 +78,13 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
 - [x] A long press at home opens the settings; each option's value matches `RMFE.CFG`; a change made with the knob
       is in `RMFE.CFG` afterwards, with the file's comments and other lines as they were (2026-11-26, on the bench
       through the console: `usb-storage = yes` added at the end, the rest unchanged, read back over USB)
+- [x] The discs' pictures on the TFT: A's turns through a boot, and stops about a second after; the head follows the
+      track (`FORMAT` of B: a sweep from the edge inwards); green reading, orange writing; one PC in their place while
+      the card is on USB; gone at once with `show-discs = no` (2026-12-22: the owner reports they look right and work on
+      the 480Z)
+- [x] An image in A: write-protected from the list (long press, press): `SAVE` gives CP/M's write-protect error at
+      once; unprotected the same way (and ^C), `SAVE` works; a file saved just before protecting is there afterwards
+      (2026-12-22: the owner reports it works on the 480Z)
 - [x] `write-protect` turned on in the settings: `SAVE` to A: gives CP/M's write-protect error at once; turned off,
       it works again (2026-11-26)
 - [x] With `usb-storage = yes`, plugging into a PC: the card appears there as a drive, the display says "On USB",
@@ -166,3 +173,4 @@ A failed item blocks the release until it is fixed, or the owner explicitly acce
 | 2026-12-12 | 1.1.2 (v1.1.2) | IDC3.1 | 1.2D | owner | The production board on the MD1 cable. The aux port with the Prestel software: TERMINAL.BAS and Microviewdata against rmfe-comms, frames saved to disc mid-call, the online services, a 480Z reset in a call; the display going dark and lighting again. Every item passes. Found: choosing an image from the knob waited until the Prestel software left its routine; fixed in 1.1.3 (the routine's waits count as idle) and checked here with that build. A slow knob turned out to be its encoder's B contact, cured with contact cleaner |
 | 2026-12-12 | 1.1.3 with the stalled-link fix (released as 1.2.0) | IDC3.1 | 1.2D | owner | Printing through the aux port to Papyrium with `rmfe-comms print`: AUXPRINT's test page and a text file, byte for byte; then CP/M's printer set to SERIAL 4 with `CONFIG`: `PIP LST:` and ^P printed, the stream left open over a minute with the unit still on USB. Found: with the stream open, the unit served no USB in the middle of a command, and the PC dropped it; fixed here |
 | 2026-12-14 | 1.2.0 with command `09` (released as 1.3.0) | IDC3.1 | 1.2D | owner | RM's IDC diagnostic DOC 1.0b: its error log after a missing sector read by ID and by record, a write to a write-protected disc, and a log-in, the same counts at every step as the real ROM in MAME |
+| 2026-12-22 | 1.7.0's code, before the version changed | as before | as before | owner | The two new items, not the whole checklist: the discs' pictures, and write-protecting an image from the list. "Looks good and works on the 480Z" |

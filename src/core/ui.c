@@ -22,14 +22,14 @@
  * display, so the screen holds only what is shown.
  *
  * The TFT's layout (rows of 40 characters):
- *   home:     0 title, with the version at its right; 2-5 drive A (path over two rows, its kind, its light);
- *             6-9 drive B; 10 the last command (show-commands); 11 a card or ROM warning; 13 a message; 14 help.
- *   choosing: 0 title; 1 the folder; 2-12 the list (a marker column, a space, 38 columns of name); 13 a
- *             message; 14 help. The marker is "*" for this drive's image and "A" or "B" for the other drive's.
- *             The list starts with "(eject)" (a drive with an image), "(new disc)" and "../" (not in the root).
- *   settings: 0 title, with the version at its right; 1 RMFE.CFG's key for the option picked (or what a flash
- *             row does); 2-11 ten of the rows, scrolling (two spaces, the label in 12 columns, a space, the
- *             value); 12 the copyright; 13 a message; 14 help.
+ *   home:     0 title, with the version at its right; 2-5 drive A (its image's name over two rows, its kind, its
+ * light); 6-9 drive B, each with its disc's picture at the right (show-discs); 10 the last command (show-commands); 11
+ * a card or ROM warning; 13 a message; 14 help. choosing: 0 title; 1 the folder; 2-12 the list (a marker column, a
+ * space, 38 columns of name); 13 a message; 14 help. The marker is "*" for this drive's image and "A" or "B" for the
+ * other drive's; the space is a padlock for a write-protected image. The list starts with "(eject)" (a drive with an
+ * image), "(new disc)" and "../" (not in the root). settings: 0 title, with the version at its right; 1 RMFE.CFG's key
+ * for the option picked (or what a flash row does); 2-11 ten of the rows, scrolling (two spaces, the label in 12
+ * columns, a space, the value); 12 the copyright; 13 a message; 14 help.
  */
 #include "core/ui.h"
 
@@ -46,7 +46,7 @@
 #define ROW_CARD          11u
 #define ROW_MESSAGE       13u
 #define ROW_HELP          14u
-#define PATH_COLS         (UI_COLS - 3u)                          /* home: after "A: " */
+#define HOME_NAME_COLS    (UI_COLS - 3u)                          /* home: a name's, after "A: ", at most */
 #define ITEM_COLS         (UI_COLS - 2u)                          /* choosing: after the marker and a space */
 #define OLED_STATUS_64    21u                                     /* 5 x 8 characters */
 #define OLED_STATUS_32    32u                                     /* 4 x 6 */
@@ -82,9 +82,21 @@ static unsigned status_cols(const ui_t *u) {
     return u->layout == UI_LAYOUT_OLED_32 ? OLED_STATUS_32 : OLED_STATUS_64;
 }
 
-/* How many characters of a row are shown. */
-static unsigned row_cols(const ui_t *u, unsigned row) {
-    if (!oled(u)) return UI_COLS;
+/* The discs' pictures are to be on the screen. */
+static bool wants_discs(const ui_t *u) {
+    return !oled(u) && u->mode == UI_HOME && u->unit.config.show_discs;
+}
+
+#define DISC_ROWS_END (UI_DISC_FIRST_ROW + UI_DISC_ROWS * IDC_PHYS_DRIVES)
+_Static_assert(UI_DISC_FIRST_ROW == ROW_HOME_DRIVE(0u) && DISC_ROWS_END == ROW_HOME_DRIVE(IDC_PHYS_DRIVES),
+               "each picture is beside its drive's rows");
+
+unsigned ui_row_cols(const ui_t *u, unsigned row) {
+    RMFE_ASSERT(u && row < UI_ROWS);
+    if (!oled(u)) {
+        bool beside = u->discs_shown && row >= UI_DISC_FIRST_ROW && row < DISC_ROWS_END;
+        return beside ? UI_DISC_TEXT_COLS : UI_COLS;
+    }
     if (row < oled_rows(u)) return UI_OLED_COLS;
     return row == oled_rows(u) ? status_cols(u) : 0u;
 }
@@ -115,7 +127,7 @@ static size_t item_cols(const ui_t *u) {
 static void set_row(ui_t *u, unsigned row, ui_attr_t attr, const char *text) {
     char line[UI_COLS + 1];
     size_t n = strlen(text);
-    if (n > row_cols(u, row)) n = row_cols(u, row);
+    if (n > ui_row_cols(u, row)) n = ui_row_cols(u, row);
     memcpy(line, text, n);
     memset(line + n, ' ', UI_COLS - n);
     line[UI_COLS] = '\0';
@@ -204,27 +216,29 @@ static void draw_command(ui_t *u) {
 }
 
 static void draw_home(ui_t *u) {
+    const size_t cols = u->discs_shown ? UI_DISC_TEXT_COLS - 3u : HOME_NAME_COLS; /* a name's, after "A: " */
     set_title(u, " RMFloppyEmulator");
     set_row(u, 1, UI_ATTR_NORMAL, "");
     for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++) {
         const ui_drive_t *dr = &u->unit.drive[d];
         unsigned row = ROW_HOME_DRIVE(d);
         ui_attr_t attr = d == u->home_cursor && u->cursor_shown ? UI_ATTR_CURSOR : UI_ATTR_NORMAL;
-        char first[PATH_COLS + 1], second[PATH_COLS + 1];
+        char first[HOME_NAME_COLS + 1], second[HOME_NAME_COLS + 1];
         if (!dr->present) {
             strcpy(first, "(empty)");
             second[0] = '\0';
         } else {
-            size_t n = strlen(dr->path);
-            memcpy(first, dr->path, n < PATH_COLS ? n : PATH_COLS);
-            first[n < PATH_COLS ? n : PATH_COLS] = '\0';
-            fit(second, n > PATH_COLS ? dr->path + PATH_COLS : "", PATH_COLS, 0);
+            const char *name = dirlist_path_name(dr->path);
+            size_t n = strlen(name);
+            memcpy(first, name, n < cols ? n : cols);
+            first[n < cols ? n : cols] = '\0';
+            fit(second, n > cols ? name + cols : "", cols, 0);
         }
         set_rowf(u, row, attr, "%c: %s", 'A' + (int)d, first);
         set_rowf(u, row + 1, attr, "   %s", second);
         if (dr->present) {
-            set_rowf(u, row + 2, UI_ATTR_FAINT, "   %s, %u cylinders%s", disk_image_kind_name(dr->kind), dr->cylinders,
-                     dr->read_only ? ", write-protected" : "");
+            set_rowf(u, row + 2, UI_ATTR_FAINT, "   %s, %u %s%s", disk_image_kind_name(dr->kind), dr->cylinders,
+                     u->discs_shown ? "cyl" : "cylinders", dr->read_only ? ", write-protected" : "");
         } else {
             set_row(u, row + 2, UI_ATTR_FAINT, "");
         }
@@ -275,6 +289,12 @@ static bool picking_format(const ui_t *u) {
     return u->new_disc && u->cursor < item_count(u) && item_kind(u, u->cursor, &entry) == ITEM_NEW;
 }
 
+/* A long press has offered to protect or unprotect the image under the cursor, which is list entry *entry. */
+static bool offering_protect(const ui_t *u, unsigned *entry) {
+    return u->protecting && u->cursor < item_count(u) && item_kind(u, u->cursor, entry) == ITEM_ENTRY &&
+           !dirlist_is_dir(u->list, *entry);
+}
+
 /* The path of a list entry, or false if it doesn't fit. */
 static bool entry_path(const ui_t *u, unsigned entry, char out[CONFIG_PATH_MAX]) {
     return dirlist_path_join(out, CONFIG_PATH_MAX, u->folder, dirlist_name(u->list, entry));
@@ -320,11 +340,21 @@ static void draw_choose(ui_t *u) {
     set_row(u, 1, UI_ATTR_FAINT, folder);
 
     draw_list(u);
-    set_row(u, ROW_HELP, UI_ATTR_FAINT,
-            picking_format(u) ? " Turn: SD, DD or QD. Press: make it" : " Press: choose. Hold: back");
+    unsigned entry = 0;
+    const char *help = " Press: choose. Hold: back";
+    if (picking_format(u)) {
+        help = " Turn: SD, DD or QD. Press: make it";
+    } else if (offering_protect(u, &entry)) {
+        help = " Press: do it. Turn: cancel. Hold: home";
+    } else if (u->cursor < item_count(u) && item_kind(u, u->cursor, &entry) == ITEM_ENTRY &&
+               !dirlist_is_dir(u->list, entry)) {
+        help = dirlist_is_protected(u->list, entry) ? " Press: choose. Hold: unprotect, or back"
+                                                    : " Press: choose. Hold: protect, or back";
+    }
+    set_row(u, ROW_HELP, UI_ATTR_FAINT, help);
 }
 
-/* The list's rows, in either layout: a marker column, a space, and the name. */
+/* The list's rows, in either layout: a marker column, a space or a padlock, and the name. */
 static void draw_list(ui_t *u) {
     unsigned n = item_count(u);
     for (unsigned k = 0; k < list_rows(u); k++) {
@@ -342,7 +372,8 @@ static void draw_list(ui_t *u) {
         }
         unsigned entry = 0;
         char text[CONFIG_PATH_MAX + 1], shown[ITEM_COLS + 1];
-        char mark = ' ';
+        char mark = ' ', lock = ' ';
+        unsigned offered = 0;
         switch (item_kind(u, i, &entry)) {
             case ITEM_EJECT:
                 strcpy(text, "(eject)");
@@ -358,14 +389,19 @@ static void draw_list(ui_t *u) {
                 strcpy(text, "../");
                 break;
             case ITEM_ENTRY:
-                snprintf(text, sizeof text, "%s%s", dirlist_name(u->list, entry),
-                         dirlist_is_dir(u->list, entry) ? "/" : "");
+                if (dirlist_is_protected(u->list, entry)) lock = UI_PADLOCK;
+                if (offering_protect(u, &offered) && offered == entry) {
+                    strcpy(text, dirlist_is_protected(u->list, entry) ? "<Unprotect?>" : "<Protect?>");
+                } else {
+                    snprintf(text, sizeof text, "%s%s", dirlist_name(u->list, entry),
+                             dirlist_is_dir(u->list, entry) ? "/" : "");
+                }
                 mark = marker(u, entry);
                 break;
         }
         bool at = i == u->cursor;
         fit(shown, text, item_cols(u), at ? scroll_offset(u, strlen(text), item_cols(u), u->scroll_since) : 0);
-        set_rowf(u, row, at ? UI_ATTR_CURSOR : UI_ATTR_NORMAL, "%c %s", mark, shown);
+        set_rowf(u, row, at ? UI_ATTR_CURSOR : UI_ATTR_NORMAL, "%c%c%s", mark, lock, shown);
     }
 }
 
@@ -565,15 +601,16 @@ static void oled_home(ui_t *u) {
         const ui_drive_t *dr = &u->unit.drive[d];
         bool at = d == u->home_cursor;
         ui_attr_t attr = at && u->cursor_shown ? UI_ATTR_CURSOR : UI_ATTR_NORMAL;
-        const char *path = dr->present ? dr->path : "(empty)";
+        const char *name = dr->present ? dirlist_path_name(dr->path) : "(empty)";
         char shown[UI_OLED_COLS + 1];
-        fit(shown, path, width, at && u->cursor_shown ? scroll_offset(u, strlen(path), width, u->scroll_since) : 0);
+        fit(shown, name, width, at && u->cursor_shown ? scroll_offset(u, strlen(name), width, u->scroll_since) : 0);
         char dot = lit(u, d) ? UI_DOT_LIT : UI_DOT_OUT;
+        char lock = dr->present && dr->read_only ? UI_PADLOCK : ' ';
         if (tall) {
-            set_rowf(u, 2u * d, attr, "%c: %c", 'A' + (int)d, dot);
+            set_rowf(u, 2u * d, attr, "%c: %c %c", 'A' + (int)d, dot, lock);
             set_rowf(u, 2u * d + 1u, attr, " %s", shown);
         } else {
-            set_rowf(u, d, attr, "%c%c %s", 'A' + (int)d, dot, shown);
+            set_rowf(u, d, attr, "%c%c%c%s", 'A' + (int)d, dot, lock, shown);
         }
     }
 }
@@ -605,9 +642,12 @@ static void oled_where(const ui_t *u, char *out, size_t cap) {
 static void oled_status(ui_t *u) {
     unsigned row = oled_rows(u);
     char text[CONFIG_PATH_MAX + 32];
+    unsigned entry = 0;
     if (u->message[0]) {
         set_row_scrolled(u, row, u->message_warn ? UI_ATTR_WARN : UI_ATTR_FAINT, u->message, status_cols(u),
                          u->message_since);
+    } else if (u->mode == UI_CHOOSE && offering_protect(u, &entry)) { /* the row has the offer: which image */
+        set_row_scrolled(u, row, UI_ATTR_FAINT, dirlist_name(u->list, entry), status_cols(u), u->scroll_since);
     } else if (u->mode == UI_CHOOSE) {
         if (u->listed && u->list->truncated) {
             set_row(u, row, UI_ATTR_WARN, "Too many to list");
@@ -686,6 +726,11 @@ static void draw_oled(ui_t *u) {
 /* ---- both -------------------------------------------------------------------------------------------------- */
 
 static void draw(ui_t *u) {
+    if (u->discs_shown != wants_discs(u)) { /* the rows' width changes, and what was beside them goes */
+        u->discs_shown = !u->discs_shown;
+        for (unsigned row = UI_DISC_FIRST_ROW; row < DISC_ROWS_END; row++)
+            u->screen.dirty |= 1u << row;
+    }
     if (oled(u)) {
         draw_oled(u);
         return;
@@ -747,6 +792,7 @@ static void open_folder(ui_t *u, const char *folder, const char *select) {
     strcpy(u->select, sel);
     u->listed = false;
     u->list_failed = false;
+    u->protecting = false;
     u->cursor = 0;
     u->top = 0;
     u->scroll_since = u->now;
@@ -757,7 +803,8 @@ static void go_home(ui_t *u) {
     u->mode = UI_HOME;
     u->editing = false;
     u->new_disc = false;
-    u->scroll_since = u->now; /* the drive just chosen for shows its cursor, and on the OLED its path scrolls once */
+    u->protecting = false;
+    u->scroll_since = u->now; /* the drive just chosen for shows its cursor, and on the OLED its name scrolls once */
     u->cursor_shown = true;
 }
 
@@ -816,9 +863,64 @@ static void press_new_disc(ui_t *u) {
     go_home(u);
 }
 
-static void choose(ui_t *u) {
-    if (busy(u)) return; /* the list is still coming */
+/* A long press in the list: on an image, the first offers to protect it, or to unprotect it. Anything else goes home.
+ */
+static void hold_in_list(ui_t *u) {
     unsigned entry = 0;
+    if (picking_format(u)) {
+        u->new_disc = false;
+        return;
+    }
+    if (offering_protect(u, &entry) || u->cursor >= item_count(u) || item_kind(u, u->cursor, &entry) != ITEM_ENTRY ||
+        dirlist_is_dir(u->list, entry)) {
+        go_home(u);
+        return;
+    }
+    u->protecting = true;
+    u->scroll_since = u->now;
+}
+
+/* A press on the offer: does it, and stays in the list. */
+static void press_protect(ui_t *u, unsigned entry) {
+    char path[CONFIG_PATH_MAX];
+    if (busy(u)) {
+        say(u, true, "Busy: try again in a moment");
+        return;
+    }
+    u->protecting = false;
+    u->scroll_since = u->now;
+    if (!entry_path(u, entry, path)) {
+        say(u, true, "Path too long");
+        return;
+    }
+    bool on = !dirlist_is_protected(u->list, entry);
+    request(u, UI_REQ_PROTECT, u->drive, path);
+    u->request.choice = on ? 1u : 0u;
+    say(u, false, on ? "Protecting..." : "Unprotecting...");
+}
+
+/* UI_REQ_PROTECT is done: the list, if it still shows the image, follows. */
+static void protect_done(ui_t *u) {
+    bool on = u->request.choice != 0;
+    char path[CONFIG_PATH_MAX];
+    for (unsigned k = 0; u->mode == UI_CHOOSE && u->listed && k < u->list->count; k++) {
+        if (dirlist_is_dir(u->list, k) || !entry_path(u, k, path)) continue;
+        if (config_compare_names(path, u->request.path) == 0) dirlist_set_protected(u->list, k, on);
+    }
+    if (!on && u->unit.config.write_protect) {
+        say(u, true, "Unprotected, but Write-prot is on"); /* the setting still protects every image */
+    } else {
+        say(u, false, on ? "Protected" : "Unprotected");
+    }
+}
+
+static void choose(ui_t *u) {
+    unsigned entry = 0;
+    if (offering_protect(u, &entry)) {
+        press_protect(u, entry);
+        return;
+    }
+    if (busy(u)) return; /* the list is still coming */
     if (u->cursor >= item_count(u)) return;
     switch (item_kind(u, u->cursor, &entry)) {
         case ITEM_EJECT:
@@ -871,6 +973,11 @@ static void move_cursor(ui_t *u, int by) {
         return;
     }
     u->new_disc = false;
+    if (u->protecting) { /* the turn only drops the offer */
+        u->protecting = false;
+        u->scroll_since = u->now;
+        return;
+    }
     unsigned n = item_count(u);
     if (n == 0) return;
     if (by < 0 && u->cursor > 0) u->cursor--;
@@ -1011,6 +1118,7 @@ void ui_init(ui_t *u, dirlist_t *list, uint32_t now_ms) {
     memset(u, 0, sizeof *u);
     u->list = list;
     u->now = now_ms;
+    u->ticked = now_ms;
     u->last_input = now_ms;
     u->scroll_since = now_ms;
     u->usb_lit_until = now_ms; /* out */
@@ -1076,7 +1184,10 @@ void ui_set_activity(ui_t *u, const ui_activity_t *a, uint32_t now_ms) {
 
 void ui_set_unit(ui_t *u, const ui_unit_t *unit) {
     RMFE_ASSERT(u && unit);
-    if (memcmp(&u->unit, unit, sizeof *unit) != 0) happened(u);
+    if (memcmp(&u->unit, unit, sizeof *unit) != 0) {
+        happened(u);
+        u->protecting = false; /* "(eject)" may come or go, which puts the cursor on another image */
+    }
     /* an install armed for one update isn't for another, or for none (the card gone) */
     if (u->mode == UI_SETTINGS && u->editing && picked(u) == SET_ROW_FW &&
         strcmp(u->unit.fw_version, unit->fw_version) != 0) {
@@ -1111,7 +1222,7 @@ void ui_event(ui_t *u, rotary_event_t e, uint32_t now_ms) {
             switch (e) {
                 case ROTARY_CW:
                     if (u->home_cursor + 1 < IDC_PHYS_DRIVES) u->home_cursor++;
-                    u->scroll_since = now_ms; /* the OLED scrolls the picked drive's path once */
+                    u->scroll_since = now_ms; /* the OLED scrolls the picked drive's name once */
                     break;
                 case ROTARY_CCW:
                     if (u->home_cursor > 0) u->home_cursor--;
@@ -1157,16 +1268,50 @@ void ui_event(ui_t *u, rotary_event_t e, uint32_t now_ms) {
                     choose(u);
                     break;
                 case ROTARY_LONG_PRESS:
-                    if (picking_format(u)) {
-                        u->new_disc = false;
-                    } else {
-                        go_home(u);
-                    }
+                    hold_in_list(u);
                     break;
             }
             break;
     }
     draw(u);
+}
+
+/* The discs' pictures: turning while lit and a while after, and the head a pixel at a time towards its track. */
+static void turn_discs(ui_t *u, uint32_t passed) {
+    const uint32_t turn = UI_DISC_STEP_MS * DISC_PIC_ANGLES;
+    for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++) {
+        const ui_drive_t *dr = &u->unit.drive[d];
+        if (lit(u, d)) {
+            u->disc_turning[d] = true;
+        } else if (u->now - u->lit_until[d] >= UI_DISC_RUN_ON_MS) {
+            u->disc_turning[d] = false;
+        }
+        if (!u->disc_turning[d] || !dr->present) continue;
+        u->disc_turned[d] = (u->disc_turned[d] + passed % turn) % turn;
+        if (!u->act.drive_has_track[d] || dr->cylinders < 2u) continue;
+        unsigned to = u->act.drive_track[d] * DISC_PIC_HEAD_MAX / (dr->cylinders - 1u);
+        if (to > DISC_PIC_HEAD_MAX) to = DISC_PIC_HEAD_MAX;
+        if (u->disc_head[d] < to) u->disc_head[d]++;
+        if (u->disc_head[d] > to) u->disc_head[d]--;
+    }
+}
+
+bool ui_disc(const ui_t *u, unsigned d, disc_pic_t *out) {
+    RMFE_ASSERT(u && d < IDC_PHYS_DRIVES && out);
+    if (!u->discs_shown) return false;
+    const ui_drive_t *dr = &u->unit.drive[d];
+    *out = (disc_pic_t){.kind = DISC_PIC_EMPTY, .light = DISC_PIC_IDLE};
+    if (u->unit.usb) {
+        out->kind = d == 0 ? DISC_PIC_PC_TOP : DISC_PIC_PC_BOTTOM; /* one between the two */
+        if (usb_lit(u)) out->light = u->usb_writing ? DISC_PIC_WRITING : DISC_PIC_READING;
+    } else if (dr->present) {
+        out->kind = DISC_PIC_WITH_DISC;
+        if (lit(u, d)) out->light = u->act.drive_writing[d] ? DISC_PIC_WRITING : DISC_PIC_READING;
+        out->is_protected = dr->read_only;
+        out->angle = (uint8_t)(u->disc_turned[d] / UI_DISC_STEP_MS);
+        out->head = u->disc_head[d];
+    }
+    return true;
 }
 
 /* Nothing showing that is happening, and display-off-secs isn't never. */
@@ -1182,6 +1327,8 @@ static bool quiet(const ui_t *u) {
 void ui_tick(ui_t *u, uint32_t now_ms) {
     RMFE_ASSERT(u);
     u->now = now_ms;
+    turn_discs(u, now_ms - u->ticked);
+    u->ticked = now_ms;
     if (u->mode != UI_HOME && now_ms - u->last_input >= UI_IDLE_MS) {
         go_home(u);
         u->cursor_shown = false; /* not chosen: left */
@@ -1287,6 +1434,13 @@ void ui_request_done(ui_t *u, bool ok, const char *message, uint32_t now_ms) {
                 case UI_FLASH_CLEAR:
                     say(u, false, "Flash cleared");
                     break;
+            }
+            break;
+        case UI_REQ_PROTECT:
+            if (ok) {
+                protect_done(u);
+            } else {
+                say(u, true, "%s", message ? message : "couldn't change it");
             }
             break;
         case UI_REQ_FIRMWARE: /* a success restarts the unit, so this comes only if the platform says otherwise */

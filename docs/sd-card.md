@@ -1,10 +1,10 @@
 # The SD card
 
-The images, the IDC ROM and the settings live on a micro-SD card, formatted FAT32 or exFAT (FAT16
-works too). Any size will do, including old cards of 2 GB or less. The board's display has
-a full-size SD slot, so the card goes in a micro-SD-to-SD adapter there (a full-size SD card works too). The arrangement follows
-[FlashFloppy](https://github.com/keirf/flashfloppy/wiki)'s, by Keir Fraser. `RMFE.CFG` (RMFE: RM Floppy Emulator)
-is our `FF.CFG`, and `IMAGE_A.CFG` and `INIT_A.CFG` are its files of the same names. Option names are FlashFloppy's
+The images, the IDC ROM and the settings live on a micro-SD card, formatted FAT32 or exFAT (FAT16 works too). Any size
+will do, including old cards of 2 GB or less. The board's display has a full-size SD slot, so the card goes in a
+micro-SD-to-SD adapter there (a full-size SD card works too). The arrangement follows
+[FlashFloppy](https://github.com/keirf/flashfloppy/wiki)'s, by Keir Fraser. `RMFE.CFG` (RMFE: RM Floppy Emulator) is
+our `FF.CFG`, and `IMAGE_A.CFG` and `INIT_A.CFG` are its files of the same names. Option names are FlashFloppy's
 wherever it has the same option. There's only one system to serve, so there are far fewer options. None of
 FlashFloppy's code is used.
 
@@ -61,13 +61,16 @@ hidden files.
 
 ## Choosing an image
 
-The display shows what each drive holds, with a light under each: "reading" (green) or "writing" (orange) and
-the track, while the 480Z uses that drive and for a moment after, like a real drive's light. With
-`show-commands = yes` it also shows each command as the unit serves it: its byte and name, the drive and side,
-the track, and the record (`R`), sector ID (`S`) or sector count (`N`), with a count of the commands so far, such
-as `02 read  A/0 T12 R5  #1234`. The knob picks a drive (turn) and opens a list of images for it (press),
-starting in the folder of the image it holds. The cursor is hidden until the knob is used: the first turn or press
-only shows it, on the drive it was last on, and it hides again after 10 seconds without the knob. In the list:
+The display shows the image each drive holds, by name (not its folder), with a light under each: "reading" (green) or "writing" (orange) and the
+track, while the 480Z uses that drive and for a moment after, like a real drive's light. On a TFT each drive also has
+a picture of its disc (`show-discs`, below): it turns while the drive is used and for a second after, green or orange
+as the light, with the head over the track the drive is on, and a silver tab over the notch of a write-protected disc.
+An empty drive is an empty slot, and while the card is on USB one PC takes the place of both, its screen lit while the
+PC reads or writes the card. With `show-commands = yes` it also shows each command as the unit serves it: its byte and
+name, the drive and side, the track, and the record (`R`), sector ID (`S`) or sector count (`N`), with a count of the
+commands so far, such as `02 read  A/0 T12 R5  #1234`. The knob picks a drive (turn) and opens a list of images for it
+(press), starting in the folder of the image it holds. The cursor is hidden until the knob is used: the first turn or
+press only shows it, on the drive it was last on, and it hides again after 10 seconds without the knob. In the list:
 
 - turn to move, and press to open a folder or choose an image;
 - `../` goes up a folder, and `(eject)` empties the drive;
@@ -78,19 +81,32 @@ only shows it, on the drive it was last on, and it hides again after 10 seconds 
   `BLANK001.IMD`, or the next number free, up to `BLANK999.IMD`: rename it on a PC if you like. It is laid out as RM's
   FORMAT leaves a disc ("Blank discs", below), so it can be written to at once, without formatting it first;
 - `*` marks the image in this drive, and `A` or `B` the image in the other drive, which can't be chosen;
-- a long press (about a second), or half a minute without touching the knob, goes back.
+- a padlock before a name marks a write-protected image. A long press on an image (about a second) offers to change
+  that: `<Protect?>`, or `<Unprotect?>` if it is protected. Press to do it, turn to leave it as it was ("Write-protecting
+  an image", below);
+- a long press on anything else goes back, as does a second long press on an image, or half a minute without touching
+  the knob.
 
 Folders come first, then images, each sorted by name ignoring case (FlashFloppy's `sort-priority = folders`), and
 up to 512 entries a folder are shown. A name too long for the screen ends in "…"; when the cursor comes to it, it
 scrolls once to its end and back, then stays.
 
 **On an OLED** (`display-type`, below; wiring in `docs/hardware.md`) the same menu is smaller. On a 128 x 64 panel:
-"A:" with a dot over the image's path, and the same for B, then a status line at the bottom. On a 128 x 32: a row
-for each drive, "A", its dot and the path, and the status line under them. A drive's dot fills while the 480Z uses
+"A:" with a dot over the image's name, and the same for B, then a status line at the bottom. On a 128 x 32: a row
+for each drive, "A", its dot and the name, and the status line under them. A drive's dot fills while the 480Z uses
 it, as the light. The status line says what is happening: each drive's light (`A read T12  B idle`), or with
 `show-commands = yes` the last command (`02 read A/0 T12 R5`), a missing card or ROM, or a message; while choosing,
 the folder and where the cursor is (`/GAMES  3 of 12`). The list shows three entries at a time (two on a 128 x 32),
 and the cursor is shown in inverse.
+
+**Write-protecting an image.** Protecting an image from the list sets its FAT read-only attribute, the same one a PC
+sets, so it stays with the file and either can undo it (on Linux with `fatattr -r`: on an exFAT card `chmod` doesn't
+change it). It can be done to any image listed, in a drive or not. For one in a drive it takes effect at once, like
+the tab on a disc: what the 480Z had written is saved first (if that fails, the image isn't protected, and the display
+says so), and from then on a write gets the write-protect error. With `write-protect = yes` every image is protected
+whatever its attribute says: the list's padlocks still show each image's own, and unprotecting one says that the
+setting is on. At home the TFT says "write-protected" under a protected image, and an OLED has the padlock after the
+drive's dot.
 
 **What the 480Z sees.** A new image goes in at once, between two of the 480Z's commands, never during one. The next
 command finds the new disc, as if it had been changed in an instant; an emptied drive answers "not ready" (`80`),
@@ -121,6 +137,8 @@ idc-rom = IDC.ROM
 rotary = full
 # show-commands: yes | no
 show-commands = no
+# show-discs: yes | no
+show-discs = yes
 # display-off-secs: 0-255 (255: never)
 display-off-secs = 60
 # fast-baud: 125000 | 62500
@@ -140,10 +158,11 @@ A `#` starts a comment only at the beginning of a line, because a path may conta
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `image-on-startup` | `last`, `static`, `init` | `last` | above |
-| `write-protect` | `yes`, `no` | `no` | `yes`: every image is write-protected. `no`: an image is write-protected if it has the FAT read-only attribute (as FlashFloppy) |
+| `write-protect` | `yes`, `no` | `no` | `yes`: every image is write-protected. `no`: an image is write-protected if it has the FAT read-only attribute (as FlashFloppy), which the menu can set ("Write-protecting an image", above) |
 | `drive-a`, `drive-b` | `auto`, `40`, `80`, `8in` | `auto` | the drive's type, which a real IDC finds when a disc is logged in, by stepping the head or (8-inch) from the drive's index pulse. `auto`: 8-inch for an 8-inch image (an IMD with tracks at 500 kbit/s), else 80-track for an image of 43 cylinders or more. `8in`: 77 tracks of 26 sectors, 128 bytes FM or 256 MFM (`docs/protocol.md`, "8-inch drives"); the 480Z needs a BIOS that knows 8-inch discs, such as `480ZSYS`'s |
 | `idc-rom` | a path | `IDC.ROM` | the IDC ROM image |
 | `show-commands` | `yes`, `no` | `no` | `yes`: the display also shows each command as the unit serves it (above) |
+| `show-discs` | `yes`, `no` | `yes` | `yes`: a TFT's home screen has a picture of each drive's disc, turning while the drive is used. `no`: text only, with longer rows for the names. An OLED has no room for them |
 | `display-off-secs` | `0` to `255` | `60` | as FlashFloppy's option: the display goes dark after this many seconds with nothing happening, its backlight off (TFT) or its panel off (OLED, which would otherwise burn in). Nothing happening is no drive's light or the PC's, no message, nothing being changed or loaded and no knob. Any of them lights it again; the turn or press that lights it does nothing else. `255`: never. `0`: as soon as nothing is happening |
 | `fast-baud` | `125000`, `62500` | `125000` | the rate the link goes fast to. `125000` is the IDC's. The 480Z takes the rate from the unit's reply to `00` (`docs/protocol.md`, "Framing and baud rate"), so `62500` works too, at about half the transfer speed, for an RS-232 interface that can't manage 125000. The level-3 and MAME-in-the-loop tests need `125000` |
 | `boot-baud` | `125000`, `62500` | `125000` | the same, only for the 480Z's ROS loading the boot block (the `00` before `FF`, which the unit tells by its parity: `docs/protocol.md`). `125000` is the IDC's, and MAME in the loop needs it. The block goes two bytes per DTR pulse, as the ROS takes it, so it takes about 0.9 s at either rate. `62500` is a fallback: before the unit paced the block, a real 480Z's ROS lost a byte of it at 125000 |
@@ -175,6 +194,7 @@ built), and the link's rates, which only an RS-232 interface that can't keep up 
 | Drive A, Drive B | `drive-a`, `drive-b` |
 | Screen off | `display-off-secs` (10 s, 30 s, 1 min, 2 min, 4 min, never; another number in `RMFE.CFG` shows as `?`) |
 | Show cmds | `show-commands` |
+| Show discs | `show-discs` |
 | Knob | `rotary` (`full rev` is `full,reverse`) |
 | Rotate 180 | `display-type`'s `-rotate`: `yes` adds it, `no` takes it off, keeping the rest (`auto` becomes `auto-rotate`, `tft` becomes `tft-rotate`) |
 | Fast baud, Boot baud | `fast-baud`, `boot-baud` |
@@ -191,8 +211,8 @@ says it wasn't saved. When each takes effect:
   first). CP/M learns the drive's type when it logs the disc in, so type ^C afterwards.
 - `fast-baud`, `boot-baud`: at the 480Z's next `00`, which it sends when it resets or boots.
 - `image-on-startup`: at the next start, or when a card goes back in.
-- `show-commands`, `display-off-secs`, `rotary`, `usb-storage`, and Rotate 180: at once. `usb-serial` (in `RMFE.CFG` only): when the
-  card is next read.
+- `show-commands`, `show-discs`, `display-off-secs`, `rotary`, `usb-storage`, and Rotate 180: at once. `usb-serial`
+  (in `RMFE.CFG` only): when the card is next read.
 
 ### Settings in flash
 

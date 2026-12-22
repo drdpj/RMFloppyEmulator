@@ -19,16 +19,15 @@ section 4, "MAME in the loop").
 
 usage: run_mame_linked.py SCENARIO.scn ... [--port LINK_PORT] [--console CONSOLE_PORT] [--out DIR] [--keep-card]
                          [--use-menu]
-       run_mame_linked.py --restore      (put the user's IMAGE_A.CFG and IMAGE_B.CFG back, if a run was cut short)
+       run_mame_linked.py --restore      (put the user's discs back in the drives, if a run was cut short)
 
 Each scenario (tests/mame/scenarios/) runs in MAME's rm480z at real speed, windowless, with the rmfe_link device
 (tools/mame/rmfe_link.patch) in place of MAME's own disc unit, and tools/mame/link_bridge.py relaying the link to the
 adapter on the unit's link socket (docs/testing.md section 4). The Pico runs the device firmware with its card, and
 the test's own discs (tests/hil/test_card.py): first, over USB, fresh copies of every scenario's discs go into the
 card's RMFE-TEST/ folder at once (S01-A.IMD, S01-B.IMD, ...; B the system disc when a scenario names none), and
-the drives are pointed at the first's; at the end they all come off the card together, the user's IMAGE_A.CFG and
-IMAGE_B.CFG are put back, and the unit restarted with the user's discs. So the card is lent to the PC twice in a
-run. A scenario without a disc in A, or with a write-protected disc or a dropped sector, is refused.
+at the end the user's go back in the drives, from the menu, and the test's all come off the card together. So the
+card is lent to the PC twice in a run. A scenario without a disc in A, or with a write-protected disc or a dropped sector, is refused.
 
 For each scenario it:
   - puts its two discs in the drives from the menu, through the console (test_card.choose), unless they are in;
@@ -338,7 +337,7 @@ def main():
     ap.add_argument("--console", help="the probe's console port (default: found by USB ID, or RMFE_CONSOLE_PORT)")
     ap.add_argument("--out", type=pathlib.Path, help="where to put the logs (default RMFE_TESTDATA/linked)")
     ap.add_argument("--keep-card", action="store_true", help="leave the test's discs as the last scenario left them")
-    ap.add_argument("--restore", action="store_true", help="only put the user's IMAGE_A.CFG and IMAGE_B.CFG back")
+    ap.add_argument("--restore", action="store_true", help="only put the user's discs back in the drives")
     ap.add_argument("--save-delay", type=int, choices=(0, 250, 500, 1000, 2000, 4000), default=0,
                     help="test hook: make every save on the card take this many ms longer (src/pico/panel.h, key w)")
     ap.add_argument("--use-menu", action="store_true", help="work the menu through the console during each scenario")
@@ -354,7 +353,7 @@ def main():
     console_port = run_hil.PORTS.find_port("console", args.console)
     if args.restore:
         done = test_card.tear_down(console_port, args.port, testdata)
-        print("the user's IMAGE files (and drive settings) put back" if done else "nothing to put back: no backup")
+        print("the user's discs (and drive settings) put back" if done else "nothing to put back: no backup")
         sys.exit(0)
     if not args.scenarios:
         ap.error("no scenarios")
@@ -372,13 +371,12 @@ def main():
     print(f"git {git}; MAME {mame}")
 
     plan = [scn.Scenario(path) for path in args.scenarios]
-    print(f"the card: every scenario's discs in {test_card.TEST_DIR}/, and the drives pointed at the first's")
-    t0 = time.monotonic()
-    where = test_card.set_up_all(console_port, args.port, testdata, [scenario_discs(s) for s in plan])
-    print(f"   ({time.monotonic() - t0:.0f} s)")
-    results, ran = {}, []
-    in_drives = next((p for p in where if p), None)  # set_up_all points the drives at the first's
+    results, ran, in_drives = {}, [], None
     try:
+        print(f"the card: every scenario's discs into {test_card.TEST_DIR}/")
+        t0 = time.monotonic()
+        where = test_card.copy_all(console_port, args.port, testdata, [scenario_discs(s) for s in plan])
+        print(f"   ({time.monotonic() - t0:.0f} s)")
         for s, paths in zip(plan, where):
             if s.drive_types or test_card.has_saved_settings(testdata):
                 test_card.set_drive_types(console_port, args.port, testdata, s.drive_types)
@@ -397,10 +395,10 @@ def main():
             results[s.name] = problems
             if problems is not None:
                 ran.append((s, paths))
-        print("== the discs: all off the card, and the user's files put back")
-        test_card.restore_settings(console_port, args.port, testdata)  # the menu's half, before the card is lent
+        print("== the user's discs back in the drives, and the test's all off the card")
+        test_card.tear_down(console_port, args.port, testdata)  # first: see collect_all
         t0 = time.monotonic()
-        got = test_card.collect_all(console_port, args.port, testdata,
+        got = test_card.collect_all(console_port, args.port,
                                     [(paths, args.out / s.name) for s, paths in ran], keep=args.keep_card)
         print(f"   ({time.monotonic() - t0:.0f} s)")
         for (s, _), discs in zip(ran, got):
@@ -410,9 +408,8 @@ def main():
             for p in problems or []:
                 print(f"   FAIL {name}: {p}")
     finally:
-        test_card.tear_down(console_port, args.port, testdata)
-        print("the card: the user's IMAGE_A.CFG and IMAGE_B.CFG put back")
-        run_hil.run_on_target.reset_chip(server)  # so the unit has the user's discs in again
+        if test_card.tear_down(console_port, args.port, testdata):  # after a failure
+            print("the user's discs are in the drives again")
 
     print("\nsummary")
     for name, problems in results.items():

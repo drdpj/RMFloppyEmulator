@@ -43,6 +43,8 @@
  *       many detents as pulses), per half cycle, or per quarter cycle (core/rotary.h). ",reverse" turns the other
  *       way round, for an encoder wired or built the other way.
  *   show-commands = yes | no                  (default no)
+ *   show-discs = yes | no                     (default yes)
+ *       yes: a TFT's home screen has a picture of each drive's disc, turning while the drive is used (core/disc_pic.h).
  *       yes: the display also shows each command as the unit serves it (core/ui.h).
  *   fast-baud = 125000 | 62500                (default 125000)
  *       The rate the link goes fast to (command 00). 125000 is the IDC's; the 480Z takes the rate from the unit's
@@ -108,6 +110,7 @@ typedef struct {
     config_rotary_t rotary;
     bool rotary_reverse;
     bool show_commands;
+    bool show_discs;
     uint32_t fast_baud; /* LINK_BAUD_FAST or LINK_BAUD_HALF */
     uint32_t boot_baud; /* the same, for the ROS's boot block */
     config_display_t display;
@@ -172,6 +175,7 @@ typedef enum {
     /* the panel: set once, when the unit is built */
     CONFIG_ITEM_DISPLAY_OFF,
     CONFIG_ITEM_SHOW_COMMANDS,
+    CONFIG_ITEM_SHOW_DISCS,
     CONFIG_ITEM_ROTARY,
     CONFIG_ITEM_ROTATE, /* display-type's -rotate */
     /* the link: for an RS-232 interface that can't keep up */

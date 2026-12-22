@@ -67,6 +67,27 @@ static void test_names_differing_only_in_case_sort_by_bytes(void) {
     TEST_ASSERT_EQUAL_STRING("game.imd", dirlist_name(&l, 1));
 }
 
+static void test_protected_images_stay_marked_when_sorted(void) {
+    TEST_ASSERT_TRUE(dirlist_add(&l, "z.imd", false, false));
+    TEST_ASSERT_FALSE(dirlist_is_protected(&l, 0)); /* not until it is said to be */
+    dirlist_set_protected(&l, 0, true);
+    TEST_ASSERT_TRUE(dirlist_add(&l, "a.imd", false, false));
+    TEST_ASSERT_TRUE(dirlist_add(&l, "games", true, false));
+    dirlist_sort(&l);
+    TEST_ASSERT_EQUAL_STRING("z.imd", dirlist_name(&l, 2));
+    TEST_ASSERT_FALSE(dirlist_is_protected(&l, 0));
+    TEST_ASSERT_FALSE(dirlist_is_protected(&l, 1));
+    TEST_ASSERT_TRUE(dirlist_is_protected(&l, 2));
+    dirlist_set_protected(&l, 2, false);
+    TEST_ASSERT_FALSE(dirlist_is_protected(&l, 2));
+    dirlist_set_protected(&l, 2, true);
+    dirlist_clear(&l);
+    TEST_ASSERT_TRUE(dirlist_add(&l, "a.imd", false, false));
+    TEST_ASSERT_TRUE(dirlist_add(&l, "b.imd", false, false));
+    TEST_ASSERT_TRUE(dirlist_add(&l, "c.imd", false, false));
+    TEST_ASSERT_FALSE(dirlist_is_protected(&l, 2)); /* nothing left from the last folder */
+}
+
 static void test_an_empty_list_sorts(void) {
     dirlist_sort(&l);
     TEST_ASSERT_EQUAL_UINT(0, l.count);
@@ -149,6 +170,7 @@ int main(void) {
     RUN_TEST(test_only_folders_and_images_are_listed);
     RUN_TEST(test_folders_come_first_then_images_each_by_name_ignoring_case);
     RUN_TEST(test_names_differing_only_in_case_sort_by_bytes);
+    RUN_TEST(test_protected_images_stay_marked_when_sorted);
     RUN_TEST(test_an_empty_list_sorts);
     RUN_TEST(test_too_many_entries_are_left_out_and_noted);
     RUN_TEST(test_names_that_overflow_the_pool_are_left_out_and_noted);

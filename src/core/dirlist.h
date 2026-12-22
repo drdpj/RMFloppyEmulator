@@ -41,6 +41,7 @@
 typedef struct {
     uint16_t off; /* into pool */
     bool is_dir;
+    bool is_protected; /* an image with the FAT read-only attribute */
 } dirlist_entry_t;
 
 typedef struct {
@@ -57,6 +58,11 @@ void dirlist_clear(dirlist_t *l);
 /* Offers an entry of the folder, as the card lists it. Returns true if it was added; false if the listing doesn't
  * show it (an image of another kind, a "." name, a hidden entry), or it didn't fit (truncated is then set). */
 bool dirlist_add(dirlist_t *l, const char *name, bool is_dir, bool hidden);
+
+/* Says whether entry i, an image, has the FAT read-only attribute (it hasn't, when added). Sorting keeps it with its
+ * entry. */
+void dirlist_set_protected(dirlist_t *l, unsigned i, bool on);
+bool dirlist_is_protected(const dirlist_t *l, unsigned i);
 
 /* Sorts the list: folders first, then images, each by name ignoring case. */
 void dirlist_sort(dirlist_t *l);

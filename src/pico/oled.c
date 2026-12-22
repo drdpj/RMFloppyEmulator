@@ -184,6 +184,12 @@ static const font_t fonts[] = {
 static const uint8_t dot_filled[DOT_SIZE] = {0x1C, 0x3E, 0x7F, 0x7F, 0x7F, 0x3E, 0x1C};
 static const uint8_t dot_hollow[DOT_SIZE] = {0x1C, 0x22, 0x41, 0x41, 0x41, 0x22, 0x1C};
 
+/* The padlock, 6 x 9 so it stands clear of the next character in the 7 x 13 font: bit 5 is the leftmost pixel. Only
+ * the rows' font shows it (core/ui.c). */
+#define PADLOCK_COLS 6u
+#define PADLOCK_ROWS 9u
+static const uint8_t padlock[PADLOCK_ROWS] = {0x1E, 0x33, 0x33, 0x33, 0x3F, 0x3F, 0x33, 0x33, 0x3F};
+
 #define TRIANGLE_ROWS 4u /* the scroll markers' height: 7 pixels wide at their base */
 
 unsigned oled_font_height(oled_font_t font) {
@@ -218,6 +224,11 @@ static bool ink(const font_t *f, char ch, unsigned c, unsigned r) {
         unsigned half = ch == OLED_MORE_UP ? r - top : TRIANGLE_ROWS - 1u - (r - top); /* columns each side */
         unsigned mid = TRIANGLE_ROWS - 1u;
         return (c > mid ? c - mid : mid - c) <= half;
+    }
+    if (ch == OLED_PADLOCK) { /* standing on the row "A" does */
+        unsigned top = f->h > PADLOCK_ROWS + 2u ? f->h - PADLOCK_ROWS - 2u : 0u;
+        if (r < top || r - top >= PADLOCK_ROWS || c >= PADLOCK_COLS) return false;
+        return (padlock[r - top] & (0x20u >> c)) != 0;
     }
     unsigned code = (unsigned char)ch;
     if (code < 0x20u || code > 0x7Eu) code = '?';

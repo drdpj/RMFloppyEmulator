@@ -46,6 +46,7 @@ static void drive(unsigned d, const char *path, disk_image_kind_t kind, unsigned
 void setUp(void) {
     memset(&unit, 0, sizeof unit);
     config_defaults(&unit.config);
+    unit.config.show_discs = false; /* the discs' pictures have tests of their own, at the end */
     unit.card = true;
     unit.rom = true;
     now = 5000;
@@ -138,7 +139,7 @@ static void test_home_shows_each_drive_with_its_kind_and_no_cursor_until_the_kno
     drive(1, "work.hfe", DISK_IMAGE_HFE, 80, true);
     ui_set_unit(&u, &unit);
     title_is(" RMFloppyEmulator");
-    row_is(2, UI_ATTR_NORMAL, "A: games/Dragon World.IMD");
+    row_is(2, UI_ATTR_NORMAL, "A: Dragon World.IMD");
     row_is(3, UI_ATTR_NORMAL, "");
     row_is(4, UI_ATTR_FAINT, "   IMD, 40 cylinders");
     row_is(6, UI_ATTR_NORMAL, "B: work.hfe");
@@ -147,7 +148,7 @@ static void test_home_shows_each_drive_with_its_kind_and_no_cursor_until_the_kno
     row_is(13, UI_ATTR_NORMAL, "");
     row_is(14, UI_ATTR_FAINT, " Turn, press: choose. Hold: settings");
     show_cursor();
-    row_is(2, UI_ATTR_CURSOR, "A: games/Dragon World.IMD");
+    row_is(2, UI_ATTR_CURSOR, "A: Dragon World.IMD");
     row_is(3, UI_ATTR_CURSOR, "");
     row_is(6, UI_ATTR_NORMAL, "B: work.hfe");
 }
@@ -187,7 +188,7 @@ static void test_an_empty_drive_says_so(void) {
     row_is(6, UI_ATTR_NORMAL, "B: (empty)");
 }
 
-static void test_a_long_path_runs_onto_the_next_row_and_ends_in_an_ellipsis_if_still_too_long(void) {
+static void test_a_long_name_runs_onto_the_next_row_and_ends_in_an_ellipsis_if_still_too_long(void) {
     /* 37 columns a row after "A: ": 80 characters show 37 + 36, then the ellipsis */
     char path[81];
     for (unsigned i = 0; i < 80; i++)
@@ -503,6 +504,8 @@ static void test_a_long_press_leaves_the_format_then_goes_home(void) {
     row_is(14, UI_ATTR_FAINT, " Press: choose. Hold: back");
     event(ROTARY_CW); /* turning moves the cursor again */
     row_is(3, UI_ATTR_CURSOR, "  a.imd");
+    event(ROTARY_LONG_PRESS); /* on an image, the first offers to protect it */
+    row_is(3, UI_ATTR_CURSOR, "  <Protect?>");
     event(ROTARY_LONG_PRESS);
     title_is(" RMFloppyEmulator");
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
@@ -793,14 +796,14 @@ static void blank_from(unsigned first) {
         row_is(row, UI_ATTR_NORMAL, "");
 }
 
-static void test_oled_64_home_has_each_drive_over_its_path_with_a_dot_and_a_status_line(void) {
+static void test_oled_64_home_has_each_drive_over_its_name_with_a_dot_and_a_status_line(void) {
     drive(0, "games/Dragon World.IMD", DISK_IMAGE_IMD, 40, false);
     drive(1, "work.hfe", DISK_IMAGE_HFE, 80, true);
     ui_set_unit(&u, &unit);
     oled(UI_LAYOUT_OLED_64);
-    row_is(0, UI_ATTR_NORMAL, "A: \x02");               /* no cursor until the knob is used */
-    row_is(1, UI_ATTR_NORMAL, " games/Dragon Wor\x03"); /* 17 columns after the space, ending in an ellipsis */
-    row_is(2, UI_ATTR_NORMAL, "B: \x02");
+    row_is(0, UI_ATTR_NORMAL, "A: \x02");           /* no cursor until the knob is used */
+    row_is(1, UI_ATTR_NORMAL, " Dragon World.IMD"); /* its folder isn't shown; 17 columns after the space */
+    row_is(2, UI_ATTR_NORMAL, "B: \x02 \x06");
     row_is(3, UI_ATTR_NORMAL, " work.hfe");
     row_is(4, UI_ATTR_FAINT, "A idle  B idle");
     blank_from(5);
@@ -882,21 +885,21 @@ static void test_oled_no_card_or_rom_is_a_warning_on_the_status_line(void) {
     row_is(4, UI_ATTR_WARN, "No IDC ROM");
 }
 
-static void test_oled_a_long_path_scrolls_once_when_the_cursor_comes_to_it_then_stays(void) {
-    drive(0, "games/Dragon World.IMD", DISK_IMAGE_IMD, 40, false); /* 22 characters in 17: 5 steps */
+static void test_oled_a_long_name_scrolls_once_when_the_cursor_comes_to_it_then_stays(void) {
+    drive(0, "games/Dragon World 1985.IMD", DISK_IMAGE_IMD, 40, false); /* a 21-character name in 17: 4 steps */
     ui_set_unit(&u, &unit);
     oled(UI_LAYOUT_OLED_64);
     tick(UI_SCROLL_PAUSE_MS + 2 * UI_SCROLL_STEP_MS);
-    row_is(1, UI_ATTR_NORMAL, " games/Dragon Wor\x03"); /* no cursor: still */
+    row_is(1, UI_ATTR_NORMAL, " Dragon World 198\x03"); /* no cursor: still */
     event(ROTARY_CW);                                   /* the cursor comes to it */
     tick(UI_SCROLL_PAUSE_MS + 2 * UI_SCROLL_STEP_MS);
-    row_is(1, UI_ATTR_CURSOR, " mes/Dragon World.");
-    tick(3 * UI_SCROLL_STEP_MS);
-    row_is(1, UI_ATTR_CURSOR, " /Dragon World.IMD"); /* the end */
+    row_is(1, UI_ATTR_CURSOR, " agon World 1985.I");
+    tick(2 * UI_SCROLL_STEP_MS);
+    row_is(1, UI_ATTR_CURSOR, " on World 1985.IMD"); /* the end */
     tick(UI_SCROLL_PAUSE_MS);
-    row_is(1, UI_ATTR_CURSOR, " games/Dragon Wor\x03"); /* back to the start */
+    row_is(1, UI_ATTR_CURSOR, " Dragon World 198\x03"); /* back to the start */
     tick(UI_SCROLL_PAUSE_MS + 2 * UI_SCROLL_STEP_MS);
-    row_is(1, UI_ATTR_CURSOR, " games/Dragon Wor\x03"); /* and stays */
+    row_is(1, UI_ATTR_CURSOR, " Dragon World 198\x03"); /* and stays */
 }
 
 static void test_oled_64_choosing_has_a_title_three_rows_and_where_on_the_status_line(void) {
@@ -996,12 +999,12 @@ static void test_oled_32_home_has_a_row_a_drive_and_a_wide_status_line(void) {
     drive(0, "games/Dragon World.IMD", DISK_IMAGE_IMD, 40, false);
     ui_set_unit(&u, &unit);
     oled(UI_LAYOUT_OLED_32);
-    row_is(0, UI_ATTR_NORMAL, "A\x02 games/Dragon W\x03"); /* 15 columns after "A* " */
+    row_is(0, UI_ATTR_NORMAL, "A\x02 Dragon World.I\x03"); /* 15 columns after "A* " */
     row_is(1, UI_ATTR_NORMAL, "B\x02 (empty)");
     row_is(2, UI_ATTR_FAINT, "A idle  B idle");
     blank_from(3);
     event(ROTARY_CW);
-    row_is(0, UI_ATTR_CURSOR, "A\x02 games/Dragon W\x03");
+    row_is(0, UI_ATTR_CURSOR, "A\x02 Dragon World.I\x03");
     memset(&act, 0, sizeof act);
     served(1, 0x04, true, 79);
     served(0, 0x02, false, 79);
@@ -1079,9 +1082,9 @@ static void test_a_long_press_at_home_opens_the_settings_with_each_value(void) {
     row_is(6, UI_ATTR_NORMAL, "  Drive B      auto");
     row_is(7, UI_ATTR_NORMAL, "  Screen off   1 min");
     row_is(8, UI_ATTR_NORMAL, "  Show cmds    no");
-    row_is(9, UI_ATTR_NORMAL, "  Knob         full");
-    row_is(10, UI_ATTR_NORMAL, "  Rotate 180   no");
-    tft_row(11, UI_ATTR_NORMAL, "  Fast baud    125000", UI_MORE_DOWN); /* Boot baud and the flash's are below */
+    row_is(9, UI_ATTR_NORMAL, "  Show discs   no"); /* setUp's */
+    row_is(10, UI_ATTR_NORMAL, "  Knob         full");
+    tft_row(11, UI_ATTR_NORMAL, "  Rotate 180   no", UI_MORE_DOWN); /* the link's and the flash's are below */
     row_is(12, UI_ATTR_FAINT, " (C) 2026 Daniel Jameson, GPLv3+");
     row_is(14, UI_ATTR_FAINT, " Press: change. Hold: back");
     TEST_ASSERT_FALSE(ui_take_request(&u, &req));
@@ -1113,8 +1116,10 @@ static void test_settings_show_the_values_in_force(void) {
     ui_set_unit(&u, &unit);
     event(ROTARY_LONG_PRESS);
     row_is(6, UI_ATTR_NORMAL, "  Drive B      80");
-    tft_row(11, UI_ATTR_NORMAL, "  Fast baud    ?", UI_MORE_DOWN);
-    row_is(9, UI_ATTR_NORMAL, "  Knob         quarter rev");
+    row_is(10, UI_ATTR_NORMAL, "  Knob         quarter rev");
+    for (unsigned i = 0; i < 10; i++)
+        event(ROTARY_CW); /* the first row out of sight */
+    tft_row(11, UI_ATTR_CURSOR, "  Fast baud    ?", UI_MORE_DOWN);
 }
 
 static void test_turning_picks_an_option_and_names_its_key_and_stops_at_the_ends(void) {
@@ -1126,14 +1131,14 @@ static void test_turning_picks_an_option_and_names_its_key_and_stops_at_the_ends
     row_is(2, UI_ATTR_NORMAL, "  USB storage  no");
     row_is(4, UI_ATTR_CURSOR, "  Startup      last");
     row_is(1, UI_ATTR_FAINT, " RMFE.CFG: image-on-startup");
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < 9; i++)
         event(ROTARY_CW);
-    tft_row(2, UI_ATTR_NORMAL, "  Write-prot   no", UI_MORE_UP); /* scrolled one row */
+    tft_row(2, UI_ATTR_NORMAL, "  Startup      last", UI_MORE_UP); /* scrolled two rows */
     tft_row(11, UI_ATTR_CURSOR, "  Boot baud    125000", UI_MORE_DOWN);
     row_is(1, UI_ATTR_FAINT, " RMFE.CFG: boot-baud");
     for (unsigned i = 0; i < 10; i++)
         event(ROTARY_CW); /* on to the flash's rows and the firmware's, scrolling, and no further */
-    tft_row(2, UI_ATTR_NORMAL, "  Screen off   1 min", UI_MORE_UP);
+    tft_row(2, UI_ATTR_NORMAL, "  Show cmds    no", UI_MORE_UP);
     row_is(5, UI_ATTR_NORMAL, "  Rotate 180   no");
     row_is(7, UI_ATTR_NORMAL, "  Boot baud    125000");
     row_is(8, UI_ATTR_NORMAL, "  Settings     card");
@@ -1169,17 +1174,17 @@ static void test_press_changes_a_value_with_the_knob_and_press_again_saves_it(vo
 
 static void test_each_choice_of_a_list_is_stepped_through(void) {
     event(ROTARY_LONG_PRESS);
-    for (unsigned i = 0; i < 7; i++)
+    for (unsigned i = 0; i < 8; i++)
         event(ROTARY_CW); /* the knob */
     event(ROTARY_PRESS);
     static const char *const want[] = {"<full>", "<half>", "<quarter>", "<full rev>", "<half rev>", "<quarter rev>"};
     for (unsigned k = 0; k < 6; k++) {
         char row[UI_COLS + 1];
         snprintf(row, sizeof row, "  Knob         %s", want[k]);
-        row_is(9, UI_ATTR_CURSOR, row);
+        row_is(10, UI_ATTR_CURSOR, row);
         event(ROTARY_CW);
     }
-    row_is(9, UI_ATTR_CURSOR, "  Knob         <quarter rev>");
+    row_is(10, UI_ATTR_CURSOR, "  Knob         <quarter rev>");
     event(ROTARY_PRESS);
     take_set(CONFIG_ITEM_ROTARY, 5);
 }
@@ -1283,10 +1288,10 @@ static void test_oled_64_settings_have_a_title_three_rows_and_the_key_on_the_sta
     oled_row(1, UI_ATTR_CURSOR, "USB storage  <no>", ' ');
     row_is(4, UI_ATTR_FAINT, "usb-storage");
     event(ROTARY_LONG_PRESS);
-    for (unsigned i = 0; i < 7; i++)
+    for (unsigned i = 0; i < 8; i++)
         event(ROTARY_CW);
-    oled_row(1, UI_ATTR_NORMAL, "Screen off  1 min", UI_MORE_UP);
-    oled_row(2, UI_ATTR_NORMAL, "Show cmds      no", ' ');
+    oled_row(1, UI_ATTR_NORMAL, "Show cmds      no", UI_MORE_UP);
+    oled_row(2, UI_ATTR_NORMAL, "Show discs     no", ' ');
     oled_row(3, UI_ATTR_CURSOR, "Knob         full", UI_MORE_DOWN);
     row_is(4, UI_ATTR_FAINT, "rotary");
     event(ROTARY_PRESS);
@@ -1732,15 +1737,15 @@ static void test_tft_rotate_180_comes_after_the_knob_and_asks_for_yes(void) {
     unit.config.display = CONFIG_DISPLAY_TFT;
     ui_set_unit(&u, &unit);
     event(ROTARY_LONG_PRESS);
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < 9; i++)
         event(ROTARY_CW);
-    row_is(9, UI_ATTR_NORMAL, "  Knob         full");
-    row_is(10, UI_ATTR_CURSOR, "  Rotate 180   no");
+    row_is(10, UI_ATTR_NORMAL, "  Knob         full");
+    tft_row(11, UI_ATTR_CURSOR, "  Rotate 180   no", UI_MORE_DOWN);
     row_is(1, UI_ATTR_FAINT, " RMFE.CFG: display-type");
     event(ROTARY_PRESS);
-    row_is(10, UI_ATTR_CURSOR, "  Rotate 180   <no>");
+    tft_row(11, UI_ATTR_CURSOR, "  Rotate 180   <no>", UI_MORE_DOWN);
     event(ROTARY_CCW);
-    row_is(10, UI_ATTR_CURSOR, "  Rotate 180   <yes>");
+    tft_row(11, UI_ATTR_CURSOR, "  Rotate 180   <yes>", UI_MORE_DOWN);
     event(ROTARY_PRESS);
     take_set(CONFIG_ITEM_ROTATE, 0);
 }
@@ -1749,9 +1754,9 @@ static void test_tft_rotate_180_comes_after_the_knob_and_asks_for_yes(void) {
 static void test_oled_rotate_180_comes_after_the_knob_and_asks_for_yes(void) {
     oled(UI_LAYOUT_OLED_64);
     event(ROTARY_LONG_PRESS);
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < 9; i++)
         event(ROTARY_CW);
-    oled_row(1, UI_ATTR_NORMAL, "Show cmds      no", UI_MORE_UP);
+    oled_row(1, UI_ATTR_NORMAL, "Show discs     no", UI_MORE_UP);
     oled_row(2, UI_ATTR_NORMAL, "Knob         full", ' ');
     oled_row(3, UI_ATTR_CURSOR, "Rotate 180     no", UI_MORE_DOWN);
     row_is(4, UI_ATTR_FAINT, "display-type");
@@ -1769,7 +1774,7 @@ static void test_oled_rotate_180_shows_the_setting_in_force(void) {
     ui_set_unit(&u, &unit);
     oled(UI_LAYOUT_OLED_64);
     event(ROTARY_LONG_PRESS);
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < 9; i++)
         event(ROTARY_CW);
     oled_row(3, UI_ATTR_CURSOR, "Rotate 180    yes", UI_MORE_DOWN);
 }
@@ -1778,7 +1783,7 @@ static void test_oled_rotate_180_shows_the_setting_in_force(void) {
 static void test_a_change_of_layout_keeps_the_settings_cursor_on_its_row(void) {
     to_flash_row(0); /* the TFT's Settings row */
     oled(UI_LAYOUT_OLED_64);
-    oled_row(3, UI_ATTR_CURSOR, "Settings     card", UI_MORE_DOWN); /* the 12th row on both */
+    oled_row(3, UI_ATTR_CURSOR, "Settings     card", UI_MORE_DOWN); /* the 13th row on both */
     oled_row(2, UI_ATTR_NORMAL, "Boot baud  125000", ' ');
     ui_set_layout(&u, UI_LAYOUT_TFT);
     row_is(1, UI_ATTR_FAINT, " From RMFE.CFG, or the Pico's flash");
@@ -1903,6 +1908,385 @@ static void test_oled_64_the_armed_install_fits(void) {
     oled_row(3, UI_ATTR_CURSOR, "<1.65.999?>", ' ');
 }
 
+/* --- write-protecting an image ------------------------------------------------------------------------------ */
+
+/* Drive A's list: "(eject)", "(new disc)", games/, a.imd (in A, the cursor on it) and b.imd (protected), which are rows
+ * 2 to 6 on the TFT. */
+static void open_list_to_protect(void) {
+    drive(0, "a.imd", DISK_IMAGE_IMD, 40, false);
+    ui_set_unit(&u, &unit);
+    show_cursor();
+    event(ROTARY_PRESS);
+    take(UI_REQ_LIST, 0, "");
+    dirlist_clear(&list);
+    TEST_ASSERT_TRUE(dirlist_add(&list, "b.imd", false, false));
+    dirlist_set_protected(&list, 0, true);
+    TEST_ASSERT_TRUE(dirlist_add(&list, "a.imd", false, false));
+    TEST_ASSERT_TRUE(dirlist_add(&list, "games", true, false));
+    ui_request_done(&u, true, NULL, now);
+}
+
+static void test_a_protected_image_has_a_padlock_before_its_name(void) {
+    open_list_to_protect();
+    row_is(4, UI_ATTR_NORMAL, "  games/");
+    row_is(5, UI_ATTR_CURSOR, "* a.imd");
+    row_is(6, UI_ATTR_NORMAL,
+           " \x06"
+           "b.imd");
+    row_is(14, UI_ATTR_FAINT, " Press: choose. Hold: protect, or back");
+    event(ROTARY_CW);
+    row_is(14, UI_ATTR_FAINT, " Press: choose. Hold: unprotect, or back");
+}
+
+static void test_a_long_press_on_an_image_offers_to_protect_it_and_a_press_does(void) {
+    open_list_to_protect();
+    event(ROTARY_LONG_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req)); /* only offered */
+    row_is(5, UI_ATTR_CURSOR, "* <Protect?>");
+    row_is(14, UI_ATTR_FAINT, " Press: do it. Turn: cancel. Hold: home");
+    event(ROTARY_PRESS);
+    take(UI_REQ_PROTECT, 0, "a.imd");
+    TEST_ASSERT_EQUAL_UINT(1, req.choice);
+    row_is(5, UI_ATTR_CURSOR, "* a.imd"); /* no padlock until it is done */
+    row_is(13, UI_ATTR_NORMAL, " Protecting...");
+    drive(0, "a.imd", DISK_IMAGE_IMD, 40, true);
+    ui_set_unit(&u, &unit);
+    ui_request_done(&u, true, NULL, now);
+    row_is(5, UI_ATTR_CURSOR,
+           "*\x06"
+           "a.imd"); /* still in the list */
+    row_is(13, UI_ATTR_NORMAL, " Protected");
+}
+
+static void test_a_protected_image_is_offered_unprotecting(void) {
+    open_list_to_protect();
+    event(ROTARY_CW);
+    event(ROTARY_LONG_PRESS);
+    row_is(6, UI_ATTR_CURSOR, " \x06<Unprotect?>");
+    event(ROTARY_PRESS);
+    take(UI_REQ_PROTECT, 0, "b.imd");
+    TEST_ASSERT_EQUAL_UINT(0, req.choice);
+    ui_request_done(&u, true, NULL, now);
+    row_is(6, UI_ATTR_CURSOR, "  b.imd");
+    row_is(13, UI_ATTR_NORMAL, " Unprotected");
+}
+
+static void test_a_second_long_press_goes_home_and_changes_nothing(void) {
+    open_list_to_protect();
+    event(ROTARY_LONG_PRESS);
+    event(ROTARY_LONG_PRESS);
+    title_is(" RMFloppyEmulator");
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    event(ROTARY_PRESS); /* the offer isn't still there on coming back */
+    take(UI_REQ_LIST, 0, "");
+    const char *names[] = {"a.imd"};
+    list_done(names, 1);
+    row_is(4, UI_ATTR_CURSOR, "* a.imd");
+}
+
+static void test_a_turn_drops_the_offer_and_stays_on_the_image(void) {
+    open_list_to_protect();
+    event(ROTARY_LONG_PRESS);
+    event(ROTARY_CW);
+    row_is(5, UI_ATTR_CURSOR, "* a.imd");
+    event(ROTARY_CW);
+    row_is(6, UI_ATTR_CURSOR,
+           " \x06"
+           "b.imd");
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_a_long_press_on_anything_but_an_image_goes_home_at_once(void) {
+    for (unsigned up = 1; up <= 3; up++) { /* games/, (new disc), (eject) */
+        setUp();
+        open_list_to_protect();
+        for (unsigned k = 0; k < up; k++)
+            event(ROTARY_CCW);
+        row_is(5 - up, UI_ATTR_CURSOR, up == 1 ? "  games/" : up == 2 ? "  (new disc)" : "  (eject)");
+        event(ROTARY_LONG_PRESS);
+        title_is(" RMFloppyEmulator");
+    }
+}
+
+static void test_the_offer_goes_with_the_idle_timeout(void) {
+    open_list_to_protect();
+    event(ROTARY_LONG_PRESS);
+    tick(UI_IDLE_MS);
+    title_is(" RMFloppyEmulator");
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_a_change_in_the_drives_drops_the_offer(void) {
+    open_list_to_protect();
+    event(ROTARY_LONG_PRESS);
+    drive(0, NULL, DISK_IMAGE_IMD, 0, false); /* "(eject)" goes, so the cursor is on b.imd */
+    ui_set_unit(&u, &unit);
+    row_is(5, UI_ATTR_CURSOR,
+           " \x06"
+           "b.imd");
+}
+
+static void test_a_failed_protect_says_why_and_adds_no_padlock(void) {
+    open_list_to_protect();
+    event(ROTARY_LONG_PRESS);
+    event(ROTARY_PRESS);
+    take(UI_REQ_PROTECT, 0, "a.imd");
+    ui_request_done(&u, false, "can't write the card", now);
+    row_is(5, UI_ATTR_CURSOR, "* a.imd");
+    row_is(13, UI_ATTR_WARN, " can't write the card");
+}
+
+static void test_protecting_again_before_the_last_is_done_is_refused(void) {
+    open_list_to_protect();
+    event(ROTARY_LONG_PRESS);
+    event(ROTARY_PRESS);
+    take(UI_REQ_PROTECT, 0, "a.imd");
+    event(ROTARY_CW);
+    event(ROTARY_LONG_PRESS);
+    event(ROTARY_PRESS);
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    row_is(13, UI_ATTR_WARN, " Busy: try again in a moment");
+}
+
+static void test_unprotecting_says_if_the_setting_still_protects_everything(void) {
+    unit.config.write_protect = true;
+    open_list_to_protect();
+    event(ROTARY_CW);
+    event(ROTARY_LONG_PRESS);
+    event(ROTARY_PRESS);
+    take(UI_REQ_PROTECT, 0, "b.imd");
+    ui_request_done(&u, true, NULL, now);
+    row_is(6, UI_ATTR_CURSOR, "  b.imd");
+    row_is(13, UI_ATTR_WARN, " Unprotected, but Write-prot is on");
+}
+
+static void test_an_image_in_a_folder_is_protected_by_its_whole_path(void) {
+    drive(0, "games/x.imd", DISK_IMAGE_IMD, 40, false);
+    ui_set_unit(&u, &unit);
+    show_cursor();
+    event(ROTARY_PRESS);
+    take(UI_REQ_LIST, 0, "games");
+    const char *names[] = {"x.imd"};
+    list_done(names, 1);
+    event(ROTARY_LONG_PRESS);
+    event(ROTARY_PRESS);
+    take(UI_REQ_PROTECT, 0, "games/x.imd");
+}
+
+static void test_oled_64_protecting_names_the_image_on_the_status_line(void) {
+    ui_set_layout(&u, UI_LAYOUT_OLED_64);
+    open_list_to_protect();
+    event(ROTARY_LONG_PRESS);
+    row_is(3, UI_ATTR_CURSOR, "* <Protect?>");
+    row_is(4, UI_ATTR_FAINT, "a.imd");
+    event(ROTARY_CW);
+    event(ROTARY_CW);
+    row_is(3, UI_ATTR_CURSOR,
+           " \x06"
+           "b.imd");
+}
+
+static void test_oled_home_has_a_padlock_after_a_protected_drives_dot(void) {
+    drive(0, "a.imd", DISK_IMAGE_IMD, 40, true);
+    drive(1, "b.imd", DISK_IMAGE_IMD, 40, false);
+    ui_set_unit(&u, &unit);
+    ui_set_layout(&u, UI_LAYOUT_OLED_64);
+    row_is(0, UI_ATTR_NORMAL, "A: \x02 \x06");
+    row_is(1, UI_ATTR_NORMAL, " a.imd");
+    row_is(2, UI_ATTR_NORMAL, "B: \x02");
+    ui_set_layout(&u, UI_LAYOUT_OLED_32);
+    row_is(0, UI_ATTR_NORMAL,
+           "A\x02\x06"
+           "a.imd");
+    row_is(1, UI_ATTR_NORMAL, "B\x02 b.imd");
+}
+
+/* --- the discs' pictures (core/disc_pic.h) ------------------------------------------------------------------- */
+
+/* The rows of drives A and B, which the pictures are beside. */
+#define DISC_ROWS_DIRTY 0x3FCu /* 2 to 9 */
+
+static ui_activity_t act;
+static disc_pic_t pic;
+
+/* A: a.imd, 40 cylinders. B: b.imd, 80 cylinders, write-protected. Pictures on. */
+static void show_discs(void) {
+    memset(&act, 0, sizeof act);
+    drive(0, "a.imd", DISK_IMAGE_IMD, 40, false);
+    drive(1, "b.imd", DISK_IMAGE_IMD, 80, true);
+    unit.config.show_discs = true;
+    ui_set_unit(&u, &unit);
+}
+
+/* A command for drive d, on a track, now: its light comes on, for UI_LIGHT_HOLD_MS (300 ms). */
+static void use_drive(unsigned d, unsigned track, bool writing) {
+    act.commands++;
+    act.drive_commands[d]++;
+    act.drive_writing[d] = writing;
+    act.drive_has_track[d] = true;
+    act.drive_track[d] = (uint8_t)track;
+    ui_set_activity(&u, &act, now);
+}
+
+static void test_each_drive_has_a_picture_at_home_and_its_rows_stop_short_of_it(void) {
+    show_discs();
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL(DISC_PIC_WITH_DISC, pic.kind);
+    TEST_ASSERT_EQUAL(DISC_PIC_IDLE, pic.light);
+    TEST_ASSERT_FALSE(pic.is_protected);
+    TEST_ASSERT_TRUE(ui_disc(&u, 1, &pic));
+    TEST_ASSERT_TRUE(pic.is_protected);
+    TEST_ASSERT_EQUAL_UINT(40, ui_row_cols(&u, 1));
+    TEST_ASSERT_EQUAL_UINT(32, ui_row_cols(&u, 2));
+    TEST_ASSERT_EQUAL_UINT(32, ui_row_cols(&u, 9));
+    TEST_ASSERT_EQUAL_UINT(40, ui_row_cols(&u, 10));
+    row_is(4, UI_ATTR_FAINT, "   IMD, 40 cyl");
+    row_is(8, UI_ATTR_FAINT, "   IMD, 80 cyl, write-protected"); /* 31 columns: just fits */
+    drive(0, NULL, DISK_IMAGE_IMD, 0, false);
+    ui_set_unit(&u, &unit);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL(DISC_PIC_EMPTY, pic.kind);
+}
+
+static void test_beside_a_picture_a_long_name_wraps_at_32_columns(void) {
+    show_discs(); /* 29 columns a row after "A: ": 60 characters show 29 + 28, then the ellipsis */
+    char path[61], want2[33] = "A: ", want3[33] = "   ";
+    for (unsigned i = 0; i < 60; i++)
+        path[i] = (char)('a' + i % 26u);
+    path[60] = '\0';
+    drive(0, path, DISK_IMAGE_IMD, 40, false);
+    ui_set_unit(&u, &unit);
+    memcpy(want2 + 3, path, 29);
+    memcpy(want3 + 3, path + 29, 28);
+    want3[31] = UI_ELLIPSIS;
+    row_is(2, UI_ATTR_NORMAL, want2);
+    row_is(3, UI_ATTR_NORMAL, want3);
+}
+
+static void test_the_pictures_are_only_at_home_on_a_tft_and_can_be_turned_off(void) {
+    show_discs();
+    event(ROTARY_LONG_PRESS); /* the settings */
+    TEST_ASSERT_FALSE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL_UINT(40, ui_row_cols(&u, 2));
+    event(ROTARY_LONG_PRESS);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    ui_set_layout(&u, UI_LAYOUT_OLED_64);
+    TEST_ASSERT_FALSE(ui_disc(&u, 0, &pic));
+    ui_set_layout(&u, UI_LAYOUT_TFT);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    unit.config.show_discs = false;
+    ui_set_unit(&u, &unit);
+    TEST_ASSERT_FALSE(ui_disc(&u, 0, &pic));
+    row_is(4, UI_ATTR_FAINT, "   IMD, 40 cylinders");
+}
+
+static void test_the_rows_beside_the_pictures_are_drawn_again_when_they_come_and_go(void) {
+    show_discs();
+    ui_drawn(&u);
+    event(ROTARY_LONG_PRESS);
+    TEST_ASSERT_EQUAL_HEX32(DISC_ROWS_DIRTY, u.screen.dirty & DISC_ROWS_DIRTY);
+    ui_drawn(&u);
+    event(ROTARY_LONG_PRESS);
+    TEST_ASSERT_EQUAL_HEX32(DISC_ROWS_DIRTY, u.screen.dirty & DISC_ROWS_DIRTY);
+    ui_drawn(&u);
+    use_drive(0, 0, false);
+    tick(200); /* turning dirties no row: only the light's */
+    TEST_ASSERT_EQUAL_HEX32(1u << 5, u.screen.dirty);
+}
+
+static void test_a_disc_turns_while_its_drive_is_used_and_a_second_after(void) {
+    show_discs();
+    tick(1000);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL_UINT(0, pic.angle); /* idle: still */
+    use_drive(0, 0, false);
+    tick(200); /* 40 ms a step */
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL_UINT(5, pic.angle);
+    TEST_ASSERT_EQUAL(DISC_PIC_READING, pic.light);
+    TEST_ASSERT_TRUE(ui_disc(&u, 1, &pic));
+    TEST_ASSERT_EQUAL_UINT(0, pic.angle); /* B's doesn't */
+    tick(200);                            /* the light is out, 300 ms after the command, but the disc runs on */
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL(DISC_PIC_IDLE, pic.light);
+    TEST_ASSERT_EQUAL_UINT(10, pic.angle);
+    tick(800); /* 1200 ms since the command: 30 steps, a turn of 24 and 6 */
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL_UINT(6, pic.angle);
+    tick(100); /* 1300: stopped */
+    tick(400);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL_UINT(6, pic.angle);
+}
+
+static void test_a_disc_does_not_turn_at_start_up(void) {
+    ui_init(&u, &list, 0); /* the clock's zero, where every light's time is too */
+    now = 0;
+    show_discs();
+    tick(500);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL_UINT(0, pic.angle);
+}
+
+static void test_the_head_slides_to_the_track(void) {
+    show_discs();
+    use_drive(0, 39, true); /* the last of 40: the innermost */
+    tick(20);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL(DISC_PIC_WRITING, pic.light);
+    TEST_ASSERT_EQUAL_UINT(1, pic.head); /* a pixel a tick */
+    for (unsigned k = 0; k < 20; k++)
+        tick(20);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL_UINT(12, pic.head);
+    use_drive(0, 0, false);
+    for (unsigned k = 0; k < 20; k++)
+        tick(20);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL_UINT(0, pic.head);
+    use_drive(1, 40, false); /* halfway over 80 cylinders: 40 x 12 / 79 = 6 */
+    for (unsigned k = 0; k < 20; k++)
+        tick(20);
+    TEST_ASSERT_TRUE(ui_disc(&u, 1, &pic));
+    TEST_ASSERT_EQUAL_UINT(6, pic.head);
+    use_drive(0, 200, false); /* past the disc's end: no further than the innermost */
+    for (unsigned k = 0; k < 20; k++)
+        tick(20);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL_UINT(12, pic.head);
+}
+
+static void test_while_the_card_is_on_usb_one_pc_is_between_them_lit_by_its_reads_and_writes(void) {
+    show_discs();
+    drive(0, NULL, DISK_IMAGE_IMD, 0, false); /* lending the card empties the drives */
+    drive(1, NULL, DISK_IMAGE_IMD, 0, false);
+    unit.card = false;
+    unit.usb = true;
+    ui_set_unit(&u, &unit);
+    for (unsigned d = 0; d < 2; d++) {
+        TEST_ASSERT_TRUE(ui_disc(&u, d, &pic));
+        TEST_ASSERT_EQUAL(d == 0 ? DISC_PIC_PC_TOP : DISC_PIC_PC_BOTTOM, pic.kind);
+        TEST_ASSERT_EQUAL(DISC_PIC_IDLE, pic.light);
+    }
+    act.usb_reads++;
+    ui_set_activity(&u, &act, now);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL(DISC_PIC_READING, pic.light);
+    act.usb_writes++;
+    ui_set_activity(&u, &act, now);
+    TEST_ASSERT_TRUE(ui_disc(&u, 1, &pic));
+    TEST_ASSERT_EQUAL(DISC_PIC_WRITING, pic.light);
+    tick(UI_LIGHT_HOLD_MS);
+    TEST_ASSERT_TRUE(ui_disc(&u, 1, &pic));
+    TEST_ASSERT_EQUAL(DISC_PIC_IDLE, pic.light);
+    show_discs();
+    unit.card = true;
+    unit.usb = false; /* back with the unit */
+    ui_set_unit(&u, &unit);
+    TEST_ASSERT_TRUE(ui_disc(&u, 0, &pic));
+    TEST_ASSERT_EQUAL(DISC_PIC_WITH_DISC, pic.kind);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_home_shows_each_drive_with_its_kind_and_no_cursor_until_the_knob_is_used);
@@ -1910,7 +2294,7 @@ int main(void) {
     RUN_TEST(test_the_first_turn_only_shows_the_cursor_and_it_hides_again_without_the_knob);
     RUN_TEST(test_the_first_press_only_shows_the_cursor);
     RUN_TEST(test_an_empty_drive_says_so);
-    RUN_TEST(test_a_long_path_runs_onto_the_next_row_and_ends_in_an_ellipsis_if_still_too_long);
+    RUN_TEST(test_a_long_name_runs_onto_the_next_row_and_ends_in_an_ellipsis_if_still_too_long);
     RUN_TEST(test_no_card_or_no_rom_is_a_warning);
     RUN_TEST(test_turning_at_home_picks_a_drive_and_stops_at_the_ends);
     RUN_TEST(test_only_rows_that_change_are_dirty);
@@ -1946,14 +2330,14 @@ int main(void) {
     RUN_TEST(test_commands_are_shown_only_with_show_commands);
     RUN_TEST(test_the_command_row_names_sectors_counts_and_drive_less_commands);
     RUN_TEST(test_a_command_just_started_leaves_the_last_one_shown);
-    RUN_TEST(test_oled_64_home_has_each_drive_over_its_path_with_a_dot_and_a_status_line);
+    RUN_TEST(test_oled_64_home_has_each_drive_over_its_name_with_a_dot_and_a_status_line);
     RUN_TEST(test_oled_the_first_turn_shows_the_cursor_and_the_next_moves_it);
     RUN_TEST(test_oled_the_cursor_hides_again_without_the_knob_and_comes_back_where_it_was);
     RUN_TEST(test_oled_the_first_press_only_shows_the_cursor);
     RUN_TEST(test_oled_the_dot_lights_and_the_status_line_says_what_and_where);
     RUN_TEST(test_oled_show_commands_puts_the_last_command_on_the_status_line);
     RUN_TEST(test_oled_no_card_or_rom_is_a_warning_on_the_status_line);
-    RUN_TEST(test_oled_a_long_path_scrolls_once_when_the_cursor_comes_to_it_then_stays);
+    RUN_TEST(test_oled_a_long_name_scrolls_once_when_the_cursor_comes_to_it_then_stays);
     RUN_TEST(test_oled_64_choosing_has_a_title_three_rows_and_where_on_the_status_line);
     RUN_TEST(test_oled_a_long_name_in_the_list_scrolls_once);
     RUN_TEST(test_oled_a_long_folder_is_cut_from_the_left);
@@ -2023,5 +2407,27 @@ int main(void) {
     RUN_TEST(test_firmware_is_refused_while_the_card_is_on_usb);
     RUN_TEST(test_an_armed_install_is_dropped_if_the_cards_update_changes);
     RUN_TEST(test_oled_64_the_armed_install_fits);
+    RUN_TEST(test_a_protected_image_has_a_padlock_before_its_name);
+    RUN_TEST(test_a_long_press_on_an_image_offers_to_protect_it_and_a_press_does);
+    RUN_TEST(test_a_protected_image_is_offered_unprotecting);
+    RUN_TEST(test_a_second_long_press_goes_home_and_changes_nothing);
+    RUN_TEST(test_a_turn_drops_the_offer_and_stays_on_the_image);
+    RUN_TEST(test_a_long_press_on_anything_but_an_image_goes_home_at_once);
+    RUN_TEST(test_the_offer_goes_with_the_idle_timeout);
+    RUN_TEST(test_a_change_in_the_drives_drops_the_offer);
+    RUN_TEST(test_a_failed_protect_says_why_and_adds_no_padlock);
+    RUN_TEST(test_protecting_again_before_the_last_is_done_is_refused);
+    RUN_TEST(test_unprotecting_says_if_the_setting_still_protects_everything);
+    RUN_TEST(test_an_image_in_a_folder_is_protected_by_its_whole_path);
+    RUN_TEST(test_oled_64_protecting_names_the_image_on_the_status_line);
+    RUN_TEST(test_oled_home_has_a_padlock_after_a_protected_drives_dot);
+    RUN_TEST(test_each_drive_has_a_picture_at_home_and_its_rows_stop_short_of_it);
+    RUN_TEST(test_beside_a_picture_a_long_name_wraps_at_32_columns);
+    RUN_TEST(test_the_pictures_are_only_at_home_on_a_tft_and_can_be_turned_off);
+    RUN_TEST(test_the_rows_beside_the_pictures_are_drawn_again_when_they_come_and_go);
+    RUN_TEST(test_a_disc_turns_while_its_drive_is_used_and_a_second_after);
+    RUN_TEST(test_a_disc_does_not_turn_at_start_up);
+    RUN_TEST(test_the_head_slides_to_the_track);
+    RUN_TEST(test_while_the_card_is_on_usb_one_pc_is_between_them_lit_by_its_reads_and_writes);
     return UNITY_END();
 }

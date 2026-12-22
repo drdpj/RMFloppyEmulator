@@ -183,6 +183,18 @@ static void test_show_commands_is_off_by_default_and_takes_yes_or_no(void) {
     TEST_ASSERT_FALSE(c.show_commands);
 }
 
+static void test_show_discs_is_on_by_default_and_takes_yes_or_no(void) {
+    TEST_ASSERT_TRUE(c.show_discs);
+    parse("show-discs = no\n");
+    TEST_ASSERT_FALSE(c.show_discs);
+    parse("show-discs = spinning\n");
+    TEST_ASSERT_FALSE(c.show_discs);
+    TEST_ASSERT_EQUAL_UINT(1, nwarn);
+    TEST_ASSERT_EQUAL_STRING("show-discs must be yes or no", warn_why[0]);
+    parse("Show-Discs = YES\n");
+    TEST_ASSERT_TRUE(c.show_discs);
+}
+
 static void test_fast_baud_is_125000_by_default_and_takes_62500(void) {
     TEST_ASSERT_EQUAL_UINT32(125000u, c.fast_baud);
     parse("fast-baud = 62500\n");
@@ -420,6 +432,7 @@ static void test_the_menus_options_are_the_list_options_with_their_values_in_the
         {CONFIG_ITEM_DRIVE_B, "drive-b", 4, {"auto", "40", "80", "8in"}},
         {CONFIG_ITEM_DISPLAY_OFF, "display-off-secs", 6, {"10", "30", "60", "120", "240", "255"}},
         {CONFIG_ITEM_SHOW_COMMANDS, "show-commands", 2, {"yes", "no"}},
+        {CONFIG_ITEM_SHOW_DISCS, "show-discs", 2, {"yes", "no"}},
         {CONFIG_ITEM_ROTARY,
          "rotary",
          6,
@@ -595,6 +608,7 @@ static void set_all_off_default(config_t *x) {
     x->rotary = CONFIG_ROTARY_QUARTER;
     x->rotary_reverse = true;
     x->show_commands = true;
+    x->show_discs = false;
     x->fast_baud = LINK_BAUD_HALF;
     x->boot_baud = LINK_BAUD_HALF;
     x->display = CONFIG_DISPLAY_OLED_128X32;
@@ -629,6 +643,7 @@ static void test_the_unit_options_text_is_one_line_each_without_idc_rom(void) {
                              "drive-b = auto\n"
                              "rotary = full\n"
                              "show-commands = no\n"
+                             "show-discs = yes\n"
                              "fast-baud = 125000\n"
                              "boot-baud = 125000\n"
                              "display-type = auto\n"
@@ -694,6 +709,7 @@ int main(void) {
     RUN_TEST(test_without_a_warning_callback_bad_lines_are_still_ignored);
     RUN_TEST(test_text_is_read_only_up_to_its_length);
     RUN_TEST(test_show_commands_is_off_by_default_and_takes_yes_or_no);
+    RUN_TEST(test_show_discs_is_on_by_default_and_takes_yes_or_no);
     RUN_TEST(test_fast_baud_is_125000_by_default_and_takes_62500);
     RUN_TEST(test_fast_baud_rejects_other_rates_and_keeps_the_last);
     RUN_TEST(test_boot_baud_is_125000_by_default_and_takes_62500);

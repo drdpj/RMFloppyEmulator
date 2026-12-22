@@ -22,6 +22,7 @@ set(RMFE_CORE_SOURCES
     ${RMFE_ROOT}/src/core/bytes.c
     ${RMFE_ROOT}/src/core/config.c
     ${RMFE_ROOT}/src/core/dirlist.c
+    ${RMFE_ROOT}/src/core/disc_pic.c
     ${RMFE_ROOT}/src/core/disk.c
     ${RMFE_ROOT}/src/core/disk_hfe.c
     ${RMFE_ROOT}/src/core/disk_image.c

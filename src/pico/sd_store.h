@@ -106,6 +106,14 @@ void sd_store_eject(unsigned drive);
  * setting is still in the command layer's cache. */
 void sd_store_apply_write_protect(void);
 
+/* Write-protects the image at path, or unprotects it: its FAT read-only attribute, as a PC sets it. If a drive holds
+ * it, the drive follows at once (the write-protect setting still protects every image). Only between commands, after
+ * idc_change_disc() for that drive (sd_store_drive_of). On failure *why says why in a few words. One step. */
+bool sd_store_protect(const char *path, bool on, const char **why);
+
+/* The drive that holds the image at path, or IDC_PHYS_DRIVES if none does. */
+unsigned sd_store_drive_of(const char *path);
+
 /* Sets key = value in RMFE.CFG (core/config.h, config_set_line), keeping the rest of it; makes the file if there
  * is none. It is written in the card's root, even if it was read from RMFE/. On failure *why says why in a few words.
  * One step: a read and a write of at most 2 KB. */

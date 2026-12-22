@@ -373,13 +373,19 @@ static uint8_t triangle_row(char ch, unsigned gr) {
     return triangle_up[ch == TFT_MORE_UP ? k : TRIANGLE_ROWS - 1u - k];
 }
 
-void tft_text_row(unsigned y, const char *text, uint16_t fg, uint16_t bg) {
+/* TFT_PADLOCK: 7 pixels wide, as tall as a capital, standing on the same row. */
+#define PADLOCK_TOP  2u
+#define PADLOCK_ROWS 9u
+static const uint8_t padlock[PADLOCK_ROWS] = {0x38, 0x44, 0x44, 0x44, 0xFE, 0xFE, 0xEE, 0xEE, 0xFE};
+
+void tft_text_row(unsigned y, const char *text, unsigned cols, uint16_t fg, uint16_t bg) {
     uint16_t *px = line[next_line];
     next_line ^= 1u;
     size_t len = strlen(text);
-    const unsigned cols = TFT_W / FONT_8X13_WIDTH;
+    if (cols > TFT_W / FONT_8X13_WIDTH) cols = TFT_W / FONT_8X13_WIDTH;
+    const unsigned w = cols * FONT_8X13_WIDTH;
     for (unsigned r = 0; r < TFT_ROW_H; r++) {
-        uint16_t *out = px + r * TFT_W;
+        uint16_t *out = px + r * w;
         unsigned gr = r - FONT_TOP_PAD; /* wraps for the padding rows: tested below */
         for (unsigned c = 0; c < cols; c++) {
             char ch = c < len ? text[c] : ' ';
@@ -390,12 +396,26 @@ void tft_text_row(unsigned y, const char *text, uint16_t fg, uint16_t bg) {
                 g = ELLIPSIS_BITS;
             } else if (ch == TFT_MORE_UP || ch == TFT_MORE_DOWN) {
                 g = triangle_row(ch, gr);
+            } else if (ch == TFT_PADLOCK && gr >= PADLOCK_TOP && gr - PADLOCK_TOP < PADLOCK_ROWS) {
+                g = padlock[gr - PADLOCK_TOP];
             }
             for (unsigned b = 0; b < FONT_8X13_WIDTH; b++)
                 *out++ = (g & (0x80u >> b)) ? fg : bg;
         }
     }
     tft_wait(); /* the previous row: its buffer is the other one */
-    window(0, y, TFT_W, TFT_ROW_H, CMD_RAMWR);
-    send_pixels(px, TFT_W * TFT_ROW_H, false);
+    window(0, y, w, TFT_ROW_H, CMD_RAMWR);
+    send_pixels(px, w * TFT_ROW_H, false);
+}
+
+uint16_t *tft_picture(void) {
+    return line[next_line]; /* free: the one being sent is the other */
+}
+
+void tft_send_picture(unsigned x, unsigned y, unsigned w, unsigned h) {
+    uint16_t *px = line[next_line];
+    next_line ^= 1u;
+    tft_wait();
+    window(x, y, w, h, CMD_RAMWR);
+    send_pixels(px, w * h, false);
 }

@@ -46,6 +46,7 @@ bool dirlist_add(dirlist_t *l, const char *name, bool is_dir, bool hidden) {
     memcpy(l->pool + l->pool_used, name, n);
     l->entry[l->count].off = (uint16_t)l->pool_used;
     l->entry[l->count].is_dir = is_dir;
+    l->entry[l->count].is_protected = false;
     l->count++;
     l->pool_used += n;
     return true;
@@ -78,6 +79,16 @@ const char *dirlist_name(const dirlist_t *l, unsigned i) {
 bool dirlist_is_dir(const dirlist_t *l, unsigned i) {
     RMFE_ASSERT(l && i < l->count);
     return l->entry[i].is_dir;
+}
+
+void dirlist_set_protected(dirlist_t *l, unsigned i, bool on) {
+    RMFE_ASSERT(l && i < l->count);
+    l->entry[i].is_protected = on;
+}
+
+bool dirlist_is_protected(const dirlist_t *l, unsigned i) {
+    RMFE_ASSERT(l && i < l->count);
+    return l->entry[i].is_protected;
 }
 
 bool dirlist_path_join(char *out, size_t cap, const char *folder, const char *name) {

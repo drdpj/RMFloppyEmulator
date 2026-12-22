@@ -52,8 +52,7 @@ The approach is a C reimplementation of the disk unit's command set, with a stag
   has its own index, so the 4MATION loaders meet the same copy of sector 08 as in MAME. None of the utilities uses
   `0A`/`0B`. `0C` places sectors from the IDC's own track templates. An IDC bug that sends quad-density
   FORMAT's first track to the wrong physical track is documented and deliberately not reproduced (`format_qd`
-  declares it). How the IDC learns the drive type was settled later: a stepping test (`docs/protocol.md`). **Next:
-  milestone 6**, the Pico platform.
+  declares it). How the IDC learns the drive type was settled later: a stepping test (`docs/protocol.md`).
 - **Milestone 6** (Pico platform): done (2026-11-21; the OLED 2026-11-24).
   - Step 1 is done: the unit tests run on the Pico 2 (`tests/pico/`, `docs/testing.md` section 2). There is one
     firmware per module, flashed and read back through the probe. 129 of the 137 tests pass there. The other 8 need
@@ -165,8 +164,9 @@ The approach is a C reimplementation of the disk unit's command set, with a stag
     what is happening (5x8, or 4x6 on the 128 x 32), and a dot per drive that fills as its light. On both displays
     since then: a name cut short ends in an ellipsis, a long name scrolls once when the cursor comes to it, and the
     home cursor is hidden until the knob is used. The real 480Z booted Flowers of Crystal with the OLED.
-- **Milestone 7** (interface hardware): working on a breadboard (2026-11-22 to 24). The real 480Z boots CP/M, all at
-  125000, and passes `docs/acceptance.md` but for the production cable; the board and its cable are still to come.
+- **Milestone 7** (interface hardware): done. On a breadboard (2026-11-22 to 24), the real 480Z booted CP/M, all at
+  125000, and passed `docs/acceptance.md` but for the production cable; on the board and its cable, the rest
+  (2026-12-12).
   - Two MAX3232 modules on the link pins, an 8-pin DIN socket wired the MD1's way, and RM's own disc unit lead,
     which is a symmetric null modem (1–5, 2–7, 3–8, 4–4; `docs/hardware.md`, "The unit's socket and the lead").
   - On the real 480Z (ROS 1.2), at 125000 the boot block went out whole and correctly paced by DTR, but the 480Z lost
@@ -198,16 +198,16 @@ The approach is a C reimplementation of the disk unit's command set, with a stag
     write protection ("Disc write protected", the image unchanged), an empty drive ("Disc Err on B: Select"),
     changes surviving a power cycle, power removed during a write (on a PC: a clean filesystem, and every changed
     sector only `E5` or whole new records, so nothing half-written), a 480Z reset in mid-transfer, and three
-    whole-disc copies with verify. What remains of `docs/acceptance.md` is its Setup section.
+    whole-disc copies with verify. That left its Setup section, done with the board.
   - New: `fast-baud = 125000 | 62500` (default 125000, the IDC's) and `boot-baud = 125000 | 62500` (default 62500 at
     first; 125000 since the boot block is paced, below) in `RMFE.CFG` (`docs/sd-card.md`, `core/link.h`), unit-tested in
     `test_link`, `test_config` and `test_idc`. The send side now starts a byte only with the transmitter idle and DTR
     asserted, as the IDC's SIO does; before, the byte waiting in the FIFO could go out after DTR dropped (it wasn't the
     cause here, but it was one byte beyond the IDC). The console's `k` key prints the link's last exchanges: bytes each
     way, bad parity, waits for DTR and how each ended, which is what found the problem.
-  - The FT232R harness is gone (the link pins go through the transceivers), so level 3 (`run_hil.py`,
-    `run_hil_sd.py`) and MAME in the loop (`run_mame_linked.py`) can't run on this set-up; the real 480Z stands in.
-    Level 2, the MAME comparison from recorded traces, runs on the PC as before.
+  - With the link pins on the transceivers, the FT232R wired to them had to go, and level 3 with it. Since 2026-12-19
+    level 3 and MAME in the loop run through a USB RS-232 adapter and a lead into the unit's own socket, transceivers
+    and all (`docs/testing.md` section 4).
   - **Found and fixed (2026-11-24): the boot block at 125000.** A trace the unit took of the 480Z's DTR edges and its
     own byte starts showed that the ROS's receive interrupt runs about 388 us late just after `FF`. By the time it
     dropped DTR the unit had started five bytes, and the fourth overran the SIO's FIFO. The ROS then waited for the lost
@@ -216,13 +216,16 @@ The approach is a C reimplementation of the disk unit's command set, with a stag
     The real 480Z booted that way at 125000. Tests: `test_idc` (only the boot block is paced), `test_config` (the
     new default), and two in `test_link_uart` on the target (a 40 us DTR drop lets the third byte go; with DTR
     held up, it goes after the 2 ms fallback).
-  - **Next:** the board.
+  - The board: [RMFloppyEmulator-Hardware](https://github.com/drdpj/RMFloppyEmulator-Hardware), used on the real 480Z
+    from 2026-12-12.
+- **Milestone 8** (clean-room boot block): not started. What has been added since milestone 7 is in
+  [status.md](status.md) and the release notes.
 
 ## Decided (2026-11-20)
 
-- **Images live on an SD card**, IMD and HFE. They are chosen per drive (two drives: A:/C: and B:/D:, a CP/M drive per
-  side) on the 2.8" TFT with a rotary encoder (or, since 2026-11-24, a small OLED). **Both formats are writable,
-  safely.** See `docs/hardware.md`.
+- **Images live on an SD card**, IMD and HFE (and, since, raw IMG). They are chosen per drive (two drives: A:/C: and
+  B:/D:, a CP/M drive per side) on the 2.8" TFT with a rotary encoder (or, since 2026-11-24, a small OLED). **All are
+  writable, safely.** See `docs/hardware.md`.
 
 ## Decisions still to make
 

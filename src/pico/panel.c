@@ -93,8 +93,10 @@ static bool lit; /* the display is lit, as last set */
 
 _Static_assert(UI_DOT_LIT == OLED_DOT_FILLED && UI_DOT_OUT == OLED_DOT_HOLLOW && UI_ELLIPSIS == OLED_ELLIPSIS,
                "the menu's own characters are the OLED's");
-_Static_assert(UI_MORE_UP == OLED_MORE_UP && UI_MORE_DOWN == OLED_MORE_DOWN, "the scroll markers too");
-_Static_assert(UI_ELLIPSIS == TFT_ELLIPSIS && UI_MORE_UP == TFT_MORE_UP && UI_MORE_DOWN == TFT_MORE_DOWN,
+_Static_assert(UI_MORE_UP == OLED_MORE_UP && UI_MORE_DOWN == OLED_MORE_DOWN && UI_PADLOCK == OLED_PADLOCK,
+               "the scroll markers and the padlock too");
+_Static_assert(UI_ELLIPSIS == TFT_ELLIPSIS && UI_MORE_UP == TFT_MORE_UP && UI_MORE_DOWN == TFT_MORE_DOWN &&
+                   UI_PADLOCK == TFT_PADLOCK,
                "and the TFT's");
 
 static void oled_layout(void);
@@ -286,6 +288,8 @@ static void console_key(uint32_t ms) {
         case 'd':
             for (unsigned row = 0; row < UI_ROWS; row++)
                 printf("SCREEN %2u %u|%s|\n", row, ui.screen.attr[row], ui.screen.text[row]);
+            for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++) /* last: the end of the dump, for the test scripts */
+                printf("DRIVE %c|%s|\n", 'A' + (int)d, ui.unit.drive[d].present ? ui.unit.drive[d].path : "");
             break;
         default:
             break;
@@ -351,6 +355,8 @@ static void talk_to_core0(uint32_t ms) {
         } else if (r.kind == UI_REQ_NEW) {
             printf("UI: new %s disc for %c in \"/%s\"\n", disk_blank_label((disk_blank_format_t)r.choice),
                    'A' + (int)r.drive, r.path);
+        } else if (r.kind == UI_REQ_PROTECT) {
+            printf("UI: %s \"%s\"\n", r.choice ? "protect" : "unprotect", r.path);
         } else if (r.kind == UI_REQ_FIRMWARE) {
             printf("UI: install firmware v%s\n", r.path);
         } else {
@@ -376,19 +382,88 @@ static void draw_oled(uint32_t dirty) {
     (void)oled_flush(); /* a write not acknowledged is counted (oled_errors, on the s key) */
 }
 
+/* The discs' pictures' colours (core/disc_pic.h), by the light: green reading, orange writing, as the rows'. */
+static const uint16_t disc_colours[DISC_PIC_LIGHTS][DISC_PIC_COLOURS] = {
+    [DISC_PIC_IDLE] = {[DISC_PIC_BACK] = 0,
+                       [DISC_PIC_EDGE] = TFT_RGB565(95, 95, 105),
+                       [DISC_PIC_SLEEVE] = TFT_RGB565(45, 45, 52),
+                       [DISC_PIC_DISC] = TFT_RGB565(92, 62, 44),
+                       [DISC_PIC_SHEEN] = TFT_RGB565(128, 92, 68),
+                       [DISC_PIC_HUB] = TFT_RGB565(175, 175, 180),
+                       [DISC_PIC_HOLE] = 0,
+                       [DISC_PIC_SLOT] = TFT_RGB565(20, 20, 24),
+                       [DISC_PIC_HEAD] = TFT_RGB565(200, 200, 200),
+                       [DISC_PIC_TAB] = TFT_RGB565(205, 205, 212),
+                       [DISC_PIC_SCREEN] = TFT_RGB565(20, 50, 90)},
+    [DISC_PIC_READING] = {[DISC_PIC_BACK] = 0,
+                          [DISC_PIC_EDGE] = TFT_RGB565(60, 170, 60),
+                          [DISC_PIC_SLEEVE] = TFT_RGB565(45, 45, 52),
+                          [DISC_PIC_DISC] = TFT_RGB565(58, 92, 50),
+                          [DISC_PIC_SHEEN] = TFT_RGB565(86, 140, 74),
+                          [DISC_PIC_HUB] = TFT_RGB565(175, 175, 180),
+                          [DISC_PIC_HOLE] = 0,
+                          [DISC_PIC_SLOT] = TFT_RGB565(20, 20, 24),
+                          [DISC_PIC_HEAD] = TFT_RGB565(60, 230, 60),
+                          [DISC_PIC_TAB] = TFT_RGB565(205, 205, 212),
+                          [DISC_PIC_SCREEN] = TFT_RGB565(60, 230, 60)},
+    [DISC_PIC_WRITING] = {[DISC_PIC_BACK] = 0,
+                          [DISC_PIC_EDGE] = TFT_RGB565(190, 120, 20),
+                          [DISC_PIC_SLEEVE] = TFT_RGB565(45, 45, 52),
+                          [DISC_PIC_DISC] = TFT_RGB565(120, 74, 26),
+                          [DISC_PIC_SHEEN] = TFT_RGB565(170, 110, 46),
+                          [DISC_PIC_HUB] = TFT_RGB565(175, 175, 180),
+                          [DISC_PIC_HOLE] = 0,
+                          [DISC_PIC_SLOT] = TFT_RGB565(20, 20, 24),
+                          [DISC_PIC_HEAD] = TFT_RGB565(255, 150, 0),
+                          [DISC_PIC_TAB] = TFT_RGB565(205, 205, 212),
+                          [DISC_PIC_SCREEN] = TFT_RGB565(255, 150, 0)},
+};
+
+_Static_assert(DISC_PIC_SIZE *DISC_PIC_SIZE <= TFT_W * TFT_ROW_H, "a picture fits tft_picture's buffer");
+_Static_assert(UI_DISC_ROWS *TFT_ROW_H == DISC_PIC_SIZE, "and is as high as its rows");
+_Static_assert(UI_DISC_TEXT_COLS * 8u + DISC_PIC_SIZE == TFT_W, "and as wide as they leave");
+
+/* The discs' pictures, those that have changed; all: whatever they were. At most one is sent a tick or so
+ * (UI_DISC_STEP_MS), about 2 ms of the SPI each. */
+static void draw_discs(bool all) {
+    static disc_pic_t drawn[IDC_PHYS_DRIVES];
+    static bool on_screen;
+    for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++) {
+        disc_pic_t p;
+        if (!ui_disc(&ui, d, &p)) {
+            on_screen = false; /* their rows, drawn at full width, have covered them */
+            return;
+        }
+        if (on_screen && !all && disc_pic_same(&p, &drawn[d])) continue;
+        uint16_t *px = tft_picture();
+        for (unsigned y = 0; y < DISC_PIC_SIZE; y++) {
+            uint8_t row[DISC_PIC_SIZE];
+            disc_pic_row(&p, y, row);
+            for (unsigned x = 0; x < DISC_PIC_SIZE; x++)
+                *px++ = disc_colours[p.light][row[x]];
+        }
+        tft_send_picture(TFT_W - DISC_PIC_SIZE, (UI_DISC_FIRST_ROW + d * UI_DISC_ROWS) * TFT_ROW_H, DISC_PIC_SIZE,
+                         DISC_PIC_SIZE);
+        drawn[d] = p;
+    }
+    on_screen = true;
+}
+
 static void draw(void) {
     uint32_t dirty = ui.screen.dirty;
-    if (!dirty) return;
-    ui_drawn(&ui);
     if (on_oled) {
+        if (!dirty) return;
+        ui_drawn(&ui);
         draw_oled(dirty);
         return;
     }
+    ui_drawn(&ui);
     for (unsigned row = 0; row < UI_ROWS; row++) {
         if (!(dirty & (1u << row))) continue;
         unsigned a = ui.screen.attr[row];
-        tft_text_row(row * TFT_ROW_H, ui.screen.text[row], fg[a], bg[a]);
+        tft_text_row(row * TFT_ROW_H, ui.screen.text[row], ui_row_cols(&ui, row), fg[a], bg[a]);
     }
+    draw_discs(dirty == (1u << UI_ROWS) - 1u); /* every row: the screen is drawn afresh */
     tft_wait();
 }
 

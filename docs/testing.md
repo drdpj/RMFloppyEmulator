@@ -32,6 +32,11 @@ running any test.
    it.
 9. **The host tests run with AddressSanitizer and UndefinedBehaviorSanitizer** (`RMFE_SANITIZE=ON`, the default).
    A sanitizer report is a failure.
+10. **Tests on the unit change its discs and settings from the menu, through the console**, never by lending the card
+    to the PC and editing `IMAGE_x.CFG` or `RMFE.CFG`: `choose_from_menu()` and `choose()` in `tests/hil/test_card.py`
+    for the discs (`set_up()` and `tear_down()` there keep the user's and put them back the same way), `set_choice()` in
+    `tests/pico/bench_update.py` for a setting. Lend the card only for what needs a PC: copying files onto it or off
+    it, or checking what a PC sees; and then once, not once a step.
 
 ## 2. Unit tests (level 1)
 
@@ -283,8 +288,7 @@ timeout 300 ctest --test-dir build-tests -L mame --output-on-failure
 MAME's `rm_mq2` has only 5.25" drives. `tools/mame/rm_mq2_8inch.patch` (in MAME's tree, `git apply`, then rebuild
 rm480z) adds 8" ones, for the `eight_inch_*` scenarios: the slot options `8sssd` and `8ssdd`, the index pulse
 from an 8" drive while the IDC's 8-inch select is on (MAME hides it from every drive), and the FDC at 2 MHz while
-an 8" drive is selected with it on. That clock is an inference, not a fact from the schematic (docs/protocol.md,
-"8-inch drives"): it is what 8" rates need, and the IDC halves its FDC delays for 8" drives. 5.25" drives are left
+an 8" drive is selected with it on, as the IDC's circuit does (docs/protocol.md, "8-inch drives"). 5.25" drives are left
 exactly as they were: the `boot`, `pip_b` and `format_sd` traces from patched and unpatched MAME are identical.
 
 - **Scenarios** (`tests/mame/scenarios/*.scn`, format in `tests/mame/scenario.py`) say what the 480Z does: the
@@ -412,17 +416,18 @@ adapter flags each received byte that has bad parity (termios `PARMRK`). The scr
   answered
 
 
-**With the SD card** (`tests/hil/run_hil_sd.py build/rmfloppyemulator.elf`): the device's own firmware, with its
-card, through the same adapter. The tests that use the card keep their discs apart from the user's
-(`tests/hil/test_card.py`). Before each run, over USB (the card lent from the settings menu, and given back by an
-eject, which needs the bench's udev rule: "Releases", above), fresh copies of `testdata/images/`'s system disc go
-into the card's `RMFE-TEST/` folder, `480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd` for drive A and
-`RMFE-TEST-B.IMD` for B, and `IMAGE_A.CFG` and `IMAGE_B.CFG` in the root are pointed at them (`docs/sd-card.md`). The user's two files are kept first in
-`testdata/linked/card-backup.json`, and put back at the end, failure or not; `run_mame_linked.py --restore` puts
-them back if a run was cut short. The user's own images are never opened: before anything is written to a drive, the
-start-up report must show the test's two discs in A and B. The card also needs the IDC ROM, `IDC3-1I` as in
-`testdata/roms/`, where `RMFE.CFG`'s `idc-rom` says. `run_hil_sd.py` flashes the `.elf` at the flash's start, so
-put the unit back with `install_slots.py` afterwards ("Firmware updates", above). It checks:
+**With the SD card** (`tests/hil/run_hil_sd.py build/rmfloppyemulator.elf`): the device's own firmware, with its card,
+through the same adapter. The tests that use the card keep their discs apart from the user's
+(`tests/hil/test_card.py`), in the card's `RMFE-TEST/` folder: copies of `testdata/images/`'s system disc,
+`480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd` for drive A and `RMFE-TEST-B.IMD` for B. They go in the drives from
+the menu, through the console, and the user's go back the same way at the end, failure or not. The card is lent to the
+PC only to copy them on, if they aren't there (or with `--fresh-discs`): from the settings menu, and given back by an
+eject, which needs the bench's udev rule ("Releases", above). What the user had in the drives is kept first in
+`testdata/linked/card-backup.json`; `run_mame_linked.py --restore` puts it back if a run was cut short. The user's own
+images are never written: before anything is written to a drive, the start-up report must show the test's two discs in
+A and B. The card also needs the IDC ROM, `IDC3-1I` as in `testdata/roms/`, where `RMFE.CFG`'s `idc-rom` says.
+`run_hil_sd.py` flashes the `.elf` at the flash's start, so put the unit back with `install_slots.py` afterwards
+("Firmware updates", above). It checks:
 
 - `FF` sends the boot block, byte for byte against the ROM's own layout (length at `1B28`, block at `1B2A`)
 - every record of CP/M's A: and C:, the two sides of drive A's disc (2840: on each, track 0 FM, then 1–39 MFM),
@@ -431,9 +436,17 @@ put the unit back with `install_slots.py` afterwards ("Firmware updates", above)
 - on drive B, track 5 is reformatted FM 16 × 128 (so the IMD on the card is rewritten) and a record is written;
   both survive a restart of the Pico. Then the track is put back as it was, and that survives a restart too
 
+**Write-protecting from the menu** (`timeout 400 tests/hil/run_hil_protect.py`, about two and a half minutes): on the
+unit as it is, so put the firmware on it first with `install_slots.py`. It works the menu through the console and
+plays the 480Z; the test's discs go in from the menu, and the user's go back the same way: protecting drive B's disc
+saves a record not yet flushed, and a write then answers `41` and changes nothing; the unit still protects the disc
+when it opens it afresh; the PC sees the FAT read-only attribute (the one time the card is lent); unprotecting it lets
+a write through at once; and a second long press goes home and changes nothing. It reads the TFT's layout, so it needs
+a unit with a TFT.
+
 The record written to B comes from a random seed, printed with the results (`--seed` repeats a run).
 
-Both scripts print the git hash with the results, and `--log` keeps them. The timings include USB: a record takes 12–23 ms
+`run_hil.py` and `run_hil_sd.py` print the git hash with the results, and `--log` keeps them. The timings include USB: a record takes 12–23 ms
 from command to last byte, against 11.9 ms on the wire. The 480Z allows about 144 ms a byte while its ROS loads
 the boot block, and has no timeout after that (`docs/protocol.md`, "The 480Z side").
 
@@ -501,7 +514,7 @@ firmware with its card, as for `run_hil_sd.py`, plays the disc unit instead of M
 ```
 cd $RMFE_MAME_SRC && git apply $REPO/tools/mame/rmfe_link.patch     # once; MAME's tree, then rebuild rm480z
 RMFE_MAME=.../rm480z timeout 4000 tests/hil/run_mame_linked.py tests/mame/scenarios/{boot,read,pip_b,write,verify,format,format_sd,format_qd,eight_inch_sd,eight_inch_dd,eight_inch_ibm,eight_inch_mq22f_dd}.scn
-tests/hil/run_mame_linked.py --restore                              # the user's IMAGE files back, if a run was cut short
+tests/hil/run_mame_linked.py --restore                              # the user's discs back in, if a run was cut short
 ```
 
 - `tools/mame/rmfe_link.patch` adds `rmfe_link`, an RS-232 slot device for the 480Z's disc port. It relays bytes
@@ -517,10 +530,10 @@ tests/hil/run_mame_linked.py --restore                              # the user's
   onto the adapter's, and polls the adapter's CTS and DCD back into MAME. It can be used on its own, with MAME
   started by hand (with a window, to use the 480Z interactively).
 - `run_mame_linked.py` puts every scenario's discs on the card at once, in one lend over USB, as fresh copies in
-  `RMFE-TEST/` (`S01-A.IMD`, `S01-B.IMD`, ...: B the system disc when a scenario names none), with the drives
-  pointed at the first's; before each later scenario it puts that one's two in the drives from the menu, through the
-  console (`test_card.choose`), as the knob would, with no lend. After the last, one more lend takes every disc off
-  the card and puts the user's files back. So a run mounts the card on the PC twice, however many scenarios it has.
+  `RMFE-TEST/` (`S01-A.IMD`, `S01-B.IMD`, ...: B the system disc when a scenario names none); before each scenario it
+  puts that one's two in the drives from the menu, through the console (`test_card.choose`), as the knob would, with
+  no lend. After the last, the user's go back in the drives the same way, and one more lend takes the test's off the
+  card. So a run mounts the card on the PC twice, however many scenarios it has.
   It runs each scenario at real speed, windowless, and restarts the Pico first through an OpenOCD server, which it
   needs. Before each, the start-up report must show the scenario's two discs in A and B, or it stops: the scenario
   writes to whatever disc is in the drive (on 2026-12-19, before the test had its own folder, an earlier version
@@ -533,8 +546,7 @@ tests/hil/run_mame_linked.py --restore                              # the user's
   are kept in `testdata/linked/<name>/`. A scenario with no disc in A, a write-protected disc or a dropped sector is
   refused. A scenario with `drive-type B 80` (`format_qd`) has the unit's drive B set 80-track from the settings
   menu while it runs (with `auto`, the card's 40-cylinder disc makes it a 40-track drive, and FORMAT wouldn't offer
-  quad density), and the user's setting is put back; the user's value is kept in the same backup. At the end it
-  puts the user's `IMAGE_A.CFG` and `IMAGE_B.CFG` back and restarts the unit with the user's discs.
+  quad density), and the user's setting is put back; the user's value is kept in the same backup.
 - It compares the bytes the 480Z sent and received with the MAME reference trace, and prints each difference, but
   they aren't failures: with the card's drives 40-track (`drive-a = auto`), `06`'s format byte is `02`, not
   MAME's `0A`, and CP/M then takes a slightly different path (an extra log-in and read after each warm boot).

@@ -16,13 +16,13 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """Hardware-in-the-loop tests of the device firmware with its SD card (docs/testing.md section 4, level 3).
 
-usage: run_hil_sd.py FIRMWARE.elf [--port LINK_PORT] [--console CONSOLE_PORT] [--seed N] [--log FILE]
+usage: run_hil_sd.py FIRMWARE.elf [--port LINK_PORT] [--console CONSOLE_PORT] [--seed N] [--fresh-discs] [--log FILE]
 
 Flashes the device's own firmware (build/rmfloppyemulator.elf) and plays the 480Z through the USB RS-232 adapter, as
-run_hil.py does. First, over USB, fresh copies of the CP/M system disc go into the card's RMFE-TEST/ folder, and the
-drives are pointed at them (tests/hil/test_card.py): drive A the system disc, drive B RMFE-TEST-B.IMD, a copy which
-this test changes and puts back. The user's IMAGE_A.CFG and IMAGE_B.CFG are put back at the end. The card needs the
-IDC ROM (IDC3-1I, as testdata/roms has it) as RMFE.CFG's idc-rom says. Expected data comes from the local
+run_hil.py does. First its own discs go in the drives, from the menu, through the console (tests/hil/test_card.py),
+copied into the card's RMFE-TEST/ folder if they aren't there, or with --fresh-discs: drive A the CP/M system disc,
+drive B RMFE-TEST-B.IMD, a copy which this test changes and puts back. The user's go back the same way at the end. The
+card needs the IDC ROM (IDC3-1I, as testdata/roms has it) as RMFE.CFG's idc-rom says. Expected data comes from the local
 copies in testdata/ (read by tests/check_hfe_vs_imd.py's independent IMD reader) and from the ROM's own layout
 (docs/protocol.md: the boot block's length at 1B28, the block at 1B2A), never from the firmware. It checks:
   - the start-up report: the ROM and the two images;
@@ -210,6 +210,7 @@ def main():
     ap.add_argument("--port", help="the adapter playing the 480Z (default: found by USB ID, or RMFE_LINK_PORT)")
     ap.add_argument("--console", help="the probe's console port (default: found by USB ID, or RMFE_CONSOLE_PORT)")
     ap.add_argument("--seed", type=int, default=None, help="for the record written to drive B (default: random)")
+    ap.add_argument("--fresh-discs", action="store_true", help="copy the test's discs onto the card again first")
     ap.add_argument("--log", type=pathlib.Path)
     args = ap.parse_args()
     args.port = PORTS.find_port("link", args.port)
@@ -237,10 +238,10 @@ def main():
 
     server = run_hil.run_on_target.socket.create_connection(("localhost", run_hil.run_on_target.TCL_PORT),
                                                             timeout=60)
-    print(f"the card: fresh test discs in {test_card.TEST_DIR}/, and the drives pointed at them")
-    test_card.set_up(args.console, args.port, ROOT / "testdata")
     c = run_hil.Checks()
     try:
+        print(f"the test's discs, in {test_card.TEST_DIR}/, into the drives")
+        test_card.set_up(args.console, args.port, ROOT / "testdata", fresh=args.fresh_discs)
         far = run_hil.Far480Z(args.port)
         try:
             run_checks(args, server, far, Unit(far, c), c, boot, disc, expected, rng)
@@ -248,8 +249,7 @@ def main():
             far.p.close()
     finally:
         test_card.tear_down(args.console, args.port, ROOT / "testdata")
-        print("the card: the user's IMAGE_A.CFG and IMAGE_B.CFG put back")
-        run_hil.run_on_target.reset_chip(server)  # the user's discs in again
+        print("the user's discs are in the drives again")
 
     lines = [f"git {git}", f"seed {seed}", f"{c.passed} passed, {len(c.failures)} failed"]
     lines += [f"FAIL {f}" for f in c.failures]

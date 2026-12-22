@@ -45,6 +45,7 @@
 #define OLED_ELLIPSIS   '\x03' /* three dots on the baseline, in one cell */
 #define OLED_MORE_UP    '\x04'
 #define OLED_MORE_DOWN  '\x05'
+#define OLED_PADLOCK    '\x06' /* a small closed padlock: write-protected */
 
 typedef enum {
     OLED_FONT_7X13B, /* the rows: 18 columns */

@@ -592,7 +592,9 @@ sd_step_t sd_store_list_step(dirlist_t *l) {
         if (fr != FR_OK) printf("SD: listing a folder failed (FatFs %d)\n", fr);
         return fr == FR_OK ? SD_STEP_DONE : SD_STEP_FAILED;
     }
-    (void)dirlist_add(l, fi.fname, (fi.fattrib & AM_DIR) != 0, (fi.fattrib & AM_HID) != 0);
+    if (dirlist_add(l, fi.fname, (fi.fattrib & AM_DIR) != 0, (fi.fattrib & AM_HID) != 0)) {
+        dirlist_set_protected(l, l->count - 1u, !(fi.fattrib & AM_DIR) && (fi.fattrib & AM_RDO));
+    }
     return SD_STEP_MORE;
 }
 
@@ -759,6 +761,43 @@ void sd_store_apply_write_protect(void) {
         sd_drive_t *d = drives[n];
         if (d && d->present) d->img.read_only = cfg->write_protect || d->fat_read_only;
     }
+}
+
+unsigned sd_store_drive_of(const char *path) {
+    unsigned n = 0;
+    while (n < IDC_PHYS_DRIVES && !(drives[n]->present && config_compare_names(drives[n]->path, path) == 0))
+        n++;
+    return n;
+}
+
+bool sd_store_protect(const char *path, bool on, const char **why) {
+    if (!mounted) {
+        *why = "no SD card";
+        return false;
+    }
+    FRESULT fr = f_chmod(path, on ? AM_RDO : 0, AM_RDO);
+    if (fr != FR_OK) {
+        printf("SD: can't change %s's read-only attribute (FatFs %d)\n", path, fr);
+        *why = fr == FR_NO_FILE || fr == FR_NO_PATH ? "not on the card" : "can't write the card";
+        return false;
+    }
+    printf("SD: %s %s\n", path, on ? "write-protected" : "unprotected");
+    unsigned n = sd_store_drive_of(path);
+    if (n == IDC_PHYS_DRIVES) return true;
+    sd_drive_t *d = drives[n];
+    d->fat_read_only = on;
+    /* Protected, it can stay open for writing: nothing writes to it. Unprotected, it may be open only for reading
+     * (open_begin), so open it again. */
+    uint32_t len;
+    if (!on && (f_close(&d->f) != FR_OK || !reopen(d, &len))) {
+        printf("SD: %c: can't open %s again: the drive is empty\n", d->letter, path);
+        cache_forget(d);
+        d->present = false;
+        *why = "can't open it again";
+        return false;
+    }
+    sd_store_apply_write_protect();
+    return true;
 }
 
 void sd_store_eject(unsigned drive) {

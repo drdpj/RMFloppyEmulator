@@ -99,13 +99,15 @@ void menu_host_idle(void *ctx, bool idle) {
     between_commands = idle;
 }
 
-/* The drive's disc is changing: what is cached for the old one goes to it first (idc_change_disc). */
-static void change_disc(unsigned drive) {
+/* The drive's disc is changing: what is cached for the old one goes to it first (idc_change_disc). False if that
+ * failed, which the console reports and most callers can do nothing about: the change goes on. */
+static bool change_disc(unsigned drive) {
     uint8_t st = idc_change_disc(unit, drive);
     if (st != IDC_STATUS_OK) {
         printf("SD: %c: writing back to the old image failed (%02X): that change is lost, as 08 would report\n",
                'A' + (int)drive, st);
     }
+    return st == IDC_STATUS_OK;
 }
 
 static void finish(bool ok, const char *message) {
@@ -143,7 +145,7 @@ static void card_is_back(void) {
 
 static void lend(void) {
     for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++)
-        change_disc(d); /* what the 480Z wrote goes to the card first */
+        (void)change_disc(d); /* what the 480Z wrote goes to the card first */
     sd_store_release();
     usb_disk_lend(true);
     printf("USB: the card is the PC's until it ejects it\n");
@@ -205,11 +207,11 @@ static void set_option(void) {
     }
     if (item == CONFIG_ITEM_WRITE_PROTECT) {
         for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++)
-            change_disc(d); /* what was written under the old setting goes first */
+            (void)change_disc(d); /* what was written under the old setting goes first */
         sd_store_apply_write_protect();
     }
     if (item == CONFIG_ITEM_DRIVE_A || item == CONFIG_ITEM_DRIVE_B) {
-        change_disc(item == CONFIG_ITEM_DRIVE_A ? 0u : 1u); /* the cached track was found with the old type */
+        (void)change_disc(item == CONFIG_ITEM_DRIVE_A ? 0u : 1u); /* the cached track was found with the old type */
     }
     if (apply_fn) apply_fn();
     const char *why = NULL;
@@ -223,13 +225,34 @@ static void set_option(void) {
     if (reinserting_after) state = HOST_REINSERTING;
 }
 
+/* ---- write-protecting an image (UI_REQ_PROTECT) ------------------------------------------------------------------ */
+
+/* What the 480Z wrote goes to the image first. If that fails the image isn't protected: the 480Z may yet write it
+ * again. Unprotecting goes on regardless: a protected disc's writes were never going to be kept. */
+static void protect(void) {
+    const char *why = NULL;
+    bool on = cur.choice != 0;
+    if (share.lent || !sd_store_mounted()) {
+        finish(false, "no SD card");
+        return;
+    }
+    unsigned drive = sd_store_drive_of(cur.path);
+    if (drive < IDC_PHYS_DRIVES && !change_disc(drive) && on) {
+        finish(false, "Not protected: a save failed");
+        return;
+    }
+    bool ok = sd_store_protect(cur.path, on, &why);
+    post_unit();
+    finish(ok, ok ? NULL : why);
+}
+
 /* ---- the settings in the Pico's flash (UI_REQ_FLASH, core/saved_config.h) ------------------------------------- */
 
 /* The settings have been read again, from another source: apply them all, as set_option does each. Drive types and
  * write-protect may have changed, so what the drives have cached goes first. */
 static void apply_all(void) {
     for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++)
-        change_disc(d);
+        (void)change_disc(d);
     sd_store_apply_write_protect();
     if (apply_fn) apply_fn();
     follow_usb_setting();
@@ -288,7 +311,7 @@ static void check_card(void) {
         sd_store_card_gone(); /* first: so writing back the caches fails at once, not after the card's timeouts */
         fw_update_forget();
         for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++)
-            change_disc(d);
+            (void)change_disc(d);
         post_unit();
     } else if (sd_store_card_responds()) {
         rom_found = card_back_fn && card_back_fn();
@@ -319,7 +342,7 @@ static void begin_update(void) {
  * The 480Z sees the unit go, as if switched off, for a few seconds. */
 static void restart(void) {
     for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++)
-        change_disc(d);
+        (void)change_disc(d);
     sd_store_release();
     mailbox_post_done(true, NULL); /* "Restarting..." */
     sleep_ms(300);                 /* for core 1 to show it */
@@ -363,7 +386,7 @@ static void step(void) {
                     }
                     return;
                 case UI_REQ_EJECT:
-                    change_disc(cur.drive);
+                    (void)change_disc(cur.drive);
                     sd_store_eject(cur.drive);
                     post_unit();
                     state = HOST_SAVING;
@@ -373,6 +396,9 @@ static void step(void) {
                     return;
                 case UI_REQ_FLASH:
                     flash_op();
+                    return;
+                case UI_REQ_PROTECT:
+                    protect();
                     return;
                 case UI_REQ_FIRMWARE:
                     begin_update();
@@ -431,7 +457,7 @@ static void step(void) {
                     }
                     return;
                 case SD_STEP_DONE:
-                    change_disc(cur.drive);
+                    (void)change_disc(cur.drive);
                     sd_store_insert_commit();
                     post_unit();
                     state = reinserting ? HOST_REINSERTING : HOST_SAVING;

@@ -22,14 +22,21 @@
  * into a screen of text rows, which the platform puts on the display, and asks the platform for what only it can
  * do (list a folder, put an image in a drive, empty one), one request at a time.
  *
- *   Home: both drives, each with its image's path and kind, and a light: "reading" or "writing" and the track,
- *   while a command for that drive is served and for UI_LIGHT_HOLD_MS after, like a drive's light. With
+ *   Home: both drives, each with its image's name (not its folder) and kind, and a light: "reading" or "writing" and
+ * the track, while a command for that drive is served and for UI_LIGHT_HOLD_MS after, like a drive's light. With
  *   show-commands (RMFE.CFG), also the last command the unit served. The cursor is hidden until the knob is used:
  *   the first turn or press only shows it, on the drive it was last on, and it hides again after UI_CURSOR_MS
  *   without the knob. Then turn to pick a drive, press to choose its image.
+ *   On the TFT, with show-discs (RMFE.CFG), each drive also has a picture of its disc at the right (core/disc_pic.h,
+ *   ui_disc): it turns while the drive's light is on and for UI_DISC_RUN_ON_MS after, about once a second (a real one's
+ *   five times would only flicker), with the head over the track the drive is on. While the card is on USB one PC,
+ *   halfway between the two, takes their place. The drives' rows are then UI_DISC_TEXT_COLS wide (ui_row_cols).
  *   Choosing: the folder of the drive's image (the root if it is empty), listed by core/dirlist.h, after
  *   "(eject)" when the drive has an image, "(new disc)", and ".." when not in the root. Turn to move, press to open
- *   a folder or choose an image; a long press, or UI_IDLE_MS without touching the knob, goes back home. Choosing the
+ *   a folder or choose an image; a long press, or UI_IDLE_MS without touching the knob, goes back home. On an image
+ *   the first long press offers to write-protect it, "<Protect?>", or "<Unprotect?>" if it is (its FAT read-only
+ *   attribute: a UI_REQ_PROTECT request): a press does it and stays in the list, a second long press goes home, and
+ *   a turn drops the offer. An image with the attribute has UI_PADLOCK before its name. Choosing the
  *   image in the other drive is refused (docs/sd-card.md: the same image can't be in both). A press on "(new disc)"
  *   shows a blank disc's format in angle brackets (core/disk_blank.h: SD, DD or QD, starting at the drive's type,
  *   or its image's), turning steps through them, a second press makes one (a UI_REQ_NEW request) and goes home, and
@@ -54,11 +61,12 @@
  *   cell. When the cursor comes to it, it scrolls once (a pause at each end), then stays at its start.
  *
  * Two layouts (ui_set_layout): the TFT's 15 rows of 40 columns (core/ui.c), and a small OLED's, after FlashFloppy's
- * OLED: rows of 18 characters in a large font, then a status line of what is happening in a small one.
+ * OLED: rows of 18 characters in a large font, then a status line of what is happening in a small one. At home,
+ * an OLED marks a write-protected drive with UI_PADLOCK after its dot; the TFT says "write-protected".
  *   128 x 64 (UI_LAYOUT_OLED_64): rows 0-3, then the status line in row 4, 21 columns. Home: "A: " and the drive's
- *   dot over its image's path, the same for B. Choosing: "Image for A:", then three rows of the list.
+ *   dot over its image's name, the same for B. Choosing: "Image for A:", then three rows of the list.
  *   128 x 32 (UI_LAYOUT_OLED_32): rows 0-1, then the status line in row 2, 32 columns. Home: a row for each drive,
- *   "A", its dot, a space and the path. Choosing: two rows of the list.
+ *   "A", its dot, a space and the name. Choosing: two rows of the list.
  *   Settings: "Settings", with the version at the right, over three rows of options on a 128 x 64, two rows on a
  *   128 x 32: the label, and the value at the right of the next-to-last column (the last is for UI_MORE_UP and
  * UI_MORE_DOWN). The status line has the copyright (and on a 128 x 32 the version) until the knob is used, then
@@ -88,6 +96,7 @@
 
 #include "core/config.h"
 #include "core/dirlist.h"
+#include "core/disc_pic.h"
 #include "core/disk_image.h"
 #include "core/fw_image.h"
 #include "core/idc.h"
@@ -103,6 +112,11 @@
 #define UI_SCROLL_STEP_MS  250u   /* and moves a character this often */
 #define UI_LIGHT_HOLD_MS   300u   /* a drive's light stays on this long after its last command */
 #define UI_CURSOR_MS       10000u /* home: the cursor hides after this long without the knob */
+#define UI_DISC_TEXT_COLS  32u    /* home, with the discs' pictures: the drives' rows end where the pictures start */
+#define UI_DISC_FIRST_ROW  2u     /* drive A's picture goes down from this row, and B's from UI_DISC_ROWS after */
+#define UI_DISC_ROWS       4u     /* 16-pixel rows: DISC_PIC_SIZE */
+#define UI_DISC_STEP_MS    40u    /* a turning disc's picture moves on this often: DISC_PIC_ANGLES steps a turn */
+#define UI_DISC_RUN_ON_MS  1000u  /* it goes on turning this long after the drive's light goes out */
 #define UI_SPLASH_MS       2000u  /* the OLED's splash at start-up */
 
 typedef enum {
@@ -117,6 +131,7 @@ typedef enum {
 #define UI_ELLIPSIS  '\x03' /* the end of a name cut short, for the platform to draw as "..." in one cell */
 #define UI_MORE_UP   '\x04' /* settings: more rows above, for the platform to draw as a small triangle pointing up */
 #define UI_MORE_DOWN '\x05' /* and below, pointing down */
+#define UI_PADLOCK   '\x06' /* write-protected, for the platform to draw as a small closed padlock */
 
 typedef enum {
     UI_ATTR_NORMAL = 0,
@@ -144,6 +159,8 @@ typedef enum {
                      BLANKnnn.IMD (the first number free), and put it in `drive` as UI_REQ_INSERT does */
     UI_REQ_FIRMWARE, /* install the firmware update on the card (ui_unit_t.fw_version, which `path` repeats), and
                         restart into it: done is answered only if it fails */
+    UI_REQ_PROTECT,  /* write-protect the image `path` (`choice` 1), or unprotect it (0): its FAT read-only attribute.
+                        It may be in either drive, or neither */
 } ui_request_kind_t;
 
 typedef enum {
@@ -158,7 +175,7 @@ typedef struct {
     unsigned drive;
     char path[CONFIG_PATH_MAX];
     config_item_t item;
-    unsigned choice; /* UI_REQ_SET: the option's choice; UI_REQ_NEW: the disc's format */
+    unsigned choice; /* UI_REQ_SET: the option's choice; UI_REQ_NEW: the disc's format; UI_REQ_PROTECT: 1 or 0 */
     ui_flash_op_t flash_op;
 } ui_request_t;
 
@@ -227,20 +244,26 @@ typedef struct {
     bool show_commands;
     ui_activity_t act;
     uint32_t lit_until[IDC_PHYS_DRIVES];
-    uint32_t usb_lit_until;       /* the PC's light: on until then, while the card is on USB */
-    bool usb_writing;             /* the PC's last access was a write */
-    idc_activity_t shown;         /* the command on the command row: the last with its drive known, or ended */
-    uint32_t shown_number;        /* its number (ui_activity_t.commands), 0 for none */
-    unsigned set_cursor, set_top; /* settings: the option picked, and the first shown */
-    bool editing;                 /* its value is being changed */
-    unsigned edit_choice;         /* to this */
-    uint32_t last_happened;       /* the last time something happened (ui_display_on) */
-    bool dark;                    /* the display is off */
-    bool splash;                  /* the OLED's splash is showing (ui_splash) */
+    bool discs_shown;                      /* the discs' pictures are on the screen */
+    bool disc_turning[IDC_PHYS_DRIVES];    /* the picture's disc: lit, or running on after */
+    uint32_t disc_turned[IDC_PHYS_DRIVES]; /* how far, in milliseconds of turning, less than a turn's */
+    uint8_t disc_head[IDC_PHYS_DRIVES];    /* where the picture's head is (disc_pic_t), on its way to the track */
+    uint32_t ticked;                       /* the last ui_tick */
+    uint32_t usb_lit_until;                /* the PC's light: on until then, while the card is on USB */
+    bool usb_writing;                      /* the PC's last access was a write */
+    idc_activity_t shown;                  /* the command on the command row: the last with its drive known, or ended */
+    uint32_t shown_number;                 /* its number (ui_activity_t.commands), 0 for none */
+    unsigned set_cursor, set_top;          /* settings: the option picked, and the first shown */
+    bool editing;                          /* its value is being changed */
+    unsigned edit_choice;                  /* to this */
+    uint32_t last_happened;                /* the last time something happened (ui_display_on) */
+    bool dark;                             /* the display is off */
+    bool splash;                           /* the OLED's splash is showing (ui_splash) */
     uint32_t splash_since;
     bool set_about;      /* settings: the OLED's status line has the copyright, until the knob is used */
     bool new_disc;       /* choosing: "(new disc)" pressed, its format being picked (while the cursor stays on it) */
     unsigned new_format; /* that format (disk_blank_format_t) */
+    bool protecting;     /* choosing: a long press has offered to protect or unprotect the image under the cursor */
 } ui_t;
 
 /* Starts at home, with no card, empty drives and the default settings until ui_set_unit(). list is the platform's,
@@ -278,6 +301,14 @@ bool ui_take_request(ui_t *u, ui_request_t *out);
 /* The request taken is done. ok false: it failed, and message (may be NULL) says why, in a few words. For
  * UI_REQ_LIST, the dirlist now holds the folder (unsorted; the menu sorts it). */
 void ui_request_done(ui_t *u, bool ok, const char *message, uint32_t now_ms);
+
+/* How many characters of a row the platform draws: beyond them, a picture may be there. */
+unsigned ui_row_cols(const ui_t *u, unsigned row);
+
+/* Drive d's picture as it is now, into *out; false if the screen doesn't show the pictures. It isn't part of the
+ * screen's dirty rows: the platform draws it when it isn't the same (disc_pic_same) as the one it drew last. When the
+ * pictures come or go, the rows beside them are all dirty. */
+bool ui_disc(const ui_t *u, unsigned d, disc_pic_t *out);
 
 /* The platform has drawn the rows marked dirty. */
 void ui_drawn(ui_t *u);

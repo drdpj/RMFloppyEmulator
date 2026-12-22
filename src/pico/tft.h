@@ -72,11 +72,17 @@ void tft_backlight(unsigned percent);
 #define TFT_ELLIPSIS  '\x03' /* drawn as "..." in one cell (core/ui.h's UI_ELLIPSIS) */
 #define TFT_MORE_UP   '\x04' /* a small solid triangle pointing up: more rows above (core/ui.h's UI_MORE_UP) */
 #define TFT_MORE_DOWN '\x05' /* and pointing down: more below */
+#define TFT_PADLOCK   '\x06' /* a small closed padlock: write-protected (core/ui.h's UI_PADLOCK) */
 
-/* Draws one row of text at pixel row y: up to 40 characters (the rest of the row in bg), fg on bg; TFT_ELLIPSIS as
- * an ellipsis, TFT_MORE_UP and TFT_MORE_DOWN as triangles. Returns as soon as the row is on its way: the next call (or
- * tft_wait) waits for it. */
-void tft_text_row(unsigned y, const char *text, uint16_t fg, uint16_t bg);
+/* Draws one row of text at pixel row y: cols characters wide, at most 40 (text short of that is padded in bg, and the
+ * rest of the row is left as it is), fg on bg; TFT_ELLIPSIS as an ellipsis, TFT_MORE_UP and TFT_MORE_DOWN as triangles,
+ * TFT_PADLOCK as a padlock. Returns as soon as the row is on its way: the next call (or tft_wait) waits for it. */
+void tft_text_row(unsigned y, const char *text, unsigned cols, uint16_t fg, uint16_t bg);
+
+/* A picture of w x h pixels (at most TFT_W x TFT_ROW_H in all) with its corner at (x, y): tft_picture gives the buffer
+ * to draw it in, a row after another, and tft_send_picture sends it, returning as tft_text_row does. */
+uint16_t *tft_picture(void);
+void tft_send_picture(unsigned x, unsigned y, unsigned w, unsigned h);
 
 /* Waits until everything drawn has reached the display. */
 void tft_wait(void);

@@ -97,6 +97,7 @@ rmfe_add_test(test_fw_image)
 rmfe_add_test(test_ibm_encode)
 rmfe_add_test(test_rotary)
 rmfe_add_test(test_dirlist)
+rmfe_add_test(test_disc_pic)
 rmfe_add_test(test_ui)
 rmfe_add_test(test_usb_share)
 

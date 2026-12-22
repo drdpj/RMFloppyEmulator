@@ -16,8 +16,15 @@ are in [plan.md](plan.md); each release's changes are in its
 - **Disc images:** IMD, HFE and raw IMG, read and written, from an SD card set up the way
   [FlashFloppy](https://github.com/keirf/flashfloppy) does it ([sd-card.md](sd-card.md)). The card can be changed
   while the unit runs.
+- **8-inch discs**, as IMD images: single density (FM, 26 x 128) and double (MFM, 26 x 256), for a system disc whose
+  BIOS knows them. Both match the real firmware in MAME; single density has been read on a real 480Z, double density
+  not yet ([protocol.md](protocol.md), "8-inch drives").
 - **The front panel:** a rotary encoder and a display (a 2.8" TFT, or a 128 x 64 or 128 x 32 OLED) choose each
   drive's image and show each drive's activity and, optionally, each command.
+- **Pictures of the discs** on a TFT's home screen, turning while the drives are used, with the head on its track
+  (`show-discs`).
+- **Write-protecting an image from the menu**: a long press on it in the list sets or clears its read-only attribute,
+  and a padlock marks it ([sd-card.md](sd-card.md)).
 - **Blank discs from the menu** (since 1.5.0): `(new disc)` makes a blank single, double or quad density disc,
   laid out as RM's FORMAT leaves one, and puts it in the drive.
 - **Settings in the Pico's flash** (since 1.4.0), so they stay with the unit whatever card is in it.
