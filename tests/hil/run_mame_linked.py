@@ -26,8 +26,9 @@ Each scenario (tests/mame/scenarios/) runs in MAME's rm480z at real speed, windo
 adapter on the unit's link socket (docs/testing.md section 4). The Pico runs the device firmware with its card, and
 the test's own discs (tests/hil/test_card.py): first, over USB, fresh copies of every scenario's discs go into the
 card's RMFE-TEST/ folder at once (S01-A.IMD, S01-B.IMD, ...; B the system disc when a scenario names none), and
-at the end the user's go back in the drives, from the menu, and the test's all come off the card together. So the
-card is lent to the PC twice in a run. A scenario without a disc in A, or with a write-protected disc or a dropped sector, is refused.
+at the end the user's go back in the drives, from the menu, and the test's are all copied off the card
+together, with fresh ones left for the next run. So the card is lent to the PC twice in a run, or once if the last
+run had the same scenarios. A scenario without a disc in A, or with a write-protected disc or a dropped sector, is refused.
 
 For each scenario it:
   - puts its two discs in the drives from the menu, through the console (test_card.choose), unless they are in;
@@ -46,8 +47,8 @@ For each scenario it:
 and after the last, copies every scenario's discs off the card over USB, into OUT/<name>/A.imd and B.imd, and
 compares them with the discs MAME's own unit left (testdata/traces/<name>.<drive>.imd; the original for a drive the
 scenario doesn't use) as level 2 does (tests/mame/compare.py: every track's sector IDs, each sector's data and
-status, with the scenario's declared differences). A difference fails. The scenarios' files are then deleted from
-the card (not with --keep-card).
+status, with the scenario's declared differences). A difference fails. Fresh copies replace them on the card
+(not with --keep-card).
 
 Writes the link log, the bridge's log, MAME's output and the screen snapshots to OUT/<name>/ (default
 testdata/linked/: they hold RM bytes, so they stay out of git).
@@ -371,11 +372,12 @@ def main():
     print(f"git {git}; MAME {mame}")
 
     plan = [scn.Scenario(path) for path in args.scenarios]
+    discs_of_all = [scenario_discs(s) for s in plan]
     results, ran, in_drives = {}, [], None
     try:
         print(f"the card: every scenario's discs into {test_card.TEST_DIR}/")
         t0 = time.monotonic()
-        where = test_card.copy_all(console_port, args.port, testdata, [scenario_discs(s) for s in plan])
+        where = test_card.copy_all(console_port, args.port, testdata, discs_of_all)
         print(f"   ({time.monotonic() - t0:.0f} s)")
         for s, paths in zip(plan, where):
             if s.drive_types or test_card.has_saved_settings(testdata):
@@ -395,10 +397,10 @@ def main():
             results[s.name] = problems
             if problems is not None:
                 ran.append((s, paths))
-        print("== the user's discs back in the drives, and the test's all off the card")
+        print("== the user's discs back in the drives, and the test's copied off the card")
         test_card.tear_down(console_port, args.port, testdata)  # first: see collect_all
         t0 = time.monotonic()
-        got = test_card.collect_all(console_port, args.port,
+        got = test_card.collect_all(console_port, args.port, testdata, discs_of_all,
                                     [(paths, args.out / s.name) for s, paths in ran], keep=args.keep_card)
         print(f"   ({time.monotonic() - t0:.0f} s)")
         for (s, _), discs in zip(ran, got):

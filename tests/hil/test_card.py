@@ -20,8 +20,8 @@ through the console, as the knob would (choose; docs/testing.md, rule 10); the u
 start itself (docs/sd-card.md). run_hil_sd.py and run_hil_protect.py use copies of the system disc (A: the system disc;
 B: RMFE-TEST-B.IMD, a copy for the tests to change: set_up), copied onto the card only if they aren't on it.
 run_mame_linked.py puts every scenario's discs on the card at once (S01-A.IMD, S01-B.IMD, ...: copy_all), chooses each
-scenario's in turn, and takes them all off at the end (collect_all): the card is lent to the PC twice in a run, however
-many scenarios it has. What the user had in the drives is kept on the PC first (keep_users), in
+scenario's in turn, and copies them all off at the end, leaving fresh ones for the next run (collect_all): the card is
+lent to the PC twice in a run, or once if the last run had the same scenarios, however many it has. What the user had in the drives is kept on the PC first (keep_users), in
 testdata/linked/card-backup.json, with the user's drive-a/drive-b if a scenario needs another (set_drive_types), and
 put back afterwards from the menu too (tear_down), even after a failure; until then the backup stays, and a later
 set-up keeps it, so `--restore` (run_mame_linked.py) can put the user's back. The user's images are never written by
@@ -31,6 +31,7 @@ The card goes to the PC over USB from the settings menu, and back by an eject (t
 needs the bench's udev rule (docs/testing.md, "Releases").
 """
 import fcntl
+import hashlib
 import json
 import os
 import pathlib
@@ -161,36 +162,53 @@ def set_up(console_port, link_port, testdata, fresh=False):
     choose(console_port, link_port, {"A": DRIVE_A, "B": DRIVE_B})
 
 
+def _ready_file(testdata):
+    """The scenarios' discs collect_all() left fresh on the card: {path on the card: its SHA-256}. Only while they
+    are: copy_all() deletes it before a scenario can write to them."""
+    return pathlib.Path(testdata) / "linked" / "card-discs.json"
+
+
+def _scenario_files(testdata, plan):
+    """{path on the card: the image it is a copy of}, for copy_all()'s plan."""
+    return {path: pathlib.Path(testdata) / "images" / discs[letter]
+            for n, discs in enumerate(plan, 1) if discs for letter, path in scenario_paths(n).items()}
+
+
+def _sums(files):
+    return {path: hashlib.sha256(image.read_bytes()).hexdigest() for path, image in files.items()}
+
+
+def _fresh_scenario_files(mnt, files):
+    """files, and no other scenario's, in RMFE-TEST/."""
+    folder = os.path.join(mnt, TEST_DIR)
+    os.makedirs(folder, exist_ok=True)
+    for f in os.listdir(folder):
+        if SCENARIO_FILE.fullmatch(f):
+            os.remove(os.path.join(folder, f))
+    for path, image in files.items():
+        shutil.copyfile(image, os.path.join(mnt, path))
+
+
 def copy_all(console_port, link_port, testdata, plan):
-    """Every scenario's discs onto the card at once, in one lend (run_mame_linked.py): plan is a list of
-    {'A': image, 'B': image} (from testdata/images/), or None for a scenario that won't run; scenario n's go to
-    scenario_paths(n), fresh copies, after any left from an earlier run are deleted. choose() then puts each one's in
-    the drives. Returns the paths, in plan's order (None where plan has None)."""
+    """Every scenario's discs onto the card at once (run_mame_linked.py), in one lend, or none if the last run left
+    them there fresh: plan is a list of {'A': image, 'B': image} (from testdata/images/), or None for a scenario that
+    won't run; scenario n's go to scenario_paths(n). choose() then puts each one's in the drives. Returns the paths,
+    in plan's order (None where plan has None)."""
     keep_users(console_port, testdata)
-
-    def work(mnt):
-        folder = os.path.join(mnt, TEST_DIR)
-        os.makedirs(folder, exist_ok=True)
-        for f in os.listdir(folder):
-            if SCENARIO_FILE.fullmatch(f):
-                os.remove(os.path.join(folder, f))
-        paths = []
-        for n, discs in enumerate(plan, 1):
-            if not discs:
-                paths.append(None)
-                continue
-            p = scenario_paths(n)
-            for letter in "AB":
-                shutil.copyfile(pathlib.Path(testdata) / "images" / discs[letter], os.path.join(mnt, p[letter]))
-            paths.append(p)
-        return paths
-
-    return _with_card(console_port, link_port, work)
+    files, ready = _scenario_files(testdata, plan), _ready_file(testdata)
+    there = json.loads(ready.read_text()) if ready.exists() else {}
+    ready.unlink(missing_ok=True)
+    if any(there.get(path) != sha for path, sha in _sums(files).items()):
+        _with_card(console_port, link_port, lambda mnt: _fresh_scenario_files(mnt, files))
+    else:
+        print("   on the card already, from the last run")
+    return [scenario_paths(n) if discs else None for n, discs in enumerate(plan, 1)]
 
 
 # ---- putting a scenario's discs in, from the menu (core/ui.h), through the console --------------------------------
 
 LIST_NAME_COLS, ELLIPSIS = 38, "\x03"  # its names' width, and UI_ELLIPSIS (src/core/ui.h)
+SCROLL_PAUSE, SCROLL_STEP = 1.0, 0.25  # seconds (UI_SCROLL_PAUSE_MS, UI_SCROLL_STEP_MS)
 LIST_FIRST_ROW = 2  # the TFT's chooser: the title, the folder, then the list (src/core/ui.c)
 
 
@@ -212,24 +230,39 @@ def _list(rows):
     return out
 
 
+def _is_under_cursor(con, name):
+    """Whether the entry under the cursor is name, which is too long for the list. Another may be cut to the same
+    text, so this waits for it to scroll to its end (core/ui.c does it once, when the cursor comes to it)."""
+    steps = len(name) - LIST_NAME_COLS
+    end = time.monotonic() + SCROLL_PAUSE + (steps + 1) * SCROLL_STEP + SCROLL_PAUSE
+    while time.monotonic() < end:
+        if next((n for _, n, cur in _list(con.screen()) if cur), "") == name[-LIST_NAME_COLS:]:
+            return True
+    return False
+
+
 def _move_to(con, name, step="+"):
     """Turns the knob until the chooser's cursor is on name: a page at a time to the end that way while it isn't on
     the screen, then the other (the list opens at the drive's image, which may be on either side of it)."""
     first, last = step, None
-    if len(name) > LIST_NAME_COLS:
-        name = name[:LIST_NAME_COLS - 1] + ELLIPSIS  # as the list has it
+    long = len(name) > LIST_NAME_COLS
+    listed = name[:LIST_NAME_COLS - 1] + ELLIPSIS if long else name
     for _ in range(200):
         rows = con.screen()
         entries = _list(rows)
         at = next((i for i, _, cur in entries if cur), None)
-        want = next((i for i, n, _ in entries if n == name), None)
         if at is None:
             raise bench_update.Failed(f"no cursor in the list looking for {name}: {rows}")
-        if want is not None:
-            if want == at:
+        # the cursor's own row may be scrolling, so for a long name it is looked at by itself
+        alike = [i for i, n, cur in entries if n == listed or (long and cur and n.strip(ELLIPSIS) in name)]
+        for want in alike:
+            if want != at:
+                con.keys(("+" if want > at else "-") * abs(want - at))
+                at = next((i for i, _, cur in _list(con.screen()) if cur), None)
+            if not long or _is_under_cursor(con, name):
                 return
-            con.keys(("+" if want > at else "-") * abs(want - at))
-            continue
+            if at != want:
+                break  # the list scrolled under it: look again
         if entries == last:  # that end of the list
             if step != first:
                 raise bench_update.Failed(f"{name} isn't in {rows[1][1].strip()}")
@@ -308,10 +341,11 @@ def choose(console_port, link_port, paths):
         con.close()
 
 
-def collect_all(console_port, link_port, got, keep=False):
+def collect_all(console_port, link_port, testdata, plan, got, keep=False):
     """After the last scenario, in one lend: each scenario's discs off the card (got: [(paths, out_dir)], into
-    out_dir/A.imd and B.imd), and the scenarios' files deleted (unless keep). tear_down() comes first: the unit
-    mustn't look for a deleted disc when it has the card back. Returns [{'A': path, 'B': path}] in got's order."""
+    out_dir/A.imd and B.imd), and fresh copies of plan's in their place for the next run (unless keep). tear_down()
+    comes first: the discs mustn't be in the drives. Returns [{'A': path, 'B': path}] in got's order."""
+    files = _scenario_files(testdata, plan)
 
     def work(mnt):
         out = []
@@ -322,13 +356,13 @@ def collect_all(console_port, link_port, got, keep=False):
                 shutil.copyfile(os.path.join(mnt, paths[letter]), copied[letter])
             out.append(copied)
         if not keep:
-            folder = os.path.join(mnt, TEST_DIR)
-            for f in os.listdir(folder):
-                if SCENARIO_FILE.fullmatch(f):
-                    os.remove(os.path.join(folder, f))
+            _fresh_scenario_files(mnt, files)
         return out
 
-    return _with_card(console_port, link_port, work)
+    out = _with_card(console_port, link_port, work)
+    if not keep:
+        _ready_file(testdata).write_text(json.dumps(_sums(files), indent=1))
+    return out
 
 
 def has_saved_settings(testdata):

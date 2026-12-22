@@ -532,8 +532,10 @@ tests/hil/run_mame_linked.py --restore                              # the user's
 - `run_mame_linked.py` puts every scenario's discs on the card at once, in one lend over USB, as fresh copies in
   `RMFE-TEST/` (`S01-A.IMD`, `S01-B.IMD`, ...: B the system disc when a scenario names none); before each scenario it
   puts that one's two in the drives from the menu, through the console (`test_card.choose`), as the knob would, with
-  no lend. After the last, the user's go back in the drives the same way, and one more lend takes the test's off the
-  card. So a run mounts the card on the PC twice, however many scenarios it has.
+  no lend. After the last, the user's go back in the drives the same way, and one more lend copies the test's off the
+  card and leaves fresh ones for the next run. So a run lends the card to the PC twice, or once if the last run had the
+  same scenarios, however many it has. (With `usb-storage = yes` the unit also offers the card to the PC at every
+  restart, one before each scenario, and the bench's udev rule ejects it at once.)
   It runs each scenario at real speed, windowless, and restarts the Pico first through an OpenOCD server, which it
   needs. Before each, the start-up report must show the scenario's two discs in A and B, or it stops: the scenario
   writes to whatever disc is in the drive (on 2026-12-19, before the test had its own folder, an earlier version
