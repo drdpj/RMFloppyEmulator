@@ -40,6 +40,7 @@
 #include "pico/mailbox.h"
 #include "pico/menu_host.h"
 #include "pico/oled.h"
+#include "pico/panel_colours.h"
 #include "pico/sd_store.h"
 #include "pico/stack_meter.h"
 #include "pico/tft.h"
@@ -100,22 +101,6 @@ _Static_assert(UI_ELLIPSIS == TFT_ELLIPSIS && UI_MORE_UP == TFT_MORE_UP && UI_MO
                "and the TFT's");
 
 static void oled_layout(void);
-
-static const uint16_t fg[] = {
-    [UI_ATTR_NORMAL] = TFT_RGB565(230, 230, 230), [UI_ATTR_TITLE] = TFT_RGB565(0, 0, 0),
-    [UI_ATTR_CURSOR] = TFT_RGB565(0, 0, 0),       [UI_ATTR_FAINT] = TFT_RGB565(140, 140, 140),
-    [UI_ATTR_WARN] = TFT_RGB565(255, 100, 60),    [UI_ATTR_READ] = TFT_RGB565(60, 230, 60),
-    [UI_ATTR_WRITE] = TFT_RGB565(255, 150, 0),
-};
-static const uint16_t bg[] = {
-    [UI_ATTR_NORMAL] = 0,
-    [UI_ATTR_TITLE] = TFT_RGB565(255, 176, 0),
-    [UI_ATTR_CURSOR] = TFT_RGB565(0, 190, 255),
-    [UI_ATTR_FAINT] = 0,
-    [UI_ATTR_WARN] = 0,
-    [UI_ATTR_READ] = 0,
-    [UI_ATTR_WRITE] = 0,
-};
 
 static uint32_t now_ms(void) {
     return to_ms_since_boot(get_absolute_time());
@@ -231,7 +216,71 @@ static void report_knob_trace(void) {
     report_knob_pins();
 }
 
+/* The console's i and f: a line for ui_insert() or ui_list(). The UART holds only 32 bytes, less than comes while a row
+ * is drawn, so once asked for, the line is read with nothing drawn in between for as long as it keeps coming. Someone
+ * typing it is slower than that, and the display carries on between their keys. */
+#define LINE_FIRST_US 500000u /* after the prompt, for the first key */
+#define LINE_NEXT_US  20000u
+#define LINE_IDLE_MS  30000u
+
+static bool line_open;
+static bool line_is_folder;             /* f's, not i's */
+static bool listing;                    /* f's list has been asked for */
+static char line[CONFIG_PATH_MAX + 8u]; /* a letter, a space and a path; what is over is dropped, and refused */
+static unsigned line_len;
+static uint32_t line_ms;
+
+static void line_done(uint32_t ms) {
+    line_open = false;
+    line[line_len] = '\0';
+    const char *why = line_is_folder ? ui_list(&ui, line, ms) : ui_insert(&ui, line, ms);
+    listing = line_is_folder && !why;
+    if (why) {
+        printf("UI: done failed: %s\n", why);
+    } else if (!ui.request_ready) {
+        printf("UI: done ok\n"); /* as it was already */
+    }
+}
+
+static void print_list(void) {
+    dirlist_t *l = mailbox_list(); /* core 1's until it asks for another */
+    dirlist_sort(l);
+    for (unsigned i = 0; i < l->count; i++) {
+        const char *kind = dirlist_is_dir(l, i) ? "dir" : dirlist_is_protected(l, i) ? "pro" : "img";
+        printf("LIST %s|%s|\n", kind, dirlist_name(l, i));
+    }
+    if (l->truncated) printf("LIST more\n");
+}
+
+static void read_line(uint32_t ms, uint32_t wait_us) {
+    for (int c; (c = getchar_timeout_us(wait_us)) >= 0; wait_us = LINE_NEXT_US) {
+        line_ms = ms;
+        if (c == '\r' || c == '\n') {
+            line_done(ms);
+            return;
+        }
+        if (c == 0x1B) {
+            line_open = false;
+            printf("UI: done failed: left\n");
+            return;
+        }
+        if (c == '\b' || c == 0x7F) {
+            if (line_len) line_len--;
+        } else if (line_len + 1u < sizeof line) {
+            line[line_len++] = (char)c;
+        }
+    }
+    if (ms - line_ms >= LINE_IDLE_MS) {
+        line_open = false;
+        printf("UI: done failed: no line came\n");
+    }
+}
+
 static void console_key(uint32_t ms) {
+    if (line_open) {
+        read_line(ms, 0);
+        return;
+    }
     int c = getchar_timeout_us(0);
     switch (c) {
         case '+':
@@ -285,6 +334,15 @@ static void console_key(uint32_t ms) {
             printf("TEST: each save now takes %lu ms longer\n", (unsigned long)delays[k]);
             break;
         }
+        case 'f':
+        case 'i':
+            line_is_folder = c == 'f';
+            line_open = true;
+            line_len = 0;
+            line_ms = ms;
+            printf("%s:\n", line_is_folder ? "FOLDER" : "INSERT");
+            read_line(ms, LINE_FIRST_US);
+            break;
         case 'd':
             for (unsigned row = 0; row < UI_ROWS; row++)
                 printf("SCREEN %2u %u|%s|\n", row, ui.screen.attr[row], ui.screen.text[row]);
@@ -339,6 +397,8 @@ static void talk_to_core0(uint32_t ms) {
     bool ok;
     char message[MAILBOX_MESSAGE_MAX];
     if (mailbox_take_done(&ok, message)) {
+        if (listing && ok) print_list();
+        listing = false;
         printf("UI: done %s%s%s\n", ok ? "ok" : "failed", message[0] ? ": " : "", message);
         ui_request_done(&ui, ok, message[0] ? message : NULL, ms);
     }
@@ -381,43 +441,6 @@ static void draw_oled(uint32_t dirty) {
     }
     (void)oled_flush(); /* a write not acknowledged is counted (oled_errors, on the s key) */
 }
-
-/* The discs' pictures' colours (core/disc_pic.h), by the light: green reading, orange writing, as the rows'. */
-static const uint16_t disc_colours[DISC_PIC_LIGHTS][DISC_PIC_COLOURS] = {
-    [DISC_PIC_IDLE] = {[DISC_PIC_BACK] = 0,
-                       [DISC_PIC_EDGE] = TFT_RGB565(95, 95, 105),
-                       [DISC_PIC_SLEEVE] = TFT_RGB565(45, 45, 52),
-                       [DISC_PIC_DISC] = TFT_RGB565(92, 62, 44),
-                       [DISC_PIC_SHEEN] = TFT_RGB565(128, 92, 68),
-                       [DISC_PIC_HUB] = TFT_RGB565(175, 175, 180),
-                       [DISC_PIC_HOLE] = 0,
-                       [DISC_PIC_SLOT] = TFT_RGB565(20, 20, 24),
-                       [DISC_PIC_HEAD] = TFT_RGB565(200, 200, 200),
-                       [DISC_PIC_TAB] = TFT_RGB565(205, 205, 212),
-                       [DISC_PIC_SCREEN] = TFT_RGB565(20, 50, 90)},
-    [DISC_PIC_READING] = {[DISC_PIC_BACK] = 0,
-                          [DISC_PIC_EDGE] = TFT_RGB565(60, 170, 60),
-                          [DISC_PIC_SLEEVE] = TFT_RGB565(45, 45, 52),
-                          [DISC_PIC_DISC] = TFT_RGB565(58, 92, 50),
-                          [DISC_PIC_SHEEN] = TFT_RGB565(86, 140, 74),
-                          [DISC_PIC_HUB] = TFT_RGB565(175, 175, 180),
-                          [DISC_PIC_HOLE] = 0,
-                          [DISC_PIC_SLOT] = TFT_RGB565(20, 20, 24),
-                          [DISC_PIC_HEAD] = TFT_RGB565(60, 230, 60),
-                          [DISC_PIC_TAB] = TFT_RGB565(205, 205, 212),
-                          [DISC_PIC_SCREEN] = TFT_RGB565(60, 230, 60)},
-    [DISC_PIC_WRITING] = {[DISC_PIC_BACK] = 0,
-                          [DISC_PIC_EDGE] = TFT_RGB565(190, 120, 20),
-                          [DISC_PIC_SLEEVE] = TFT_RGB565(45, 45, 52),
-                          [DISC_PIC_DISC] = TFT_RGB565(120, 74, 26),
-                          [DISC_PIC_SHEEN] = TFT_RGB565(170, 110, 46),
-                          [DISC_PIC_HUB] = TFT_RGB565(175, 175, 180),
-                          [DISC_PIC_HOLE] = 0,
-                          [DISC_PIC_SLOT] = TFT_RGB565(20, 20, 24),
-                          [DISC_PIC_HEAD] = TFT_RGB565(255, 150, 0),
-                          [DISC_PIC_TAB] = TFT_RGB565(205, 205, 212),
-                          [DISC_PIC_SCREEN] = TFT_RGB565(255, 150, 0)},
-};
 
 _Static_assert(DISC_PIC_SIZE *DISC_PIC_SIZE <= TFT_W * TFT_ROW_H, "a picture fits tft_picture's buffer");
 _Static_assert(UI_DISC_ROWS *TFT_ROW_H == DISC_PIC_SIZE, "and is as high as its rows");

@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import date
+from html import unescape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -154,19 +155,23 @@ class Doc:
         return str(path)
 
     def html_image(self, html):
-        """<p align="center"><img src=... alt=... width=...></p>, as the documents write a centred picture."""
-        m = re.fullmatch(r'\s*(?:<p[^>]*>)?\s*<img\s([^>]*)>\s*(?:</p>)?\s*', html, re.S)
+        """<p align="center"><img src=... alt=... width=...></p>, as the documents write a centred picture, or several
+        side by side."""
+        m = re.fullmatch(r'\s*(?:<p[^>]*>)?((?:\s*<img\s[^>]*>)+)\s*(?:</p>)?\s*', html, re.S)
         if not m:
             return None
-        attrs = dict(re.findall(r'(\w+)="([^"]*)"', m.group(1)))
-        src = self.image(attrs.get("src", ""))
-        if not src:
-            return None
-        width = attrs.get("width")
-        kv = [["width", f"{min(100, int(width) * 100 // 900)}%"]] if width else []
-        alt = [{"t": "Str", "c": attrs.get("alt", "")}]
-        image = {"t": "Image", "c": [["", [], kv], alt, [src, ""]]}
-        return {"t": "Figure", "c": [["", [], []], [None, []], [{"t": "Plain", "c": [image]}]]}
+        images = []
+        for tag in re.findall(r'<img\s([^>]*)>', m.group(1)):
+            attrs = dict(re.findall(r'(\w+)="([^"]*)"', tag))
+            src = self.image(attrs.get("src", ""))
+            if not src:
+                return None
+            width = attrs.get("width")
+            kv = [["width", f"{min(100, int(width) * 100 // 900)}%"]] if width else []
+            alt = [{"t": "Str", "c": unescape(attrs.get("alt", ""))}]
+            images += [{"t": "Space"}] if images else []
+            images.append({"t": "Image", "c": [["", [], kv], alt, [src, ""]]})
+        return {"t": "Figure", "c": [["", [], []], [None, []], [{"t": "Plain", "c": images}]]}
 
     def inlines(self, xs):
         out = []

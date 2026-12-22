@@ -26,12 +26,12 @@ Each scenario (tests/mame/scenarios/) runs in MAME's rm480z at real speed, windo
 adapter on the unit's link socket (docs/testing.md section 4). The Pico runs the device firmware with its card, and
 the test's own discs (tests/hil/test_card.py): first, over USB, fresh copies of every scenario's discs go into the
 card's RMFE-TEST/ folder at once (S01-A.IMD, S01-B.IMD, ...; B the system disc when a scenario names none), and
-at the end the user's go back in the drives, from the menu, and the test's are all copied off the card
+at the end the user's go back in the drives, and the test's are all copied off the card
 together, with fresh ones left for the next run. So the card is lent to the PC twice in a run, or once if the last
 run had the same scenarios. A scenario without a disc in A, or with a write-protected disc or a dropped sector, is refused.
 
 For each scenario it:
-  - puts its two discs in the drives from the menu, through the console (test_card.choose), unless they are in;
+  - puts its two discs in the drives, by the console (test_card.choose), unless they are in;
   - sets the unit's drive type for a scenario that says so (drive-type B 80: format_qd; B 8in: eight_inch_*),
     from the settings menu, and back to the user's for the others;
   - restarts the Pico through the OpenOCD server (which it needs), and stops unless the start-up report shows the
@@ -342,6 +342,7 @@ def main():
     ap.add_argument("--save-delay", type=int, choices=(0, 250, 500, 1000, 2000, 4000), default=0,
                     help="test hook: make every save on the card take this many ms longer (src/pico/panel.h, key w)")
     ap.add_argument("--use-menu", action="store_true", help="work the menu through the console during each scenario")
+    test_card.add_leave_discs(ap)
     args = ap.parse_args()
 
     roms = pathlib.Path(os.environ.get("RMFE_MAME_ROMS", ROOT / "background-docs" / "mame-romsets"))
@@ -397,8 +398,12 @@ def main():
             results[s.name] = problems
             if problems is not None:
                 ran.append((s, paths))
-        print("== the user's discs back in the drives, and the test's copied off the card")
-        test_card.tear_down(console_port, args.port, testdata)  # first: see collect_all
+        print("== the scenarios' discs out of the drives, and copied off the card")
+        if args.leave_discs:
+            test_card.restore_settings(console_port, args.port, testdata)
+            test_card.choose(console_port, args.port, {"A": None, "B": None})  # first: see collect_all
+        else:
+            test_card.finish(console_port, args.port, testdata, False)
         t0 = time.monotonic()
         got = test_card.collect_all(console_port, args.port, testdata, discs_of_all,
                                     [(paths, args.out / s.name) for s, paths in ran], keep=args.keep_card)
@@ -410,8 +415,7 @@ def main():
             for p in problems or []:
                 print(f"   FAIL {name}: {p}")
     finally:
-        if test_card.tear_down(console_port, args.port, testdata):  # after a failure
-            print("the user's discs are in the drives again")
+        test_card.finish(console_port, args.port, testdata, args.leave_discs)  # nothing to do, but after a failure
 
     print("\nsummary")
     for name, problems in results.items():

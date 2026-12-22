@@ -27,6 +27,7 @@
 #include "pico/tft.h"
 
 #include "pico/font_8x13.h"
+#include "pico/tft_glyphs.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -80,9 +81,8 @@ static const panel_t panels[] = {
     [TFT_ST7789] = {MADCTL_MX | MADCTL_MV, true, 8},
 };
 
-#define BL_PWM_WRAP  999u
-#define BL_PWM_HZ    5000u
-#define FONT_TOP_PAD 2u
+#define BL_PWM_WRAP 999u
+#define BL_PWM_HZ   5000u
 
 /* Fastest first; clk_peri is 150 MHz, and the SPI divides it by an even number. */
 static const uint32_t clocks_hz[] = {37500000u, 25000000u, 18750000u, 12500000u};
@@ -356,28 +356,6 @@ void tft_backlight(unsigned percent) {
 
 /* ---- text ---------------------------------------------------------------------------------------------------- */
 
-/* TFT_ELLIPSIS, which the font hasn't got: three dots on the row "A" stands on. */
-#define ELLIPSIS_ROW  10u
-#define ELLIPSIS_BITS 0x92u
-
-/* TFT_MORE_UP and TFT_MORE_DOWN, which it hasn't got either: a triangle 7 pixels wide and 4 high, in the middle of
- * the capitals' height. */
-#define TRIANGLE_TOP  4u
-#define TRIANGLE_ROWS 4u
-static const uint8_t triangle_up[TRIANGLE_ROWS] = {0x10, 0x38, 0x7C, 0xFE};
-
-/* The glyph's row gr of one of the triangles. */
-static uint8_t triangle_row(char ch, unsigned gr) {
-    if (gr < TRIANGLE_TOP || gr - TRIANGLE_TOP >= TRIANGLE_ROWS) return 0;
-    unsigned k = gr - TRIANGLE_TOP;
-    return triangle_up[ch == TFT_MORE_UP ? k : TRIANGLE_ROWS - 1u - k];
-}
-
-/* TFT_PADLOCK: 7 pixels wide, as tall as a capital, standing on the same row. */
-#define PADLOCK_TOP  2u
-#define PADLOCK_ROWS 9u
-static const uint8_t padlock[PADLOCK_ROWS] = {0x38, 0x44, 0x44, 0x44, 0xFE, 0xFE, 0xEE, 0xEE, 0xFE};
-
 void tft_text_row(unsigned y, const char *text, unsigned cols, uint16_t fg, uint16_t bg) {
     uint16_t *px = line[next_line];
     next_line ^= 1u;
@@ -386,19 +364,8 @@ void tft_text_row(unsigned y, const char *text, unsigned cols, uint16_t fg, uint
     const unsigned w = cols * FONT_8X13_WIDTH;
     for (unsigned r = 0; r < TFT_ROW_H; r++) {
         uint16_t *out = px + r * w;
-        unsigned gr = r - FONT_TOP_PAD; /* wraps for the padding rows: tested below */
         for (unsigned c = 0; c < cols; c++) {
-            char ch = c < len ? text[c] : ' ';
-            uint8_t g = 0;
-            if (gr < FONT_8X13_HEIGHT && ch >= FONT_8X13_FIRST && ch <= FONT_8X13_LAST) {
-                g = font_8x13_glyphs[ch - FONT_8X13_FIRST][gr];
-            } else if (ch == TFT_ELLIPSIS && gr == ELLIPSIS_ROW) {
-                g = ELLIPSIS_BITS;
-            } else if (ch == TFT_MORE_UP || ch == TFT_MORE_DOWN) {
-                g = triangle_row(ch, gr);
-            } else if (ch == TFT_PADLOCK && gr >= PADLOCK_TOP && gr - PADLOCK_TOP < PADLOCK_ROWS) {
-                g = padlock[gr - PADLOCK_TOP];
-            }
+            uint8_t g = tft_glyph_row(c < len ? text[c] : ' ', r);
             for (unsigned b = 0; b < FONT_8X13_WIDTH; b++)
                 *out++ = (g & (0x80u >> b)) ? fg : bg;
         }

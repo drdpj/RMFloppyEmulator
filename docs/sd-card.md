@@ -61,16 +61,25 @@ hidden files.
 
 ## Choosing an image
 
-The display shows the image each drive holds, by name (not its folder), with a light under each: "reading" (green) or "writing" (orange) and the
-track, while the 480Z uses that drive and for a moment after, like a real drive's light. On a TFT each drive also has
-a picture of its disc (`show-discs`, below): it turns while the drive is used and for a second after, green or orange
-as the light, with the head over the track the drive is on, and a silver tab over the notch of a write-protected disc.
-An empty drive is an empty slot, and while the card is on USB one PC takes the place of both, its screen lit while the
-PC reads or writes the card. With `show-commands = yes` it also shows each command as the unit serves it: its byte and
-name, the drive and side, the track, and the record (`R`), sector ID (`S`) or sector count (`N`), with a count of the
-commands so far, such as `02 read  A/0 T12 R5  #1234`. The knob picks a drive (turn) and opens a list of images for it
-(press), starting in the folder of the image it holds. The cursor is hidden until the knob is used: the first turn or
-press only shows it, on the drive it was last on, and it hides again after 10 seconds without the knob. In the list:
+The display shows the image each drive holds, by name (not its folder), with a light under each: "reading" (green) or
+"writing" (orange) and the track, while the 480Z uses that drive and for a moment after, like a real drive's light. On
+a TFT each drive also has a picture of its disc (`show-discs`, below): it turns while the drive is used and for a
+second after, green or orange as the light, with the head over the track the drive is on, and a silver tab over the
+notch of a write-protected disc. An empty drive is an empty slot, and while the card is on USB one PC takes the place
+of both, its screen lit while the PC reads or writes the card.
+
+<p align="center">
+<img src="images/screens/home-reading.png" width="400" alt="The main screen: the images in drives A and B, each with a picture of its disc; drive A's is green, and the line under its name says reading, track 12">
+<img src="images/screens/home-writing.png" width="400" alt="The main screen while the 480Z writes: drive B's disc is orange, and the line under its name says writing, track 27">
+</p>
+
+With `show-commands = yes` it also shows each command as the unit serves it: its byte and name, the drive and side,
+the track, and the record (`R`), sector ID (`S`) or sector count (`N`), with a count of the commands so far, such as
+`02 read A/0 T12 R5 #1234`.
+
+The knob picks a drive (turn) and opens a list of images for it (press), starting in the folder of the image it holds.
+The cursor is hidden until the knob is used: the first turn or press only shows it, on the drive it was last on, and
+it hides again after 10 seconds without the knob. In the list:
 
 - turn to move, and press to open a folder or choose an image;
 - `../` goes up a folder, and `(eject)` empties the drive;
@@ -87,6 +96,11 @@ press only shows it, on the drive it was last on, and it hides again after 10 se
 - a long press on anything else goes back, as does a second long press on an image, or half a minute without touching
   the knob.
 
+<p align="center">
+<img src="images/screens/choose.png" width="400" alt="The list of images for drive B: (eject), (new disc), two folders, and images, the one under the cursor highlighted; a star marks the image in this drive, an A the one in drive A, and padlocks two protected ones">
+<img src="images/screens/protect.png" width="400" alt="The same list after a long press: the image under the cursor has become &lt;Protect?&gt;">
+</p>
+
 Folders come first, then images, each sorted by name ignoring case (FlashFloppy's `sort-priority = folders`), and
 up to 512 entries a folder are shown. A name too long for the screen ends in "…"; when the cursor comes to it, it
 scrolls once to its end and back, then stays.
@@ -98,6 +112,11 @@ it, as the light. The status line says what is happening: each drive's light (`A
 `show-commands = yes` the last command (`02 read A/0 T12 R5`), a missing card or ROM, or a message; while choosing,
 the folder and where the cursor is (`/GAMES  3 of 12`). The list shows three entries at a time (two on a 128 x 32),
 and the cursor is shown in inverse.
+
+<p align="center">
+<img src="images/screens/oled-home.png" width="400" alt="A 128 x 64 OLED's main screen: A with a filled dot and a padlock over SYSTEM.IMD, B with a hollow dot over LETTERS.IMD, and a status line saying A read T12, B idle">
+<img src="images/screens/oled-choose.png" width="400" alt="The list of images on a 128 x 64 OLED: three entries, the one under the cursor in inverse, and a status line with the folder and where the cursor is">
+</p>
 
 **Write-protecting an image.** Protecting an image from the list sets its FAT read-only attribute, the same one a PC
 sets, so it stays with the file and either can undo it (on Linux with `fatattr -r`: on an exFAT card `chmod` doesn't

@@ -331,6 +331,14 @@ int config_compare_names(const char *a, const char *b) {
     return strcmp(a, b);
 }
 
+bool config_same_path(const char *a, const char *b) {
+    while (*a && tolower((unsigned char)*a) == tolower((unsigned char)*b)) {
+        a++;
+        b++;
+    }
+    return !*a && !*b;
+}
+
 /* ---- the settings menu's options ------------------------------------------------------------------------- */
 
 typedef struct {

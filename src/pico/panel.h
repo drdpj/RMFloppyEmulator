@@ -27,6 +27,13 @@
  * reports the peak stacks, the longest menu step on core 0 and the display's clock. k prints the link's last exchanges
  * (src/pico/link_uart.h). w is a test hook: each press adds more time to every save on the card (0, 250, 500, 1000,
  * 2000, 4000 ms, then 0 again), as a slow card would.
+ *
+ * i puts an image in a drive without the menu: it asks for a line ("INSERT:"), the drive's letter and the image's path
+ * from the card's root ("A games/x.imd"), or the letter alone to empty it. "UI: done ok" or "UI: done failed: <why>"
+ * answers it, as it does the menu's. Escape, or 30 s without a key, leaves it.
+ * f lists a folder: it asks for a line ("FOLDER:"), the folder's path, or nothing for the root. It prints what the menu
+ * would list, in its order: "LIST <dir, img or pro>|<name>|", pro for a write-protected image, "LIST more" if there was
+ * more than the list holds, and the same "UI: done".
  */
 #ifndef RMFE_PICO_PANEL_H
 #define RMFE_PICO_PANEL_H

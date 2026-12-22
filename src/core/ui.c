@@ -306,7 +306,7 @@ static char marker(const ui_t *u, unsigned entry) {
     if (!entry_path(u, entry, path)) return ' ';
     for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++) {
         const ui_drive_t *dr = &u->unit.drive[d];
-        if (dr->present && config_compare_names(dr->path, path) == 0) return d == u->drive ? '*' : (char)('A' + d);
+        if (dr->present && config_same_path(dr->path, path)) return d == u->drive ? '*' : (char)('A' + d);
     }
     return ' ';
 }
@@ -951,12 +951,12 @@ static void choose(ui_t *u) {
         return;
     }
     const ui_drive_t *mine = &u->unit.drive[u->drive];
-    if (mine->present && config_compare_names(mine->path, path) == 0) {
+    if (mine->present && config_same_path(mine->path, path)) {
         go_home(u);
         return;
     }
     for (unsigned d = 0; d < IDC_PHYS_DRIVES; d++) {
-        if (d != u->drive && u->unit.drive[d].present && config_compare_names(u->unit.drive[d].path, path) == 0) {
+        if (d != u->drive && u->unit.drive[d].present && config_same_path(u->unit.drive[d].path, path)) {
             say(u, true, "That image is in drive %c", 'A' + (int)d);
             return;
         }
@@ -1340,6 +1340,67 @@ void ui_tick(ui_t *u, uint32_t now_ms) {
     draw(u);
 }
 
+/* Why the console can't ask for something on the card now; NULL if it can. */
+static const char *not_now(const ui_t *u) {
+    if (busy(u)) return "busy";
+    if (u->unit.usb) return "The card is on USB";
+    return u->unit.card ? NULL : "No SD card";
+}
+
+/* The menu home, for the console: with no cursor, as the knob hasn't been used. */
+static void home_for_console(ui_t *u, uint32_t now_ms) {
+    u->now = now_ms;
+    go_home(u);
+    u->cursor_shown = false;
+}
+
+const char *ui_list(ui_t *u, const char *folder, uint32_t now_ms) {
+    RMFE_ASSERT(u && folder);
+    if (*folder == '/') folder++;
+    char path[CONFIG_PATH_MAX];
+    size_t len = strlen(folder);
+    if (len && folder[len - 1u] == '/') len--;
+    if (len >= sizeof path) return "Path too long";
+    memcpy(path, folder, len);
+    path[len] = '\0';
+    const char *why = not_now(u);
+    if (why) return why;
+    home_for_console(u, now_ms);
+    request(u, UI_REQ_LIST, 0, path);
+    draw(u);
+    return NULL;
+}
+
+const char *ui_insert(ui_t *u, const char *line, uint32_t now_ms) {
+    RMFE_ASSERT(u && line);
+    unsigned drive = 0;
+    if (line[0] == 'B' || line[0] == 'b') {
+        drive = 1;
+    } else if (line[0] != 'A' && line[0] != 'a') {
+        return "no such drive";
+    }
+    const char *path = line + 1;
+    if (*path && *path != ' ') return "no such drive";
+    while (*path == ' ')
+        path++;
+    if (*path == '/') path++;
+    if (strlen(path) >= CONFIG_PATH_MAX) return "Path too long";
+    if (strchr(path, '\\') || strstr(path, "//")) return "not a path"; /* FatFs would take them: one path a file */
+    const char *why = not_now(u);
+    if (why) return why;
+
+    const ui_drive_t *mine = &u->unit.drive[drive], *other = &u->unit.drive[1u - drive];
+    if (*path && other->present && config_same_path(other->path, path)) return "it is in the other drive";
+    bool as_it_is = *path ? mine->present && config_same_path(mine->path, path) : !mine->present;
+    home_for_console(u, now_ms);
+    if (!as_it_is) {
+        request(u, *path ? UI_REQ_INSERT : UI_REQ_EJECT, drive, path);
+        say(u, false, *path ? "%c: inserting..." : "%c: emptying...", 'A' + (int)drive);
+    }
+    draw(u);
+    return NULL;
+}
+
 bool ui_take_request(ui_t *u, ui_request_t *out) {
     RMFE_ASSERT(u && out);
     if (!u->request_ready) return false;
@@ -1356,7 +1417,7 @@ static void listed(ui_t *u) {
     dirlist_sort(u->list);
     u->listed = true;
     for (unsigned k = 0; u->select[0] && k < u->list->count; k++) {
-        if (config_compare_names(dirlist_name(u->list, k), u->select) == 0) {
+        if (config_same_path(dirlist_name(u->list, k), u->select)) {
             u->cursor = specials(u) + k;
             break;
         }

@@ -159,6 +159,10 @@ bool config_is_listed_image(const char *name, bool hidden);
 /* The order of the listing: by name, ignoring case; names differing only in case, byte by byte. */
 int config_compare_names(const char *a, const char *b);
 
+/* Whether two paths name the same file on the card: FAT ignores case, and config_compare_names() tells names that
+ * differ only in case apart (it puts them in order). */
+bool config_same_path(const char *a, const char *b);
+
 /* ---- the settings menu's options ---------------------------------------------------------------------- */
 
 /* The options the menu changes, in its order (they are kept by key, never by number, so it can change): each is a

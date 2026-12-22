@@ -19,9 +19,9 @@ under test must be on it already (tests/pico/install_slots.py).
 
 usage: run_hil_protect.py [--port LINK_PORT] [--console CONSOLE_PORT]
 
-Plays the 480Z through the USB RS-232 adapter and works the menu through the console: the discs go in and out of the
-drives that way too, and the user's go back the same way at the end. They are the test's own, in the card's RMFE-TEST/
-folder (tests/hil/test_card.py), put there first if they aren't. It checks, with drive B's disc:
+Plays the 480Z through the USB RS-232 adapter and works the menu through the console. The discs go in and out of the
+drives by the console's i command, and the user's go back the same way at the end. They are the test's own, in the
+card's RMFE-TEST/ folder (tests/hil/test_card.py), put there first if they aren't. It checks, with drive B's disc:
   - a second long press goes home and changes nothing;
   - protecting it saves what the 480Z had written but not flushed, then a write answers 41 (docs/protocol.md; MAME
     trace write_protect) and the disc keeps what it had;
@@ -156,8 +156,8 @@ def run_checks(args, c):
         c.check(held(u) == two, "and the disc keeps what it had")
 
         print("taken out and put in again, then unprotected")
-        test_card.choose_from_menu(con, {**DISCS, "B": None})
-        test_card.choose_from_menu(con, DISCS)
+        test_card.choose_discs(con, {**DISCS, "B": None})
+        test_card.choose_discs(con, DISCS)
         c.check(home_protected(con, "B"), "opened afresh, home still says write-protected")
         c.check(held(u) == two, "the card has the record as it was when it was protected")
         _, flushed = put(u, three)
@@ -200,6 +200,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", help="the adapter playing the 480Z (default: found by USB ID, or RMFE_LINK_PORT)")
     ap.add_argument("--console", help="the probe's console port (default: found by USB ID, or RMFE_CONSOLE_PORT)")
+    test_card.add_leave_discs(ap)
     args = ap.parse_args()
     args.port = run_hil_sd.PORTS.find_port("link", args.port)
     args.console = run_hil_sd.PORTS.find_port("console", args.console)
@@ -211,8 +212,7 @@ def main():
         run_checks(args, c)
     finally:
         unprotect(args)
-        test_card.tear_down(args.console, args.port, ROOT / "testdata")
-        print("the user's discs are in the drives again")
+        test_card.finish(args.console, args.port, ROOT / "testdata", args.leave_discs)
     print(f"\n{c.passed} passed, {len(c.failures)} failed")
     for f in c.failures:
         print(f"FAIL {f}")

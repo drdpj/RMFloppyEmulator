@@ -294,6 +294,17 @@ void ui_event(ui_t *u, rotary_event_t e, uint32_t now_ms);
 /* Time passing: timeouts, messages and scrolling. Call every few tens of milliseconds. */
 void ui_tick(ui_t *u, uint32_t now_ms);
 
+/* Puts an image in a drive, or empties one, by a line typed on the console instead of the knob: the drive's letter,
+ * then the image's path from the card's root ("A games/x.imd"), or nothing to empty it ("B"). It asks the platform as
+ * the menu does (UI_REQ_INSERT, UI_REQ_EJECT) and takes the menu home. NULL if it was taken, or what is wrong with it.
+ * An image that is in the drive already, or an empty drive to be emptied, makes no request. */
+const char *ui_insert(ui_t *u, const char *line, uint32_t now_ms);
+
+/* Asks for the list of `folder` (from the card's root, "" for the root) for the console: a UI_REQ_LIST. The menu goes
+ * home, as the dirlist is its own too. When ui_request_done() has been called the dirlist holds the folder, unsorted,
+ * until the next request. NULL if it was asked for, or why not. */
+const char *ui_list(ui_t *u, const char *folder, uint32_t now_ms);
+
 /* The next request for the platform, if there is one: true and a copy in *out. The menu makes no other until
  * ui_request_done(). */
 bool ui_take_request(ui_t *u, ui_request_t *out);

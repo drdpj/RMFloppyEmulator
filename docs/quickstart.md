@@ -99,6 +99,11 @@ side), and the image in drive B is **B:** and **D:**. **`X`** at the prompt boot
 The display shows what each drive holds, with a light under each while the 480Z uses it. A TFT also has a picture of
 each disc, which turns while its drive is used (`Show discs` in the settings turns the pictures off).
 
+<p align="center">
+<img src="images/screens/home-reading.png" width="400" alt="The main screen: the images in drives A and B, each with a picture of its disc; drive A's is green, and the line under its name says reading, track 12">
+<img src="images/screens/choose.png" width="400" alt="The list of images for drive B: (eject), (new disc), two folders, and images, the one under the cursor highlighted; a star marks the image in this drive, an A the one in drive A, and padlocks two protected ones">
+</p>
+
 - **Turn** the knob to pick drive A or B, and **press** to see the images on the card.
 - Turn to move, press to open a folder or choose an image. `../` goes up a folder and `(eject)` empties the drive.
 - `(new disc)` makes a blank disc, `BLANK001.IMD`, in that folder and puts it in the drive: press, turn to pick
@@ -107,6 +112,13 @@ each disc, which turns while its drive is used (`Show discs` in the settings tur
   do it. A padlock marks a protected image.
 - A **long press** on anything else goes back; on an image, a second long press does.
 - A **long press** on the first screen, the one showing both drives, opens the settings.
+
+Making a blank disc, and write-protecting an image:
+
+<p align="center">
+<img src="images/screens/new-disc.png" width="400" alt="The same list with (new disc) pressed: it has become New disc &lt;DD 40&gt;">
+<img src="images/screens/protect.png" width="400" alt="The same list after a long press: the image under the cursor has become &lt;Protect?&gt;">
+</p>
 
 The new disc is in at once. As RM's documentation says for changing a disc, type **^C** at the prompt afterwards,
 so CP/M logs the new disc in. ^C reloads part of CP/M from the boot drive, so keep a system disc in drive A.
@@ -119,6 +131,11 @@ plug the Pico 2's USB socket into a PC, and the SD card appears there as a drive
 and off, or edit `RMFE.CFG`. While the PC has the card, the display says so and the 480Z sees empty drives. **Eject**
 the drive on the PC when you're done, and the unit takes the card back and carries on. The details are in
 [docs/sd-card.md](sd-card.md), "USB storage".
+
+<p align="center">
+<img src="images/screens/usb-setting.png" width="400" alt="The settings, with USB storage being changed to yes">
+<img src="images/screens/usb-on-pc.png" width="400" alt="The main screen while the PC has the card: both drives are empty, a picture of a PC takes the discs' place, and it says to eject the card on the PC">
+</p>
 
 ## The Prestel software and viewdata
 

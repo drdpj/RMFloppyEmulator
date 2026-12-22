@@ -414,7 +414,7 @@ bool sd_store_startup_path(unsigned n, const config_t *c, char path[CONFIG_PATH_
     if (named_image(n, c, path)) {
         FILINFO fi;
         unsigned other = n ^ 1u;
-        bool taken = drives[other]->present && config_compare_names(path, drives[other]->path) == 0;
+        bool taken = drives[other]->present && config_same_path(path, drives[other]->path);
         if (exists(path, &fi) && !taken) return true;
     }
     return n == 0 && first_listed_image(path); /* init: A gets the first image, B none */
@@ -431,7 +431,7 @@ void sd_store_insert_startup_images(const config_t *c) {
     if (!mounted) return;
     for (unsigned n = 0; n < IDC_PHYS_DRIVES; n++) {
         bool named = named_image(n, c, path);
-        if (named && n == 1 && drives[0]->present && config_compare_names(path, drives[0]->path) == 0) {
+        if (named && n == 1 && drives[0]->present && config_same_path(path, drives[0]->path)) {
             printf("SD: B: %s is already in A\n", path);
             continue;
         }
@@ -604,7 +604,7 @@ bool sd_store_insert_begin(unsigned drive, const char *path, const char **why) {
         return false;
     }
     for (unsigned n = 0; n < IDC_PHYS_DRIVES; n++) {
-        if (n != drive && drives[n]->present && config_compare_names(drives[n]->path, path) == 0) {
+        if (n != drive && drives[n]->present && config_same_path(drives[n]->path, path)) {
             *why = "it is in the other drive"; /* docs/sd-card.md: the same image can't be in both */
             return false;
         }
@@ -765,7 +765,7 @@ void sd_store_apply_write_protect(void) {
 
 unsigned sd_store_drive_of(const char *path) {
     unsigned n = 0;
-    while (n < IDC_PHYS_DRIVES && !(drives[n]->present && config_compare_names(drives[n]->path, path) == 0))
+    while (n < IDC_PHYS_DRIVES && !(drives[n]->present && config_same_path(drives[n]->path, path)))
         n++;
     return n;
 }

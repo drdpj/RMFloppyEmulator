@@ -15,15 +15,15 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """The level-3 tests' discs on the unit's own card (docs/testing.md section 4), kept apart from the user's.
 
-The tests that use the card keep their discs in their own folder, RMFE-TEST/, and put them in the drives from the menu,
-through the console, as the knob would (choose; docs/testing.md, rule 10); the unit remembers a choice for its next
+The tests that use the card keep their discs in their own folder, RMFE-TEST/, and put them in the drives by
+the console's i command (choose; docs/testing.md, rule 10); the unit remembers a choice for its next
 start itself (docs/sd-card.md). run_hil_sd.py and run_hil_protect.py use copies of the system disc (A: the system disc;
 B: RMFE-TEST-B.IMD, a copy for the tests to change: set_up), copied onto the card only if they aren't on it.
 run_mame_linked.py puts every scenario's discs on the card at once (S01-A.IMD, S01-B.IMD, ...: copy_all), chooses each
 scenario's in turn, and copies them all off at the end, leaving fresh ones for the next run (collect_all): the card is
 lent to the PC twice in a run, or once if the last run had the same scenarios, however many it has. What the user had in the drives is kept on the PC first (keep_users), in
 testdata/linked/card-backup.json, with the user's drive-a/drive-b if a scenario needs another (set_drive_types), and
-put back afterwards from the menu too (tear_down), even after a failure; until then the backup stays, and a later
+put back afterwards the same way (tear_down), even after a failure; until then the backup stays, and a later
 set-up keeps it, so `--restore` (run_mame_linked.py) can put the user's back. The user's images are never written by
 the tests: the scripts check the test's two are in the drives before anything is.
 
@@ -125,12 +125,15 @@ def _with_card(console_port, link_port, work):
 
 
 def keep_users(console_port, testdata):
-    """What the user has in the drives, into the backup, unless there is one already (from a run cut short)."""
+    """What the user has in the drives, into the backup, unless there is one already (from a run cut short, or with
+    --leave-discs). While the PC has the card the drives are empty, whatever is in them, so that is waited out first."""
+    bench_update.card_with_unit()
     backup = backup_file(testdata)
     if backup.exists():
         return
     con = bench_update.Console(console_port)
     try:
+        con.folder("")  # fails if the unit hasn't its card
         images = home_images(con)
     finally:
         con.close()
@@ -149,17 +152,23 @@ def _copy_discs(mnt, testdata):
 
 
 def set_up(console_port, link_port, testdata, fresh=False):
-    """The test's copies of the system disc in drives A and B (DRIVE_A, DRIVE_B), from the menu; tear_down() puts the
+    """The test's copies of the system disc in drives A and B (DRIVE_A, DRIVE_B); tear_down() puts the
     user's back. They are copied onto the card, in a lend, only if they aren't on it, or if fresh."""
     keep_users(console_port, testdata)
-    if not fresh:
-        try:
-            choose(console_port, link_port, {"A": DRIVE_A, "B": DRIVE_B})
-            return
-        except bench_update.Failed as e:
-            print(f"{e}: copying the test's discs onto the card")
-    _with_card(console_port, link_port, lambda mnt: _copy_discs(mnt, testdata))
+    if fresh or not {SYSTEM_DISC, SCRATCH_B} <= on_card(console_port, link_port).keys():
+        print("copying the test's discs onto the card")
+        _with_card(console_port, link_port, lambda mnt: _copy_discs(mnt, testdata))
     choose(console_port, link_port, {"A": DRIVE_A, "B": DRIVE_B})
+
+
+def on_card(console_port, link_port):
+    """What is in RMFE-TEST/, as Console.folder() gives it ({} if there is no such folder), with no lend."""
+    reset_link(link_port)  # the card is read only between commands
+    con = bench_update.Console(console_port)
+    try:
+        return con.folder(TEST_DIR) or {}
+    finally:
+        con.close()
 
 
 def _ready_file(testdata):
@@ -198,14 +207,15 @@ def copy_all(console_port, link_port, testdata, plan):
     files, ready = _scenario_files(testdata, plan), _ready_file(testdata)
     there = json.loads(ready.read_text()) if ready.exists() else {}
     ready.unlink(missing_ok=True)
-    if any(there.get(path) != sha for path, sha in _sums(files).items()):
+    listed = on_card(console_port, link_port)
+    if any(there.get(path) != sha or path.rpartition("/")[2] not in listed for path, sha in _sums(files).items()):
         _with_card(console_port, link_port, lambda mnt: _fresh_scenario_files(mnt, files))
     else:
         print("   on the card already, from the last run")
     return [scenario_paths(n) if discs else None for n, discs in enumerate(plan, 1)]
 
 
-# ---- putting a scenario's discs in, from the menu (core/ui.h), through the console --------------------------------
+# ---- the drives, through the console; and the menu's list, for run_hil_protect.py ---------------------------------
 
 LIST_NAME_COLS, ELLIPSIS = 38, "\x03"  # its names' width, and UI_ELLIPSIS (src/core/ui.h)
 SCROLL_PAUSE, SCROLL_STEP = 1.0, 0.25  # seconds (UI_SCROLL_PAUSE_MS, UI_SCROLL_STEP_MS)
@@ -299,44 +309,26 @@ def home_images(con):
     return con.images()
 
 
-def choose_from_menu(con, paths):
-    """Puts paths ({'A': path or None to empty it, 'B': ...}, from the card's root) in the drives from the menu, as
-    the knob would. The link must be between commands. The unit remembers them in IMAGE_x.CFG itself."""
-    now = home_images(con)
+def choose_discs(con, paths):
+    """Puts paths ({'A': path or None to empty it, 'B': ...}, from the card's root) in the drives, by the console's i
+    (src/pico/panel.h). The link must be between commands. The unit remembers them in IMAGE_x.CFG itself."""
+    now = con.images()
+    for drive, other in ("AB", "BA"):
+        if now[drive] and now[drive] == paths[other]:
+            con.insert(drive, None)  # out of the way first: an image can't be in both
     for drive in "AB":
-        if now[drive] == paths[drive]:
-            continue
-        for _ in range(4):
-            at = _home_cursor_drive(con.screen())
-            if at == drive:
-                break
-            con.keys("+" if at is None or at < drive else "-")  # the first turn only shows the cursor
-        else:
-            raise bench_update.Failed(f"the cursor won't go to drive {drive}")
-        con.keys("p")
-        if paths[drive]:
-            folder, _, name = paths[drive].rpartition("/")
-            _open_folder(con, folder)
-            _move_to(con, name)
-        else:
-            _folder(con)  # the list has come
-            _move_to(con, "(eject)", "-")
-        m = con.mark()
-        con.keys("p")
-        done = con.wait_for(r"^UI: done ", m, 20, f"putting {paths[drive]} in drive {drive}")
-        if not done.startswith("UI: done ok"):
-            raise bench_update.Failed(f"putting {paths[drive]} in drive {drive}: {done}")
-    now = home_images(con)
+        con.insert(drive, paths[drive])
+    now = con.images()
     if now != paths:
         raise bench_update.Failed(f"the drives hold {now}, not {paths}")
 
 
 def choose(console_port, link_port, paths):
-    """choose_from_menu() for a script that has neither port open; any command left open on the link is ended first."""
-    reset_link(link_port)  # the menu works on the card only between commands
+    """choose_discs() for a script that has neither port open; any command left open on the link is ended first."""
+    reset_link(link_port)  # the card is worked on only between commands
     con = bench_update.Console(console_port)
     try:
-        choose_from_menu(con, paths)
+        choose_discs(con, paths)
     finally:
         con.close()
 
@@ -415,7 +407,7 @@ def restore_settings(console_port, link_port, testdata):
 
 
 def tear_down(console_port, link_port, testdata):
-    """Puts the user's drive settings and discs back from the backup, from the menu, and deletes it. False if there
+    """Puts the user's drive settings and discs back from the backup, and deletes it. False if there
     was no backup: nothing to do."""
     backup = backup_file(testdata)
     if not backup.exists():
@@ -424,6 +416,19 @@ def tear_down(console_port, link_port, testdata):
     choose(console_port, link_port, json.loads(backup.read_text())["images"])
     backup.unlink()
     return True
+
+
+def finish(console_port, link_port, testdata, leave):
+    """The end of a run: tear_down(), unless the test's discs are to be left in for another run (--leave-discs)."""
+    if leave:
+        print("the test's discs are still in the drives: run_mame_linked.py --restore puts the user's back")
+    elif tear_down(console_port, link_port, testdata):
+        print("the user's discs are in the drives again")
+
+
+def add_leave_discs(ap):
+    ap.add_argument("--leave-discs", action="store_true", help="more runs follow: don't put the user's discs back in"
+                    " the drives (the last run without this does, or run_mame_linked.py --restore)")
 
 
 def check_report(report, paths=None):

@@ -186,6 +186,34 @@ class Console:
         found = [re.match(r"DRIVE ([AB])\|(.*)\|$", l) for l in self.since(m)]
         return {g[1]: g[2] or None for g in found if g}
 
+    def insert(self, drive, path):
+        """Puts path in drive ('A' or 'B'), or empties it for None, by the console's i (firmware after 1.7.0)."""
+        m = self.mark()
+        self.p.write(b"i")
+        self.wait_for(r"^INSERT:", m, 3, "the console's i")
+        self.p.write(f"{drive} {path or ''}\n".encode("latin-1"))
+        done = self.wait_for(r"^UI: done ", m, 20, f"putting {path} in drive {drive}")
+        if not done.startswith("UI: done ok"):
+            raise Failed(f"putting {path} in drive {drive}: {done}")
+
+    def folder(self, path):
+        """What the menu would list in a folder of the card ("" for the root), by the console's f (firmware after
+        1.7.0): {name: 'dir', 'img' or 'pro' (a write-protected image)}, or None if it can't be read."""
+        m = self.mark()
+        self.p.write(b"f")
+        self.wait_for(r"^FOLDER:", m, 3, "the console's f")
+        self.p.write(f"{path}\n".encode("latin-1"))
+        done = self.wait_for(r"^UI: done ", m, 20, f"listing /{path}")
+        if not done.startswith("UI: done ok"):
+            if "can't read" in done:
+                return None
+            raise Failed(f"listing /{path}: {done}")
+        lines = self.since(m)
+        if "LIST more" in lines:
+            raise Failed(f"/{path} has more than the unit lists")
+        found = [re.match(r"LIST (dir|img|pro)\|(.*)\|$", l) for l in lines]
+        return {g[2]: g[1] for g in found if g}
+
 
 # ---- the menu --------------------------------------------------------------------------------------------------
 
@@ -351,6 +379,18 @@ def give_back_card(part):
     run(["udisksctl", "power-off", "-b", "/dev/" + run(["lsblk", "-no", "PKNAME", part]).strip()])
     time.sleep(3)
     card_settled()
+
+
+def card_with_unit():
+    """Waits until the unit has its card, and takes it back from the PC if the udev rule doesn't: after two restarts
+    close together the PC sees a reset, not a new device, and the rule ejects nothing. Never if it is mounted."""
+    try:
+        card_settled(timeout=20)
+    except Failed:
+        part = card_part()
+        if not part or run(["lsblk", "-no", "MOUNTPOINT", part]).strip():
+            raise
+        give_back_card(part)
 
 
 # ---- BOOTSEL ---------------------------------------------------------------------------------------------------

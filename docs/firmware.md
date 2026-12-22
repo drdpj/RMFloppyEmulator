@@ -78,6 +78,15 @@ knob that misbehaves, `s` also counts its contact changes and steps, `g` shows i
 contact changes with their timings: a good detent goes `11 10 00 01 11` (or the reverse), and one contact changing
 alone means the other isn't making contact.
 
+`i` puts an image in a drive without the menu: it answers `INSERT:`, and takes a line with the drive's letter and the
+image's path from the card's root, such as `A games/Dragon World.IMD`, or the letter alone to empty the drive. What you
+type isn't shown. `UI: done ok`, or `UI: done failed:` and why, answers it. Escape leaves it. `d` prints the display's
+text, and after it what each drive holds, with its folder.
+
+`f` lists a folder of the card the same way: it answers `FOLDER:`, and takes the folder's path, or an empty line for the
+card's root. Each line of the answer is `LIST`, then `dir` for a folder, `img` for an image or `pro` for a
+write-protected one, then the name. The list is what the menu would show.
+
 ### Flashing through the probe
 
 With OpenOCD (the Raspberry Pi fork):

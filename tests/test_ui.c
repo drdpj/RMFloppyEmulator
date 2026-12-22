@@ -2287,6 +2287,106 @@ static void test_while_the_card_is_on_usb_one_pc_is_between_them_lit_by_its_read
     TEST_ASSERT_EQUAL(DISC_PIC_WITH_DISC, pic.kind);
 }
 
+/* --- a line on the console (ui_insert) ---------------------------------------------------------------------- */
+
+static void test_a_line_puts_an_image_in_a_drive_from_anywhere_in_the_menu(void) {
+    TEST_ASSERT_NULL(ui_insert(&u, "B games/Dragon World.IMD", now));
+    row_is(13, UI_ATTR_NORMAL, " B: inserting...");
+    take(UI_REQ_INSERT, 1, "games/Dragon World.IMD");
+    ui_request_done(&u, true, NULL, now);
+    row_is(13, UI_ATTR_NORMAL, " B: Dragon World.IMD");
+
+    show_cursor();
+    event(ROTARY_LONG_PRESS);                         /* the settings */
+    TEST_ASSERT_NULL(ui_insert(&u, "a /x.imd", now)); /* either case, and a leading / */
+    title_is(" RMFloppyEmulator");
+    row_is(2, UI_ATTR_NORMAL, "A: (empty)"); /* home, with no cursor */
+    take(UI_REQ_INSERT, 0, "x.imd");
+}
+
+static void test_a_line_with_only_the_letter_empties_the_drive(void) {
+    drive(0, "games/x.imd", DISK_IMAGE_IMD, 40, false);
+    ui_set_unit(&u, &unit);
+    TEST_ASSERT_NULL(ui_insert(&u, "A", now));
+    take(UI_REQ_EJECT, 0, "");
+    ui_request_done(&u, true, NULL, now);
+    TEST_ASSERT_NULL(ui_insert(&u, "A ", now));
+    take(UI_REQ_EJECT, 0, "");
+}
+
+static void test_a_line_for_what_is_so_already_asks_for_nothing(void) {
+    drive(0, "games/x.imd", DISK_IMAGE_IMD, 40, false);
+    ui_set_unit(&u, &unit);
+    TEST_ASSERT_NULL(ui_insert(&u, "A GAMES/X.IMD", now)); /* names on a FAT card ignore case */
+    TEST_ASSERT_NULL(ui_insert(&u, "B", now));
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_a_line_is_refused_with_the_reason(void) {
+    drive(0, "games/x.imd", DISK_IMAGE_IMD, 40, false);
+    ui_set_unit(&u, &unit);
+    TEST_ASSERT_EQUAL_STRING("no such drive", ui_insert(&u, "", now));
+    TEST_ASSERT_EQUAL_STRING("no such drive", ui_insert(&u, "C x.imd", now));
+    TEST_ASSERT_EQUAL_STRING("no such drive", ui_insert(&u, "Ax.imd", now));
+    TEST_ASSERT_EQUAL_STRING("not a path", ui_insert(&u, "B games//x.imd", now));
+    TEST_ASSERT_EQUAL_STRING("not a path", ui_insert(&u, "B games\\x.imd", now));
+    TEST_ASSERT_EQUAL_STRING("it is in the other drive", ui_insert(&u, "B games/X.imd", now));
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+    TEST_ASSERT_NULL(ui_insert(&u, "B y.imd", now));
+    TEST_ASSERT_EQUAL_STRING("busy", ui_insert(&u, "A z.imd", now)); /* asked for */
+    take(UI_REQ_INSERT, 1, "y.imd");
+    TEST_ASSERT_EQUAL_STRING("busy", ui_insert(&u, "A z.imd", now)); /* and being done */
+    ui_request_done(&u, true, NULL, now);
+    unit.card = false;
+    ui_set_unit(&u, &unit);
+    TEST_ASSERT_EQUAL_STRING("No SD card", ui_insert(&u, "A z.imd", now));
+    unit.usb = true;
+    ui_set_unit(&u, &unit);
+    TEST_ASSERT_EQUAL_STRING("The card is on USB", ui_insert(&u, "A z.imd", now));
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
+static void test_a_line_takes_the_longest_path_and_refuses_one_longer(void) {
+    char text[2u + CONFIG_PATH_MAX + 1u] = "A ";
+    memset(text + 2, 'x', CONFIG_PATH_MAX);
+    text[2u + CONFIG_PATH_MAX] = '\0';
+    TEST_ASSERT_EQUAL_STRING("Path too long", ui_insert(&u, text, now));
+    text[2u + CONFIG_PATH_MAX - 1u] = '\0';
+    TEST_ASSERT_NULL(ui_insert(&u, text, now));
+    take(UI_REQ_INSERT, 0, text + 2);
+}
+
+static void test_the_console_lists_a_folder_and_the_menu_stays_home(void) {
+    static const char *const names[] = {"b.imd", "a.imd"};
+    show_cursor();
+    event(ROTARY_PRESS); /* the menu's own list, of the root */
+    take(UI_REQ_LIST, 0, "");
+    TEST_ASSERT_EQUAL_STRING("busy", ui_list(&u, "games", now)); /* it is being filled */
+    list_done(names, 2);
+    TEST_ASSERT_NULL(ui_list(&u, "/games/old/", now));
+    title_is(" RMFloppyEmulator");
+    take(UI_REQ_LIST, 0, "games/old");
+    list_done(names, 2);
+    title_is(" RMFloppyEmulator");
+    TEST_ASSERT_EQUAL_STRING("b.imd", dirlist_name(&list, 0)); /* as the platform left it */
+    TEST_ASSERT_NULL(ui_list(&u, "/", now));
+    take(UI_REQ_LIST, 0, "");
+}
+
+static void test_the_console_lists_no_folder_when_it_cannot(void) {
+    char text[CONFIG_PATH_MAX + 1u];
+    memset(text, 'x', CONFIG_PATH_MAX);
+    text[CONFIG_PATH_MAX] = '\0';
+    TEST_ASSERT_EQUAL_STRING("Path too long", ui_list(&u, text, now));
+    unit.card = false;
+    ui_set_unit(&u, &unit);
+    TEST_ASSERT_EQUAL_STRING("No SD card", ui_list(&u, "", now));
+    unit.usb = true;
+    ui_set_unit(&u, &unit);
+    TEST_ASSERT_EQUAL_STRING("The card is on USB", ui_list(&u, "", now));
+    TEST_ASSERT_FALSE(ui_take_request(&u, &req));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_home_shows_each_drive_with_its_kind_and_no_cursor_until_the_knob_is_used);
@@ -2429,5 +2529,12 @@ int main(void) {
     RUN_TEST(test_a_disc_does_not_turn_at_start_up);
     RUN_TEST(test_the_head_slides_to_the_track);
     RUN_TEST(test_while_the_card_is_on_usb_one_pc_is_between_them_lit_by_its_reads_and_writes);
+    RUN_TEST(test_a_line_puts_an_image_in_a_drive_from_anywhere_in_the_menu);
+    RUN_TEST(test_a_line_with_only_the_letter_empties_the_drive);
+    RUN_TEST(test_a_line_for_what_is_so_already_asks_for_nothing);
+    RUN_TEST(test_a_line_is_refused_with_the_reason);
+    RUN_TEST(test_a_line_takes_the_longest_path_and_refuses_one_longer);
+    RUN_TEST(test_the_console_lists_a_folder_and_the_menu_stays_home);
+    RUN_TEST(test_the_console_lists_no_folder_when_it_cannot);
     return UNITY_END();
 }

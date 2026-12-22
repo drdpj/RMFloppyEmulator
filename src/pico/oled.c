@@ -23,9 +23,7 @@
  */
 #include "pico/oled.h"
 
-#include "pico/font_4x6.h"
-#include "pico/font_5x8.h"
-#include "pico/font_7x13b.h"
+#include "pico/oled_glyphs.h"
 
 #include <string.h>
 
@@ -168,32 +166,8 @@ bool oled_init(unsigned height, bool rotate, uint8_t *addr, uint32_t *clock_hz) 
     return true;
 }
 
-typedef struct {
-    unsigned w, h;
-    const uint8_t *rows8; /* (ch - 0x20) * h + row: a byte a row, the leftmost pixel in bit 7 */
-} font_t;
-
-static const font_t fonts[] = {
-    [OLED_FONT_7X13B] = {FONT_7X13B_WIDTH, FONT_7X13B_HEIGHT, &font_7x13b_glyphs[0][0]},
-    [OLED_FONT_5X8] = {FONT_5X8_WIDTH, FONT_5X8_HEIGHT, &font_5x8_glyphs[0][0]},
-    [OLED_FONT_4X6] = {FONT_4X6_WIDTH, FONT_4X6_HEIGHT, &font_4x6_glyphs[0][0]},
-};
-
-/* The drive lights' dots, 7 x 7, a byte a row, the leftmost pixel in bit 6. */
-#define DOT_SIZE 7u
-static const uint8_t dot_filled[DOT_SIZE] = {0x1C, 0x3E, 0x7F, 0x7F, 0x7F, 0x3E, 0x1C};
-static const uint8_t dot_hollow[DOT_SIZE] = {0x1C, 0x22, 0x41, 0x41, 0x41, 0x22, 0x1C};
-
-/* The padlock, 6 x 9 so it stands clear of the next character in the 7 x 13 font: bit 5 is the leftmost pixel. Only
- * the rows' font shows it (core/ui.c). */
-#define PADLOCK_COLS 6u
-#define PADLOCK_ROWS 9u
-static const uint8_t padlock[PADLOCK_ROWS] = {0x1E, 0x33, 0x33, 0x33, 0x3F, 0x3F, 0x33, 0x33, 0x3F};
-
-#define TRIANGLE_ROWS 4u /* the scroll markers' height: 7 pixels wide at their base */
-
 unsigned oled_font_height(oled_font_t font) {
-    return fonts[font].h;
+    return oled_fonts[font].h;
 }
 
 static void put(unsigned x, unsigned y, bool on) {
@@ -205,44 +179,14 @@ static void put(unsigned x, unsigned y, bool on) {
     if (*b != was) changed |= (uint8_t)(1u << (y / 8u));
 }
 
-/* Whether a character's pixel (c, r) of its cell is lit. */
-static bool ink(const font_t *f, char ch, unsigned c, unsigned r) {
-    if (ch == OLED_DOT_FILLED || ch == OLED_DOT_HOLLOW) {
-        /* a 7 x 7 dot in the middle of the cell, or as much of it as the cell holds */
-        unsigned top = f->h > DOT_SIZE ? (f->h - DOT_SIZE) / 2u : 0u;
-        if (r < top || r - top >= DOT_SIZE || c >= DOT_SIZE) return false;
-        const uint8_t *dot = ch == OLED_DOT_FILLED ? dot_filled : dot_hollow;
-        return (dot[r - top] & (0x40u >> c)) != 0;
-    }
-    if (ch == OLED_ELLIPSIS) { /* dots a column apart on the baseline (the bold font's two rows thick) */
-        unsigned base = f->h >= 13u ? f->h - 3u : f->h - 2u; /* the row "A" stands on */
-        return c % 2u == (f->w > 5u ? 1u : 0u) && (r == base || (f->h >= 13u && r == base - 1u));
-    }
-    if (ch == OLED_MORE_UP || ch == OLED_MORE_DOWN) { /* 7 wide and 4 high, in the middle of the cell */
-        unsigned top = f->h > TRIANGLE_ROWS ? (f->h - TRIANGLE_ROWS) / 2u : 0u;
-        if (r < top || r - top >= TRIANGLE_ROWS || c >= 2u * TRIANGLE_ROWS - 1u) return false;
-        unsigned half = ch == OLED_MORE_UP ? r - top : TRIANGLE_ROWS - 1u - (r - top); /* columns each side */
-        unsigned mid = TRIANGLE_ROWS - 1u;
-        return (c > mid ? c - mid : mid - c) <= half;
-    }
-    if (ch == OLED_PADLOCK) { /* standing on the row "A" does */
-        unsigned top = f->h > PADLOCK_ROWS + 2u ? f->h - PADLOCK_ROWS - 2u : 0u;
-        if (r < top || r - top >= PADLOCK_ROWS || c >= PADLOCK_COLS) return false;
-        return (padlock[r - top] & (0x20u >> c)) != 0;
-    }
-    unsigned code = (unsigned char)ch;
-    if (code < 0x20u || code > 0x7Eu) code = '?';
-    return (f->rows8[(size_t)(code - 0x20u) * f->h + r] & (0x80u >> c)) != 0;
-}
-
 void oled_text(unsigned y, oled_font_t font, const char *text, bool inverse) {
-    const font_t *f = &fonts[font];
+    const oled_glyphs_t *f = &oled_fonts[font];
     unsigned cols = OLED_W / f->w;
     size_t n = strlen(text);
     for (unsigned r = 0; r < f->h; r++) {
         for (unsigned x = 0; x < OLED_W; x++) {
             unsigned k = x / f->w;
-            bool on = k < cols && k < n && ink(f, text[k], x % f->w, r);
+            bool on = k < cols && k < n && oled_ink(f, text[k], x % f->w, r);
             put(x, y + r, on != inverse);
         }
     }

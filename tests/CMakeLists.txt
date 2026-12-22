@@ -116,6 +116,14 @@ add_executable(scpdump ${RMFE_ROOT}/tools/scpdump/scpdump.c)
 target_link_libraries(scpdump PRIVATE rmfe_core)
 target_compile_options(scpdump PRIVATE ${RMFE_WARNINGS} -Werror)
 
+# screens: the documents' pictures of the displays, drawn by the menu itself (tools/screens); they must be what it shows now.
+add_executable(screens ${RMFE_ROOT}/tools/screens/screens.c ${RMFE_ROOT}/src/pico/font_8x13.c
+               ${RMFE_ROOT}/src/pico/font_7x13b.c ${RMFE_ROOT}/src/pico/font_5x8.c ${RMFE_ROOT}/src/pico/font_4x6.c)
+target_link_libraries(screens PRIVATE rmfe_core)
+target_compile_options(screens PRIVATE ${RMFE_WARNINGS} -Werror)
+add_test(NAME screens_check
+         COMMAND Python3::Interpreter -I ${RMFE_ROOT}/tools/screens/make_screens.py $<TARGET_FILE:screens> --check)
+
 # The blank discs the menu makes are tools/imd/make_blank.py's (tests/check_blank.py).
 add_executable(blank_write blank_write.c)
 target_link_libraries(blank_write PRIVATE rmfe_core)

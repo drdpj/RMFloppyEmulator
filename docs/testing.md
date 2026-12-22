@@ -32,9 +32,9 @@ running any test.
    it.
 9. **The host tests run with AddressSanitizer and UndefinedBehaviorSanitizer** (`RMFE_SANITIZE=ON`, the default).
    A sanitizer report is a failure.
-10. **Tests on the unit change its discs and settings from the menu, through the console**, never by lending the card
-    to the PC and editing `IMAGE_x.CFG` or `RMFE.CFG`: `choose_from_menu()` and `choose()` in `tests/hil/test_card.py`
-    for the discs (`set_up()` and `tear_down()` there keep the user's and put them back the same way), `set_choice()` in
+10. **Tests on the unit change its discs and settings through the console**, never by lending the card to the PC and
+    editing `IMAGE_x.CFG` or `RMFE.CFG`: `choose_discs()` and `choose()` in `tests/hil/test_card.py` for the discs
+    (`set_up()` and `tear_down()` there keep the user's and put them back the same way), `set_choice()` in
     `tests/pico/bench_update.py` for a setting. Lend the card only for what needs a PC: copying files onto it or off
     it, or checking what a PC sees; and then once, not once a step.
 
@@ -45,6 +45,10 @@ cmake -S tests -B build-tests -G Ninja      # once
 ninja -C build-tests
 timeout 300 ctest --test-dir build-tests --output-on-failure
 ```
+
+`screens_check`, one of them, draws the documents' pictures of the displays (`docs/images/screens/`) with the menu's own code
+and fails if they aren't what it shows now. After a deliberate change to the menu, make them again with
+`tools/screens/make_screens.py build-tests/screens`, and look at them.
 
 - There is one executable per module, `tests/test_<module>.c`, registered with `rmfe_add_test(test_<module>)` in
   `tests/CMakeLists.txt`.
@@ -221,16 +225,17 @@ probe failed whatever was tried: ROM reads at random addresses ("Failed to read 
 not found"), failed SRAM accesses, "Failed to invoke rcp_init", and cores that wouldn't examine. The rescue reset,
 lower SWD speeds (1 MHz, 100 kHz), `flash write_image` without `program`, and core 0 alone didn't help. It began
 between two identical flash commands 13 minutes apart. Later the same day, with the same wiring, probe and commands,
-nothing has failed: 39 of 39 flashes of the unit's firmware, of the firmware from before the boot block's pacing,
-and of every test module, including five straight after the 480Z had booted over the link. So it isn't the firmware
-or the method, and the cause is still unknown. It came back once the same day, out of about 45 flashes: "Failed
-to write memory at 0x20013028" (OpenOCD's bounce buffer, in SRAM), flashing the unit's firmware over
-`test_link_uart` just after it had run; the next try worked. Earlier it had also failed over `test_bytes` after
-its run, though the first failure of all was over the unit's own firmware, so a test module that has finished is a
-lead, not the cause. Try again first; if it sticks, load with
-picotool through BOOTSEL (unplug both USB cables, hold BOOTSEL while plugging in the Pico 2's USB, then plug in the
-probe; the firmware has no USB stdio, so each load needs BOOTSEL again), and note what the bench was doing just
-before.
+nothing has failed: 39 of 39 flashes of the unit's firmware, of the firmware from before the boot block's pacing, and
+of every test module, including five straight after the 480Z had booted over the link. So it isn't the firmware or the
+method, and the cause is still unknown. It came back once the same day, out of about 45 flashes: "Failed to write
+memory at 0x20013028" (OpenOCD's bounce buffer, in SRAM), flashing the unit's firmware over `test_link_uart` just
+after it had run; the next try worked. Earlier it had also failed over `test_bytes` after its run, though the first
+failure of all was over the unit's own firmware, so a test module that has finished is a lead, not the cause. Try
+again first; if it sticks, load with picotool through BOOTSEL (unplug both USB cables, hold BOOTSEL while plugging in
+the Pico 2's USB, then plug in the probe; the firmware has no USB stdio, so each load needs BOOTSEL again), and note
+what the bench was doing just before. On 2026-12-22 an install was verified but the unit didn't start, and then
+nothing could be programmed; BOOTSEL showed the flash was right, and the same build then installed six times and
+restarted 20 times without a failure.
 
 ### Firmware updates
 
@@ -420,13 +425,15 @@ adapter flags each received byte that has bad parity (termios `PARMRK`). The scr
 **With the SD card** (`tests/hil/run_hil_sd.py build/rmfloppyemulator.elf`): the device's own firmware, with its card,
 through the same adapter. The tests that use the card keep their discs apart from the user's
 (`tests/hil/test_card.py`), in the card's `RMFE-TEST/` folder: copies of `testdata/images/`'s system disc,
-`480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd` for drive A and `RMFE-TEST-B.IMD` for B. They go in the drives from
-the menu, through the console, and the user's go back the same way at the end, failure or not. The card is lent to the
+`480Z_RML_system-cpm2.2f-basic5.3g-basic6.3b.imd` for drive A and `RMFE-TEST-B.IMD` for B. They go in the drives
+through the console, and the user's go back the same way at the end, failure or not. The card is lent to the
 PC only to copy them on, if they aren't there (or with `--fresh-discs`): from the settings menu, and given back by an
 eject, which needs the bench's udev rule ("Releases", above). What the user had in the drives is kept first in
-`testdata/linked/card-backup.json`; `run_mame_linked.py --restore` puts it back if a run was cut short. The user's own
-images are never written: before anything is written to a drive, the start-up report must show the test's two discs in
-A and B. The card also needs the IDC ROM, `IDC3-1I` as in `testdata/roms/`, where `RMFE.CFG`'s `idc-rom` says.
+`testdata/linked/card-backup.json`; `run_mame_linked.py --restore` puts it back if a run was cut short. When several
+runs follow one another, give each but the last `--leave-discs`: the user's discs then go back once, at the end. The
+user's own images are never written: before anything is written to a drive, the start-up report must show the test's
+two discs in A and B. The card also needs the IDC ROM, `IDC3-1I` as in `testdata/roms/`, where `RMFE.CFG`'s `idc-rom`
+says.
 `run_hil_sd.py` flashes the `.elf` at the flash's start, so put the unit back with `install_slots.py` afterwards
 ("Firmware updates", above). It checks:
 
@@ -439,8 +446,8 @@ A and B. The card also needs the IDC ROM, `IDC3-1I` as in `testdata/roms/`, wher
 
 **Write-protecting from the menu** (`timeout 400 tests/hil/run_hil_protect.py`, about two and a half minutes): on the
 unit as it is, so put the firmware on it first with `install_slots.py`. It works the menu through the console and
-plays the 480Z; the test's discs go in from the menu, and the user's go back the same way: protecting drive B's disc
-saves a record not yet flushed, and a write then answers `41` and changes nothing; the unit still protects the disc
+plays the 480Z; the test's discs go in through the console, and the user's go back the same way: protecting drive B's
+disc saves a record not yet flushed, and a write then answers `41` and changes nothing; the unit still protects the disc
 when it opens it afresh; the PC sees the FAT read-only attribute (the one time the card is lent); unprotecting it lets
 a write through at once; and a second long press goes home and changes nothing. It reads the TFT's layout, so it needs
 a unit with a TFT.
@@ -532,7 +539,7 @@ tests/hil/run_mame_linked.py --restore                              # the user's
   started by hand (with a window, to use the 480Z interactively).
 - `run_mame_linked.py` puts every scenario's discs on the card at once, in one lend over USB, as fresh copies in
   `RMFE-TEST/` (`S01-A.IMD`, `S01-B.IMD`, ...: B the system disc when a scenario names none); before each scenario it
-  puts that one's two in the drives from the menu, through the console (`test_card.choose`), as the knob would, with
+  puts that one's two in the drives through the console (`test_card.choose`), with
   no lend. After the last, the user's go back in the drives the same way, and one more lend copies the test's off the
   card and leaves fresh ones for the next run. So a run lends the card to the PC twice, or once if the last run had the
   same scenarios, however many it has. (With `usb-storage = yes` the unit also offers the card to the PC at every

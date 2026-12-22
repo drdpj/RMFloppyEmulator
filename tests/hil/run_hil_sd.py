@@ -19,7 +19,7 @@
 usage: run_hil_sd.py FIRMWARE.elf [--port LINK_PORT] [--console CONSOLE_PORT] [--seed N] [--fresh-discs] [--log FILE]
 
 Flashes the device's own firmware (build/rmfloppyemulator.elf) and plays the 480Z through the USB RS-232 adapter, as
-run_hil.py does. First its own discs go in the drives, from the menu, through the console (tests/hil/test_card.py),
+run_hil.py does. First its own discs go in the drives, by the console (tests/hil/test_card.py),
 copied into the card's RMFE-TEST/ folder if they aren't there, or with --fresh-discs: drive A the CP/M system disc,
 drive B RMFE-TEST-B.IMD, a copy which this test changes and puts back. The user's go back the same way at the end. The
 card needs the IDC ROM (IDC3-1I, as testdata/roms has it) as RMFE.CFG's idc-rom says. Expected data comes from the local
@@ -212,6 +212,7 @@ def main():
     ap.add_argument("--seed", type=int, default=None, help="for the record written to drive B (default: random)")
     ap.add_argument("--fresh-discs", action="store_true", help="copy the test's discs onto the card again first")
     ap.add_argument("--log", type=pathlib.Path)
+    test_card.add_leave_discs(ap)
     args = ap.parse_args()
     args.port = PORTS.find_port("link", args.port)
     args.console = PORTS.find_port("console", args.console)
@@ -248,8 +249,7 @@ def main():
         finally:
             far.p.close()
     finally:
-        test_card.tear_down(args.console, args.port, ROOT / "testdata")
-        print("the user's discs are in the drives again")
+        test_card.finish(args.console, args.port, ROOT / "testdata", args.leave_discs)
 
     lines = [f"git {git}", f"seed {seed}", f"{c.passed} passed, {len(c.failures)} failed"]
     lines += [f"FAIL {f}" for f in c.failures]

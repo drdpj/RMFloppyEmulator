@@ -391,6 +391,10 @@ static void test_names_sort_ignoring_case_then_by_bytes(void) {
     TEST_ASSERT_TRUE(config_compare_names("ab", "a") > 0);
     TEST_ASSERT_TRUE(config_compare_names("A.IMD", "a.imd") < 0); /* only case differs: 'A' < 'a' */
     TEST_ASSERT_EQUAL_INT(0, config_compare_names("same.imd", "same.imd"));
+    TEST_ASSERT_TRUE(config_same_path("games/A.IMD", "Games/a.imd")); /* one file on a FAT card */
+    TEST_ASSERT_FALSE(config_same_path("a.imd", "a.im"));
+    TEST_ASSERT_FALSE(config_same_path("a.im", "a.imd"));
+    TEST_ASSERT_FALSE(config_same_path("a.imd", "b.imd"));
 }
 
 /* --- usb-storage, and the settings menu's options ---------------------------------------------------------- */
